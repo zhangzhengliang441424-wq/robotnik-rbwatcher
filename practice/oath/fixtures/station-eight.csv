@@ -1,0 +1,9 @@
+task,type,x,y
+P01,normal,5.2,-5.8
+P02,normal,-3.8,-5.8
+P03,special,5.654,2.658
+P04,normal,-4.346,2.658
+P05,normal,3.654,-3.342
+P06,special,0,-4
+P07,normal,-3.2,-3.342
+P08,normal,1.654,2.658

@@ -63,7 +63,7 @@ def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=
                     planner = config["/**"]["planner_server"]["ros__parameters"]
                     planner["GridBased"] = {
                         "plugin": "nav2_smac_planner::SmacPlanner2D",
-                        "tolerance": 0.0, "cost_travel_multiplier": 4.0,
+                        "tolerance": 0.15 if truth_map_tf else 0.0, "cost_travel_multiplier": 4.0,
                     }
                     if long_routes:
                         planner["GridBased"]["allow_unknown"] = False
@@ -94,8 +94,14 @@ def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=
                         "movement_time_allowance": 25.0,
                     }
                     params["general_goal_checker"].update(
-                        xy_goal_tolerance=0.35 if truth_map_tf else 0.20,
+                        xy_goal_tolerance=0.30 if truth_map_tf else 0.20,
                         yaw_goal_tolerance=0.28 if truth_map_tf else 0.18)
+                    if truth_map_tf:
+                        # OATH survey checkpoints specify positions, with no required heading.
+                        params["general_goal_checker"].update(
+                            plugin="nav2_controller::PositionGoalChecker",
+                            xy_goal_tolerance=0.30)
+                        params["general_goal_checker"].pop("yaw_goal_tolerance", None)
                     params["FollowPath"] = {
                         "plugin": "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController",
                         "desired_linear_vel": settings.get("speed", 0.45), "lookahead_dist": 0.45,

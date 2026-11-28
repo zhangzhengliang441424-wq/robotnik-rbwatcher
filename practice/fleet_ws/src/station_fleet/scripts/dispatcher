@@ -657,12 +657,19 @@ class Dispatcher(Node):
 
     def sample(self, job, msg):
         stamp = Time.from_msg(msg.header.stamp).nanoseconds
-        if stamp >= job.arrived_ns and len(msg.data) and self.jobs.get(job.robot) is job:
+        wait_ns = 600_000_000 if job.task.startswith("oath_") else 0
+        if stamp >= job.arrived_ns + wait_ns and len(msg.data) and self.jobs.get(job.robot) is job:
             skill = self.tasks[job.task]["skill"]
             patrol_point = self.patrol and job.task in self.patrol.rows
             external = job.task.startswith("oath_")
             if patrol_point or self.case_stage == job.task or external:
                 if external:
+                    position = self.position(job.robot)
+                    if position is None:
+                        return
+                    if math.dist(position, self.tasks[job.task]["xy"]) > 0.55:
+                        self.finish(job, "failed: stopped too far from the inspection point")
+                        return
                     directory = self.oath_result_dir / self.oath_lease / job.task
                     directory.mkdir(parents=True, exist_ok=True)
                 else:

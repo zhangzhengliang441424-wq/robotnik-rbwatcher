@@ -41,3 +41,58 @@ ref="$(realpath ../references/OATH_Planner)"
 v="$(realpath ../references/oath-env)/bin/python"
 "$v" practice/oath/station_roadmap.py practice/results/station-occupancy.npz practice/results/oath-station-sites.csv "$ref" practice/results/station-roadmap-local
 ```
+
+## 在 Gazebo 运行 OATH 双车巡检
+
+从同一份已有地图和已验证点位启动。终端保持运行，Gazebo 和 RViz 复用双车平台。模式参数为 `oath`、`euclid_nearest` 或 `dijkstra_nearest`。使用同一初始条件比较时，每轮重启场景。
+
+```bash
+bash robotnik.sh oath --mode oath --max-batch 1
+```
+
+另一个终端确认两台车 `nav=True`，然后下发任务。旧容器如果在更新前启动，先在空闲时执行 `bash robotnik.sh stop fleet`，再运行上面命令重编译执行接口。
+
+```bash
+bash robotnik.sh status fleet
+bash robotnik.sh oathctl start
+bash robotnik.sh oathctl status
+```
+
+也可以运行 `bash robotnik.sh console`，输入 `o start`、`o status` 等命令。暂停只暂停新目标派发，正在执行的任务安全完成。结束后暂停、确认两车无活动任务，再用 `release` 释放原控制台的执行权。
+
+```bash
+bash robotnik.sh oathctl pause
+bash robotnik.sh oathctl resume
+bash robotnik.sh oathctl add_task '{"id":"extra1","type":"special","xy":[0,-4]}'
+bash robotnik.sh oathctl set_priority '{"id":"extra1","priority":"high"}'
+bash robotnik.sh oathctl offline '{"robot":"robot"}'
+bash robotnik.sh oathctl online '{"robot":"robot"}'
+bash robotnik.sh oathctl fail_task '{"robot":"robot_2"}'
+bash robotnik.sh oathctl inject_obstacle '{"xy":[3,-2],"size":[0.6,0.6]}'
+bash robotnik.sh oathctl reset '{"mode":"dijkstra_nearest"}'
+bash robotnik.sh oathctl release
+```
+
+障碍坐标使用 `robot_map`，障碍会同时出现在 Gazebo 和 OATH 图中。带实体障碍的实验通过停止并重新启动双车场景重置。路径断连的任务显示 `blocked`，缺乏技能的任务显示 `impossible`。失败任务最多尝试 3 次，收到 Nav2 终态后才释放执行令牌。
+
+ROS 2 里 `/oath/command` 为控制服务，`/oath/status` 和 `/oath/roadmap` 是供可视化消费的最新 JSON 快照。数据在 `practice/results/oath-live-*/`，感知证据在 `practice/results/session-fleet-*/oath-evidence/`。默认取自 `practice/results/oath-station-roadmap-20261128/` 的地图快照及点位。也可以用 `OATH_MAP` 和 `OATH_SITES` 指定预检生成的其他地图与 CSV。
+
+离线 MAPD 可用 `run.py --max-batch 1` 独立控制每批锁单数。实验的载货峰值约束仍由车辆容量决定。实际巡检路径采用无送货节点的开放序列 MILP，在宿主虚拟环境用 SciPy HiGHS 求解，Gazebo 容器继续使用原来的 ROS 和 Nav2。
+
+若验证站内长距离点位，从空闲且已停止的场景选择长航程 Nav2 配置，再启动 OATH。
+
+```bash
+bash robotnik.sh start fleet long_routes:=true
+bash robotnik.sh oath --mode oath --max-batch 1
+```
+
+该选项使用 Smac 2D 和 Regulated Pure Pursuit，保留 AMCL、轮式驱动、传感器和碰撞检查，并沿用案例八的仿真地面接缝调整。与其他分配基线比较时应使用相同 Nav2 配置。当前四点基线结果来自原 Nav2 配置，长航程结果在进度文档单独记录。
+
+`bash robotnik.sh start fleet truth_map_tf:=true` 是 Gazebo 定位诊断配置。它用仿真实际位姿校正 `robot_map` 到各车里程计坐标系的变换，仍保留轮式底盘、Nav2 和传感器。与 AMCL 配置的结果分别报告。
+
+需要打开 Antigravity 的 RViz 叠加层时，可在运行中的场景另开终端执行。
+
+```bash
+podman exec -d rb-fleet bash -lc 'source /practice/fleet_ws/install/setup.bash; exec python3 /practice/oath_review/oath_rviz_viz.py'
+podman exec -d rb-fleet bash -lc 'source /practice/fleet_ws/install/setup.bash; exec rviz2 -d /practice/oath_review/oath_viz.rviz'
+```

@@ -71,8 +71,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out', type=Path)
     parser.add_argument('--map-snapshot', type=Path)
+    parser.add_argument('--count', type=int, default=12)
     parser.add_argument('--bounds', nargs=4, type=float, default=[-5, 27, -64, 2])
     args = parser.parse_args()
+    if args.count < 1:
+        parser.error('--count must be positive')
     rclpy.init()
     node = Node('oath_station_probe', parameter_overrides=[Parameter('use_sim_time', value=True)])
     try:
@@ -118,7 +121,7 @@ def main():
         with args.out.open('x', newline='') as stream:
             writer = csv.writer(stream)
             writer.writerow(['task', 'type', 'x', 'y', 'map_clearance_m', 'A_path_m', 'B_path_m'])
-            while len(accepted) < 12 and pool:
+            while len(accepted) < args.count and pool:
                 xy = max(pool, key=lambda p: (min(dist(p, q) for q in [(0, 0), *accepted]), pool[p]))
                 clearance = pool.pop(xy)
                 paths = lengths(node, clients, xy, grid.header.frame_id)
@@ -129,7 +132,7 @@ def main():
                                      *xy, clearance, *paths])
                     stream.flush()
                     print(f'P{number:02d} {xy} accepted A={paths[0]:.2f}m B={paths[1]:.2f}m', flush=True)
-        if len(accepted) != 12:
+        if len(accepted) != args.count:
             raise RuntimeError(f'Only {len(accepted)} sites passed both planners')
     finally:
         node.destroy_node()
