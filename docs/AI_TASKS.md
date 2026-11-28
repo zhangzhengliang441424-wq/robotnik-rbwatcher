@@ -16,7 +16,7 @@
 
 | 任务 ID | 对应研究目标 | 任务名称 | 状态 | 当前认领人 | 锁定文件 | 依赖 |
 |---|---|---|---|---|---|---|
-| `OATH-1` | 论文独立复现 | 平台复核、参考源码审计及独立 MAPD 测试 | `IN_PROGRESS` | Codex | `practice/oath/` | 用户本轮指派 |
+| `OATH-1` | 论文独立复现 | 平台复核、参考源码审计及独立 MAPD 测试 | `IN_REVIEW` | Codex | 无（已释放） | [PROGRESS.md](PROGRESS.md) |
 | `T0` | 目标 1–5 | 全局项目架构梳理、功能现状核查与建立 `docs/` 协作机制 | `DONE` | Antigravity | 无（已释放） | 无 |
 | `T1` | 目标 3、4 | 构建可插拔异构任务分配策略框架 + 解除巡检静态重分配限制 + 单测 | `READY_FOR_CODEX` | 待 Codex 认领 | 预计：`allocation.py`、`dispatcher`、`platform.launch.py`、`test/test_allocation.py` | `T0` |
 | `T2` | 目标 2、3 | 双车共享任务池自主巡检（从静态 `patrol_routes` 升级为全站动态任务池与负载协同） | `TODO` | — | — | `T1` |

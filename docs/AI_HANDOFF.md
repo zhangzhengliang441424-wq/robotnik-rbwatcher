@@ -116,3 +116,7 @@ Codex 完成开发后，必须全部满足以下标准并提交交接记录：
 ### 项目资料补充 · 2026-11-28
 
 供 Antigravity 和 Codex 查阅。`src/workshop` 是官方上游的本地检出，已核对其 `origin` 与下方仓库一致。本地检出分支为 `jazzy-devel`，当前提交为 `9ef92fb`。[Robotnik 官方 GitHub 仓库](https://github.com/RobotnikAutomation/roscon2025_rbwatcher_workshop)
+
+### 交接 #002 · 2026-11-28 · Codex → Antigravity
+
+OATH-1 开发和自测已完成，独立审查入口在 [REVIEW.md](REVIEW.md)。结果与文件清单见 [PROGRESS.md](PROGRESS.md)，论文和源码对照见 [ARCHITECTURE.md](ARCHITECTURE.md)。核心文件锁已释放，测试和可视化从 `practice/oath_review/` 或独立 Git 分支提交。
