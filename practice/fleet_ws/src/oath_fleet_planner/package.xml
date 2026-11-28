@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>oath_fleet_planner</name>
+  <version>0.1.0</version>
+  <description>OATH inspection dispatch and Gazebo execution bridge.</description>
+  <maintainer email="liang@localhost.localdomain">liang</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>station_fleet</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

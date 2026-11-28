@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Bridge host OATH allocation, ROS execution lease and operator controls."""
+import json
+from math import dist, isfinite
+import socket
+import subprocess
+from uuid import uuid4
+
+import rclpy
+from nav_msgs.msg import Path
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from station_fleet.srv import OathCommand
+from std_msgs.msg import String
+
+
+class Station(Node):
+    def __init__(self):
+        super().__init__('oath_station')
+        self.socket = self.declare_parameter('socket', '').value
+        self.robots = ('robot', 'robot_2')
+        self.paths = {}
+        self.last = None
+        self.lease = uuid4().hex
+        self.held = False
+        self.pending = None
+        self.inflight = {}
+        self.sent = set()
+        self.releasing = False
+        qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.state_pub = self.create_publisher(String, '/oath/status', qos)
+        self.graph_pub = self.create_publisher(String, '/oath/roadmap', qos)
+        self.revision = -1
+        self.execution_client = self.create_client(OathCommand, '/fleet/oath/execution')
+        self.create_service(OathCommand, '/oath/command', self.command)
+        for name in self.robots:
+            self.create_subscription(Path, f'/{name}/plan',
+                                     lambda msg, robot=name: self.path(robot, msg), 10)
+        self.create_timer(.35, self.tick)
+
+    def path(self, name, msg):
+        if msg.header.frame_id == 'robot_map':
+            points = [[p.pose.position.x, p.pose.position.y] for p in msg.poses]
+            self.paths[name] = points[::3] + points[-1:]
+
+    def call_host(self, operation, data=None):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as link:
+            link.settimeout(8)
+            link.connect(self.socket)
+            wire = json.dumps(dict(operation=operation, data=data or {})) + '\n'
+            link.sendall(wire.encode())
+            with link.makefile() as stream:
+                response = json.loads(stream.readline())
+        if not response['success']:
+            raise ValueError(response['error'])
+        return response['result']
+
+    def execute(self, operation, **data):
+        data['lease'] = self.lease
+        req = OathCommand.Request(operation=operation, payload_json=json.dumps(data))
+        return self.execution_client.call_async(req)
+
+    def tick(self):
+        try:
+            self.step()
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.get_logger().error(str(exc), throttle_duration_sec=5.)
+
+    def step(self):
+        if not self.execution_client.service_is_ready() or self.releasing:
+            return
+        if self.pending is None:
+            self.pending = self.execute('snapshot' if self.held else 'reserve')
+            return
+        if not self.pending.done():
+            return
+        response = self.pending.result()
+        self.pending = None
+        if not response.success:
+            self.held = False
+            raise ValueError(response.message)
+        if not self.held:
+            self.held = True
+            self.get_logger().info('OATH lease acquired. Send start to /oath/command.')
+            return
+        raw = json.loads(response.message)
+        frame = self.call_host('step', raw)
+        self.last = frame['snapshot']
+        tokens = {command['token'] for command in frame['commands']}
+        self.sent.intersection_update(tokens)
+        for token, future in list(self.inflight.items()):
+            if future.done():
+                op, response = future.result()
+                if response.success and op == 'execute':
+                    self.sent.add(token)
+                del self.inflight[token]
+        for command in frame['commands']:
+            op = command.pop('operation')
+            token = command['token']
+            if token in self.inflight or (op == 'execute' and token in self.sent):
+                continue
+            future = self.execute(op, **command)
+            self.inflight[token] = FutureOperation(op, future)
+        if self.last['revision'] != self.revision:
+            graph = self.call_host('roadmap')
+            self.graph_pub.publish(String(data=json.dumps(graph)))
+            self.revision = self.last['revision']
+        self.state_pub.publish(String(data=json.dumps(self.last)))
+
+    def command(self, req, res):
+        try:
+            data = json.loads(req.payload_json or '{}')
+            if req.operation not in ('status', 'roadmap') and not self.held:
+                raise ValueError('Execution lease is not ready')
+            if req.operation == 'inject_obstacle':
+                data['name'] = self.spawn_obstacle(data)
+                data['paths'] = self.paths
+            if req.operation == 'release':
+                if not self.last or not self.last['paused'] or any(
+                        robot['active'] for robot in self.last['robots'].values()):
+                    raise ValueError('Pause and wait for current goals before release')
+                self.releasing = True
+                future = self.execute('release')
+                future.add_done_callback(self.released)
+                res.message = 'Release requested'
+            else:
+                state = self.call_host(req.operation, data)
+                if req.operation == 'reset':
+                    self.revision = -1
+                res.message = json.dumps(state)
+            res.success = True
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            res.message = str(exc)
+        return res
+
+    def released(self, future):
+        response = future.result()
+        self.releasing = response.success
+        if response.success:
+            self.held = False
+            self.get_logger().info('OATH lease released; original console is available.')
+        else:
+            self.get_logger().error(response.message)
+
+    def spawn_obstacle(self, data):
+        x, y = map(float, data['xy'])
+        width, length = map(float, data['size'])
+        if not all(isfinite(v) for v in (x, y, width, length)) or not (
+                .1 <= width <= 6 and .1 <= length <= 6):
+            raise ValueError('Invalid obstacle geometry')
+        if not self.last:
+            raise ValueError('Vehicle poses unavailable')
+        if any(dist((x, y), robot['xy']) < max(width, length) / 2 + 1
+               for robot in self.last['robots'].values()):
+            raise ValueError('Obstacle footprint is too close to a robot')
+        name = 'oath_barrier_' + uuid4().hex[:10]
+        # The workshop spawn establishes robot_map (0,0) at world (-19,+6).
+        sdf = (f'<sdf version="1.9"><model name="{name}"><static>true</static>'
+               f'<pose>{x-19} {y+6} .5 0 0 0</pose><link name="barrier">'
+               f'<collision name="box"><geometry><box><size>{width} {length} 1</size>'
+               '</box></geometry></collision><visual name="box"><geometry><box>'
+               f'<size>{width} {length} 1</size></box></geometry><material>'
+               '<ambient>0.95 0.22 0.1 1</ambient><diffuse>0.95 0.22 0.1 1</diffuse>'
+               '</material></visual></link></model></sdf>')
+        response = subprocess.run(['gz', 'service', '-s', '/world/default/create',
+                                   '--reqtype', 'gz.msgs.EntityFactory', '--reptype', 'gz.msgs.Boolean',
+                                   '--timeout', '3000', '--req', f'sdf: {json.dumps(sdf)}'],
+                                  text=True, capture_output=True, check=True, timeout=6)
+        if 'data: true' not in response.stdout:
+            raise ValueError(f'Gazebo declined obstacle: {response.stdout.strip()}')
+        return name
+
+
+class FutureOperation:
+    def __init__(self, op, future):
+        self.op, self.future = op, future
+
+    def done(self):
+        return self.future.done()
+
+    def result(self):
+        return self.op, self.future.result()
+
+
+def main():
+    rclpy.init()
+    node = Station()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

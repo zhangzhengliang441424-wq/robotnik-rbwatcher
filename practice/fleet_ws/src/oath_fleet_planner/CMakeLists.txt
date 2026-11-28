@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.8)
+project(oath_fleet_planner)
+find_package(ament_cmake REQUIRED)
+install(PROGRAMS scripts/oath_station DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+ament_package()

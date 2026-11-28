@@ -72,7 +72,8 @@ prepare_platform() {
     use_ros
     configure_drive
     if [[ ! -x /practice/fleet_ws/install/station_fleet/lib/station_fleet/sim_odometry ||
-          ! -r /practice/fleet_ws/install/station_fleet/share/station_fleet/config/equipment-inspection.xml ]]; then
+          ! -r /practice/fleet_ws/install/station_fleet/share/station_fleet/config/equipment-inspection.xml ||
+          ! -r /practice/fleet_ws/install/station_fleet/share/station_fleet/srv/OathCommand.srv ]]; then
         (cd /practice/fleet_ws && flock .build.lock colcon build --packages-select station_fleet --symlink-install)
     fi
     if [[ -d /opt/rb-behaviors && ( ! -x /practice/fleet_ws/install/rbwatcher_behaviors/lib/rbwatcher_behaviors/behavior_tree_action_server ||
@@ -527,6 +528,56 @@ case ${1:-help} in
         if (( rc != 0 )); then echo "案例八退出，状态码 $rc。" >&2; fi
         read -r -p '按回车关闭本窗口。' || true
         exit "$rc" ;;
+    oath)
+        engine
+        start_sim platform fleet
+        station_seed="$root/practice/results/oath-station-roadmap-20261128"
+        station_map="${OATH_MAP:-$station_seed/occupancy.npz}"
+        station_sites="${OATH_SITES:-$station_seed/targets.csv}"
+        station_ref="${OATH_UPSTREAM:-$root/../references/OATH_Planner}"
+        station_python="${OATH_PYTHON:-$root/../references/oath-env/bin/python}"
+        [[ -x "$station_python" && -r "$station_map" && -r "$station_sites" ]] || {
+            echo "缺少 OATH Python 环境或地图、点位文件。请看 practice/oath/README.md。" >&2
+            exit 1
+        }
+        "$runner" exec rb-fleet bash -lc '
+            source /practice/fleet_ws/install/setup.bash
+            cd /practice/fleet_ws
+            flock .build.lock colcon build --symlink-install --packages-select oath_fleet_planner
+        '
+        station_socket_dir=$(mktemp -d "$root/practice/.oath-XXXXXXXX")
+        station_socket=$(basename "$station_socket_dir")
+        station_out="$root/practice/results/oath-live-$(date +%Y%m%d-%H%M%S)-${station_socket#.oath-}"
+        station_python="$(realpath "$(dirname "$station_python")")/$(basename "$station_python")"
+        station_map=$(realpath "$station_map")
+        station_sites=$(realpath "$station_sites")
+        station_ref=$(realpath "$station_ref")
+        (
+            cd "$station_socket_dir"
+            exec "$station_python" "$root/practice/oath/live.py" --socket planner.sock \
+                --upstream "$station_ref" --map "$station_map" --sites "$station_sites" \
+                --out "$station_out" "${@:2}"
+        ) &
+        planner_pid=$!
+        cleanup_oath() {
+            kill "$planner_pid" 2>/dev/null || true
+            wait "$planner_pid" 2>/dev/null || true
+            rm -f -- "$station_socket_dir/planner.sock"
+            rmdir -- "$station_socket_dir"
+        }
+        trap cleanup_oath EXIT
+        "$runner" exec rb-fleet bash -lc '
+            source /practice/fleet_ws/install/setup.bash
+            exec ros2 launch oath_fleet_planner station.launch.py "socket:=$1"
+        ' oath "/practice/$station_socket/planner.sock" ;;
+    oathctl)
+        engine
+        [[ $# -ge 2 ]] || { echo "用法: bash robotnik.sh oathctl 操作 [JSON]" >&2; exit 2; }
+        payload=$(python3 -c 'import json,sys; print(json.dumps(dict(operation=sys.argv[1],payload_json=sys.argv[2])))' "$2" "${3:-"{}"}")
+        "$runner" exec rb-fleet bash -lc '
+            source /practice/fleet_ws/install/setup.bash
+            exec timeout 18 ros2 service call /oath/command station_fleet/srv/OathCommand "$1"
+        ' oathctl "$payload" ;;
     console)
         engine
         "$runner" exec -it rb-fleet bash /usr/local/bin/rb-workshop _fleet_console ;;
@@ -540,6 +591,7 @@ case ${1:-help} in
     help|-h|--help)
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
+        echo "oath 启动 OATH 调度和 ROS 2 适配器 | oathctl 操作 [JSON] 控制已启动的 OATH"
         echo "verify [task8|fleet|dynamic|static|workshop] 实测（默认四项） | shell 进入旧版练习环境 | build 构建" ;;
     *) echo "未知命令 $1" >&2; exit 2 ;;
 esac
