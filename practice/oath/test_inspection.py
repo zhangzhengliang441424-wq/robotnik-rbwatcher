@@ -56,7 +56,19 @@ def main():
     assert retry['task']['id'] == 'new'
     fleet.finish('B', retry['token'], 'succeeded', 'test fixture')
     fleet.allocate()
-    assert fleet.next_job('B')['task']['id'] == 'plain'
+    claim = fleet.next_job('B')
+    assert claim['task']['id'] == 'plain'
+    # A is offline. B can retry a failed attempt under the same task ID with a new token.
+    for expected in ('pending', 'pending', 'failed'):
+        assert fleet.finish('B', claim['token'], 'failed')
+        assert fleet.status['plain'] == expected
+        fleet.allocate()
+        next_claim = fleet.next_job('B')
+        if expected == 'failed':
+            assert next_claim is None
+        else:
+            assert next_claim['token'] != claim['token']
+        claim = next_claim
     _, cost = inspection_route(robots[1], [Task('vehicle', 1, points[2])], graph.distance, 1)
     assert np.isclose(cost, graph.distance(robots[1].xy, points[2]) / .25)
     print('Async new task, priority, capability, peer takeover, duplicate result and travel time passed')

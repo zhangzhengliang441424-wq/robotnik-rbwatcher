@@ -142,9 +142,16 @@ class InspectionFleet:
             self.release_queue(name)
         self.events.append(dict(event='map_updated', revision=self.graph.revision))
 
+    def reachable(self, robot, task):
+        return compatible(robot, task) and isfinite(self.graph.distance(robot.xy, task.pickup))
+
     def eligible(self, robot, task):
-        return compatible(robot, task) and robot.id not in self.failed_robots[task.id] and isfinite(
-            self.graph.distance(robot.xy, task.pickup))
+        if not self.reachable(robot, task):
+            return False
+        failures = self.failed_robots[task.id]
+        return robot.id not in failures or not any(
+            self.online[name] and name not in failures and self.reachable(other, task)
+            for name, other in self.robots.items())
 
     def allocate(self, available=None):
         if self.paused:
@@ -189,7 +196,7 @@ class InspectionFleet:
         self.events.append(dict(event='allocation', **self.latest))
 
     def nearest(self, reachable, free):
-        pairs = [( -PRIORITY[task.priority],
+        pairs = [(-PRIORITY[task.priority],
                    (np.linalg.norm(np.subtract(robot.xy, task.pickup))
                     if self.mode == 'euclid_nearest' else self.graph.distance(robot.xy, task.pickup))
                    / robot.speed, index, robot.id)
