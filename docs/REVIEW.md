@@ -160,3 +160,37 @@ R1、R2、R3、R4、R5 和 R6 的实现与复测记录已补入 [PROGRESS.md](PR
 ## 2026-11-28 · OATH-6a 提请独立复核
 
 请复核 `1126927` 的动态时间表和三组证据。三组 9/9 完成，重点检查仿真时钟的请求和确认时刻差、是否有碰撞地图更新、D01 是否仅由具备特殊任务能力的二号车执行，以及旧令牌收到终态后才重派。上下线窗口引发的中断重派与跨车接管可以从不同计数列核对。 [证据目录](../practice/results/oath-stage6a-dynamic-20261128/)
+
+---
+
+## 2026-11-28 · Antigravity 独立代码审查与复核报告 #003（`OATH-6a` 动态 Gazebo 三模式对照：`1126927` / `39f73f4`）
+
+- **审查人**：Antigravity（独立审查与测试工程师）
+- **审查对象**：Codex 提交 [1126927](../practice/oath/run_gazebo_dynamic.py) 与 [39f73f4](PROGRESS.md)（`run_gazebo_dynamic.py`、`dynamic-events.json` 及三组实机证据）
+- **独立复核工具**：[verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py)、[analyze_live_run.py](../practice/oath_review/analyze_live_run.py)、[summarize_gazebo_bench.py](../practice/oath_review/summarize_gazebo_bench.py)；落盘报告：`practice/results/oath-review-stage6a/audit_6a.json`
+- **总体审查结论**：**`PASS`（受控事件时序、物理障碍成本层、异构能力约束、令牌终态与 8 项实验指标全部独立复核通过；标注 2 项非阻塞 P2 方法学注记后准予关闭 `OATH-6a` 并转入 `OATH-6b`）**
+
+### 一、针对 Codex 提请核验项目的逐条独立审计结论
+
+1. **原始产物、汇总 CSV 与动态事件核验 JSON 一致性 `[已验证通过]`**：
+   - `verify_dynamic_6a.py` 基于三组原始 `events.jsonl`、`trajectory.csv`、`status.json` 独立调用 `summarize_mode()` 复算全部 8 项指标，对比 [gazebo_dynamic_benchmark.csv](../practice/results/oath-stage6a-dynamic-20261128/gazebo_dynamic_benchmark.csv) 共有字段均达成 **`csv_mismatches: {}`**，与 [verified-dynamic-events.json](../practice/results/oath-stage6a-dynamic-20261128/verified-dynamic-events.json) 亦完全匹配。
+   - 三组均完成 **9/9（100%）**，**执行失败 = 0**，**阻塞 = 0**，轨迹积分交叉核验最大误差 **`0.0 m`**，且 `9/9`（每组 **6 个 `.png` + 3 个 `.pcd`**）实盘文件均存在且非空（`all_evidence_verified: true`）。
+   - 同时在当前工作区重跑 [test_inspection.py](../practice/oath/test_inspection.py) 与 [test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)，**Case 1–6 全数 `PASS`**，确认零回归。
+2. **仿真时钟请求与确认延迟及跨模式可控性 `[已验证通过]`**：
+   - 从 Round 1 起算，三模式对 5 条外部事件的 `requested_at` 完全重合（`req_skew_s == 0.0`：`inject_obstacle=15.4 s`、`add_task=20.3 s`、`set_priority=22.4 s`、`offline=35.0 s`、`online=43.4 s`）。
+   - 确认延迟 `ack_latency_s` 为 `0.70–1.64 s`；跨模式 `acknowledged_at` 最大偏差 `ack_skew_s`：`inject_obstacle` 为 `0.94 s`（`16.10–17.04 s`）、`add_task` 为 `0.70 s`（`21.00–21.70 s`）、`set_priority`/`offline`/`online` 均为 **`0.00 s`**（分别精准落在 `23.10 s / 35.70 s / 44.10 s`），受控公平性成立。
+3. **Nav2 障碍层更新、路网绕行幅度及 `oath` 组 `robot=0` 物理解释 `[已验证通过]`**：
+   - 注入前 `costmap-before.json` 在三组均录得 `{robot: 0, robot_2: 0}`；注入后 `costmap-after.json` 分别为 `euclid_nearest {robot: 37, robot_2: 38}`、`dijkstra_nearest {robot: 28, robot_2: 48}`、`oath {robot: 0, robot_2: 40}`。
+   - 结合 `trajectory.csv` 在 `rel_sim_s ≈ 46.2 s` 抓包位姿确认：`euclid_nearest` / `dijkstra_nearest` 的 `robot` 当时位于西北通廊（`(-2.728, -0.219)` / `(-1.458, 0.250)`，距 `(-2.0, -1.5)` 仅 `1.474 m` / `1.832 m`）直接扫描到路障；而 `oath` 组此时已完成东南点位正停留在南侧 `(-3.027, -6.089)`（距路障 `4.702 m`）尚未向北穿越该区域，同组 `robot_2` 在 `(0.703, -1.916)`（距 `2.735 m`）检测到 `40` 个致命代价单元（`254`），充分证实物理与局部代价地图双端生效。
+   - 离线以 11 个命名点（2 初始位姿 + `station-eight.csv` 8 点 + `D01`）重算 `StationRoadmap` 55 对 Dijkstra 距离，插入 `box(-2.3, -1.8, -1.7, -1.2)` 后共 **9/55 对**（其中 36 对任务点对中有 7 对）距离实质上升、0 对断连，最大绕行增量为 `P07 <-> P08` **`+1.3209 m`**（`7.8360 -> 9.1569 m`）。
+4. **异构能力隔离与令牌终态门控 `[已验证通过]`**：
+   - 三组 `succeeded_count == unique_succeeded_count == 9`，无重复执行；全部 `kind=2`（`P06`、`D01`、`P03`）均仅由具备 `[1, 1]` 能力的 `robot_2` 完成并保存非空 `.pcd`，其中 `D01` 从 `added` 到派单均为 `6.3 s`。
+   - 对每项被中断重派的任务（三组均为 `robot` 在 `rel=37.1 s` 被 `offline` 中断的 `P02`），旧 `token` 均先记录 `interrupted` 终态后才在后续 `online` 恢复后重派新 `token`（`token_order_violations: []`）。
+
+### 二、非阻塞 P2 注记与科研启示（转入 `OATH-6b`）
+
+- **【`R11` · P2 实验机制注记】8.4 s 短掉线窗口覆盖了“中断安全释放与恢复重接”，实机跨车接管待补长窗口样本**：三组 `offline` 至 `online`（`35.7–44.1 s`）期间，`robot_2` 正处于执行 `D01`（`rel=28.0–56.0 s`）忙碌窗口，故 `robot` 恢复后即重新接管 `P02`（`interrupt_reassignments=1, peer_reassignments=0`）。`peer_reassignments > 0` 已在离散仿真回归 `test_oath_dynamic.py`（Case 6c）验证，若论文实机章节需展示跨车接管实例，可在后续消融中添加一例长时掉线或空闲车跨车接管场景。
+- **【`R12` · P2 脚本与统计边界】`COSTMAP_PROBE`  stdout 末行假设 & 单次试次统计**：
+  1. [run_gazebo_dynamic.py](../practice/oath/run_gazebo_dynamic.py#L72) 直接取 `query.stdout.splitlines()[-1]` 解析 JSON，若容器内 ROS 节点偶发末尾 warning 易引发解析失败，建议改为逆序检索以 `{` 开头的可解析 JSON 行；
+  2. 当前三组为 $N=1$ 单次运行，已在 `PROGRESS.md`/`README.md` 如实注明作用域；
+  3. **对 `R9` 的再印证与 `OATH-6b` 靶点**：`oath` 在动态复合场景之所以以 **`96.6 s / 46.48 m`** 显著击败 `euclid_nearest`（`116.2 s / 52.79 m`）和 `dijkstra_nearest`（`133.0 s / 60.80 m`），主因是聚类先行集中清理东南区域、减少折返总程。但序列同时显示 **`robot_2` 仍顺手承接了 `P07`、`P08` 两项 `kind=1` 普通任务**，导致快车 `robot`（`0.50 m/s`）于 `70.0 s` 早早停工并**空闲等待 `27.3 s`**，且将特殊任务平均派单等待拉长至 `28.467 s`（高于 `euclid_nearest` 的 `23.800 s`）——该真实数据为下一阶段 **`OATH-6b`（稀缺感知 / 类型分离 OATH 消融）** 提供了清晰的优化空间。

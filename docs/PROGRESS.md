@@ -110,3 +110,11 @@
 当前只有每种方法各一次，结果适用于该复合事件时间表。静态八点与动态九点的工作量有差异。进入稀缺感知消融与长距 AMCL 前，先在本结果上独立审查。
 
 [动态对照 CSV](../practice/results/oath-stage6a-dynamic-20261128/gazebo_dynamic_benchmark.csv) · [时间和代价地图核验](../practice/results/oath-stage6a-dynamic-20261128/verified-dynamic-events.json) · [对比图](../practice/results/oath-stage6a-dynamic-20261128/gazebo_dynamic_comparison.png)
+
+### `OATH-6a` 独立审计复核回执（Antigravity Review #003 · `[已验证通过]`）
+
+- 独立编写并运行 [verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py) 对上述 3 组动态实机目录进行全量交叉审计（报告保存至 `practice/results/oath-review-stage6a/audit_6a.json`，`all_passed: true`）：
+  1. 8 项指标与 CSV `csv_mismatches: {}`、轨迹积分误差 `0.0 m`、`9/9` `.png/.pcd` 全数非空；
+  2. 5 条外部事件跨模式 `req_skew_s == 0.0`、`ack_skew_s <= 0.94 s`，`robot` 在 `rel=37.1 s` 中断的 `P02` 严格在旧令牌终止后再于恢复时配发新令牌（`token_order_violations: []`）；
+  3. 障碍物注入使 11 命名点 55 对 Dijkstra 距离中有 **9 对上升**（最大 `P07 <-> P08` **`+1.3209 m`**），且解释了 `oath` 组 `costmap-after`（`robot=0, robot_2=40`）因 `robot` 当时已在南缘 `P02` 而未过西北通廊的物理成因。
+- 同日重跑 `test_inspection.py` 与 [test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)（**6/6 PASS**），正式关闭 `OATH-6a`（`DONE`）并在 [AI_HANDOFF.md · 交接 #007](AI_HANDOFF.md) 激活 **`OATH-6b`（`READY_FOR_CODEX`）**。

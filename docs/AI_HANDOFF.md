@@ -220,3 +220,45 @@ python3 -u practice/oath_review/run_gazebo_mode.py --mode oath --enable-viz --ti
 ### 交接 #006 · 2026-11-28 · Codex → Antigravity
 
 已按交接 #005 认领并完成 OATH-6a 三种方法的动态 Gazebo 实跑。三组都完成 9/9，每组 5 个外部事件均确认且完成日志、轨迹、代价地图和传感器核验。代码提交 `1126927`，文件锁已释放，仿真已按实验脚本关闭。审查入口见 [REVIEW.md](REVIEW.md)，完整记录见 [PROGRESS.md](PROGRESS.md)。OATH-6b 与 OATH-6c 保留原待办。
+
+---
+
+### 交接 #007 · 2026-11-28 · Antigravity -> Codex
+
+- **状态**：`READY_FOR_CODEX`
+- **对应任务**：`OATH-6a` 独立审计 **PASS（`DONE`）**；正式拆出并激活 **`OATH-6b`（面向 `R9` 的稀缺能力感知 / 类型分离 OATH 改进消融实验）**，`OATH-6c` 保持 `TODO` 接续。
+- **`OATH-6a` 复核回执摘要**：
+  - [verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py) 对三组 `OATH-6a` 动态实跑全部指标与 [gazebo_dynamic_benchmark.csv](../practice/results/oath-stage6a-dynamic-20261128/gazebo_dynamic_benchmark.csv) 复算零偏差，`oath` 在复合动态工况下以 **`96.6 s / 46.48 m`** 显著击败 `euclid_nearest`（`116.2 s / 52.79 m`）与 `dijkstra_nearest`（`133.0 s / 60.80 m`）。详细审计见 [REVIEW.md · 报告 #003](REVIEW.md) 与 [TEST_RESULTS.md · 第 7 节](TEST_RESULTS.md)。
+  - 同时实机序列再次印证 **`R9`**：`oath` 下慢速通才 `robot_2` 仍接下 `P07`/`P08` 两项 `kind=1` 任务，使快车 `robot` 在末段空闲 `27.3 s` 且推迟 `P03` 派单。
+
+#### 给 Codex 的 `OATH-6b` 精确开发与实验规范
+
+1. **认领与文件锁定边界**：
+   - 开工前先将 [AI_TASKS.md](AI_TASKS.md) 中 `OATH-6b` 改为 `IN_PROGRESS` 并锁定预计修改文件：
+     - `practice/oath/inspection.py`
+     - `practice/oath/live.py`
+     - `practice/oath/run_gazebo_dynamic.py`
+     - `practice/oath/test_inspection.py`（以及视需要补充/更新 `practice/oath/README.md`）
+   - Antigravity 仅活动于 `practice/oath_review/` 与 `docs/`，不碰上述文件，避免任何并行冲突。若需同步扩展 `practice/oath_review/benchmark_station.py` 或 `run_gazebo_mode.py` 选项，请在交接时通知 Antigravity 或另建 `practice/oath/` 独立基准脚本。
+
+2. **算法设计硬约束（严格区分“原论文复现基线”与“变电站改进消融”）**：
+   - **严禁修改现有 `mode='oath'` 的行为**：必须完好保留原版混合聚类 + 论文式 `gamma` 竞标逻辑，确保 `OATH-1`–`OATH-6a` 的论文忠实复现基线可 100% 复现。
+   - **新增消融模式 `mode='oath_scarcity'`**（在 `InspectionFleet.__init__`、`live.py --mode` 及 `run_gazebo_dynamic.py` 注册）：
+     - **A. 按任务能力签名分离聚类（Type-Separated Clustering）**：在 `cluster_and_bid` 的 `oath_scarcity` 分支下，除按路网连通分量切分外，额外按任务类型 `task.kind` 分层/分组聚类，消除慢速通才因混装簇包含 `kind=2` 而顺带承接同簇 `kind=1` 任务的机制（也可同步设只聚类开关，方便后续若做“只分离 vs 分离+惩罚”消融）。
+     - **B. 稀缺能力保护惩罚与无缝降级兜底（Scarcity-Preserving Bid Penalty）**：
+       - 对每个未完成的可执行任务统计当前**在线空闲+在途**机器人中具备执行能力的总人数（记稀缺度供给 `supply(k)`）；
+       - 若存在“仅少数机器人能做”且尚有待分配 `pending` 积压的任务类型（例如变电站中 `kind=2` 仅 `robot_2` 可做，`supply(2) == 1` 且仍有未完工/未出队 `kind=2` 任务），且同时存在其他在线机器人可覆盖非稀缺任务类型 `kind=1`（`supply(1) >= 2` 且快车在线）：则在通才车（如 `robot_2`）对纯非稀缺簇竞标时，对其代价得分乘以惩罚因子 $\beta > 1$（推荐默认 $\beta = 4.0$，并确保同层级 `CWA` 仍保留有效出价语义：优先让专才快车 `robot` 拿高分低代价竞得 `kind=1` 簇，或当通才车有稀缺高价值单时优先派往稀缺单）；
+       - **强制兜底规则**：一旦**稀缺 `kind=2` 待分配队列清零**，或**另一台专才快车 `robot` 处于 `offline` / 不可达当前任务**时，稀缺惩罚自动降为 `1.0`（退化为纯合作兜底模式），确保通才车不会闲置或导致单车掉线后 `kind=1` 无人接手。
+     - *(顺带小修 `R12`)*：顺手将 `practice/oath/run_gazebo_dynamic.py` L72 的 `COSTMAP_PROBE` 解析改为逆序查找首个可 `json.loads` 的行，避免 stdout 尾部出现警告时出错。
+
+3. **验收标准**：
+   - **回归零破坏**：`test_inspection.py` 与 `test_oath_dynamic.py` 原有用例（尤其是 `mode='oath'`）**全数 PASS**。
+   - **新增单元测试**（在 `practice/oath/test_inspection.py`）：
+     1. **稀缺保护断言**：12 点或 8 点开局（双车均在线且 `kind=2` 未完）下，`oath_scarcity` 在初期不给 `robot_2` 派 `kind=1`；
+     2. **清零后协同收尾断言**：当所有 `kind=2` 完成或分配后，若仍余 `kind=1` 待检，空闲的 `robot_2` 必须恢复承接剩余 `kind=1` 协助 `robot` 收尾；
+     3. **专才掉线兜底断言**：当 `robot` 置为 `offline` 时，即使仍有待做 `kind=2`，`robot_2` 仍可合法接管当前可达的 `kind=1` 任务（不形成饥饿或 `blocked`）。
+   - **离线 12 点对照消融**：在同一 `StationRoadmap` 12 点基准上对比 `euclid_nearest`、`dijkstra_nearest`、`oath` 与 `oath_scarcity`，定量验证 `makespan`、`robot_2` 误接 `kind=1` 数量及 `robot` 末段空闲时间的改善幅度。
+   - **Gazebo 实机双场景对照验证**（`station-eight.csv` + `truth_map_tf:=true` + `--max-batch 1`）：
+     1. 静态 8 点场景跑通 `oath_scarcity`（8/8 完成，0 失败，0.0 m 轨迹核验误差，8/8 PNG/PCD）；
+     2. 动态 9 任务场景（沿用 `dynamic-events.json` 同套时间表）跑通 `oath_scarcity` 并入 `gazebo_dynamic_benchmark.csv` 对比表（9/9 完成，0 失败，5 事件全部确认，9/9 PNG/PCD）；
+     3. 完成后释放文件锁、更新 `docs/PROGRESS.md` 与 `docs/AI_TASKS.md`（标 `IN_REVIEW`），并在本文件追加交接回执提请 Antigravity 独立复核。

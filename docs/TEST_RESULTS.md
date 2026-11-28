@@ -155,3 +155,38 @@ python3 -u practice/oath_review/run_gazebo_mode.py --mode euclid_nearest --timeo
 
 - **`OATH-4` 实时 RViz 话题实测结论**（见 [rviz_viz_live_check.json](../practice/results/oath-live-20261128-121921-MkNwHbQr/rviz_viz_live_check.json)）：Gazebo 实跑期间 `oath_rviz_viz.py` 在 `rb-fleet` 容器中同步订阅 `/oath/roadmap` 与 `/oath/status`，全部 7 个 `MarkerArray` 话题均实测收到有效标记：`roadmap=3`、`obstacles=1`、`clusters=13`、`tasks=17`、`robots=5`、`assignments=5`、`hud=2`（`all_7_received: true`）。
 - **实验规律一致印证（`R9`）**：无论是 12 点离线基准还是 8 点 Gazebo 实机，`oath` 均已实现 100% 稳定异构闭环与特殊任务派单低等待（`28.70s` < `dijkstra_nearest 30.45s`）；但在通才慢车 `robot_2`（`0.25 m/s`, `[1,1]`）兼具 `kind=1` 权限时，慢车在 `oath` 下分摊了 `P07`、`P04` 两项普通点，使得整体里程（`50.58m` vs `46.30m`）和完工时间（`106.4s` vs `98.0s`）尚有进一步通过稀缺度惩罚/类型分离聚类优化的空间（已规划入后续 `OATH-6`）。
+
+---
+
+## 7. `OATH-6a` 动态 Gazebo 9 任务三模式受控对照独立复核结果 `[已验证]`
+
+- **验证时间与工具**：2026-11-28；Codex 动态测试运行器 [run_gazebo_dynamic.py](../practice/oath/run_gazebo_dynamic.py) + 统一事件表 [dynamic-events.json](../practice/oath/fixtures/dynamic-events.json)；Antigravity 独立复核脚本 [verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py)（落盘报告：`practice/results/oath-review-stage6a/audit_6a.json`，`all_passed: true`）。
+- **受控实验条件**（$N=1$ 单轮受控实跑，`station-eight.csv` + `truth_map_tf:=true`，`max_batch=1`，同初始出生点冷启动）：
+  - `15.4 s`：注入 Gazebo 物理与 `StationRoadmap` 障碍 `(-2.0, -1.5)`（`0.6 × 0.6 m`）
+  - `20.3 s`：动态新增特殊任务 `D01`（`kind=2`, `(3.0, -2.0)`）
+  - `22.4 s`：`D01` 优先级提升为 `high`
+  - `35.0 s -> 43.4 s`：快车 `robot` 软下线并于 `43.4 s` 恢复在线
+
+| 指标（对应 Table IV/V） | `euclid_nearest` | `dijkstra_nearest` | `oath`（动态重构） |
+|---|---:|---:|---:|
+| **实机运行目录** | `oath-live-20261128-172429-mC4vtva1` | `oath-live-20261128-172703-CDl0K4ah` | `oath-live-20261128-172954-ZeO2g19E` |
+| **1. 任务完成率** | **9/9 (100%)** | **9/9 (100%)** | **9/9 (100%)** |
+| **2. 累计实际轨迹里程 (m)**（`robot` / `robot_2`） | `52.7944` (`28.0467` + `24.7477`) | `60.7960` (`30.9810` + `29.8150`) | **`46.4777`** (`25.7583` + **`20.7195`**) |
+| **轨迹积分交叉核验最大误差 (m)** | `0.0` | `0.0` | `0.0` |
+| **3. 任务总完成仿真时间 (s)** | `116.2`（墙钟 `116.292`） | `133.0`（墙钟 `133.135`） | **`96.6`**（墙钟 **`96.697`**） |
+| **4. 算法总/均求解耗时 (ms)** | `289.099` / `32.122`（9 轮） | `396.654` / `44.073`（9 轮） | `365.468` / `40.608`（9 轮） |
+| **5. 重分配 / 中断重派 / 跨车次数** | `1 / 1 / 0` | `1 / 1 / 0` | `1 / 1 / 0` |
+| **6. 特殊任务派单 / 完成平均等待 (s)** | **`23.800`** / `55.767`（max `118.3`） | `27.533` / `61.133`（max `135.1`） | `28.467` / **`49.233`**（max **`98.7`**） |
+| **7. 机器人空闲时间 `robot` / `robot_2` (s)** | `35.7 / 0.0` | `40.6 / 0.0` | **`27.3 / 0.0`** |
+| **8. 执行失败 / 阻塞数** | **0 / 0** | **0 / 0** | **0 / 0** |
+| **Nav2 代价层障碍命中（前 -> 后）** | `0 -> 75` (`37 + 38`) | `0 -> 76` (`28 + 48`) | `0 -> 40` (`0 + 40`) |
+| **传感器原始证据核验** | **9/9 非空通过**（6 PNG + 3 PCD） | **9/9 非空通过**（6 PNG + 3 PCD） | **9/9 非空通过**（6 PNG + 3 PCD） |
+
+- **各模式实际执行序列对比**（含中断与 `D01` 插入时机）：
+  - `euclid_nearest`：`robot` = `P08 -> P04 -> [P02中断->重接P02] -> P01`；`robot_2` = `P06 -> P07(k1) -> D01(56.0s) -> P05(k1) -> P03`。
+  - `dijkstra_nearest`：`robot` = `P08 -> P04 -> [P02中断]->P05 -> P02`；`robot_2` = `P06 -> P07(k1) -> D01(55.3s) -> P01(k1) -> P03`。
+  - **`oath`**：`robot` = `P05 -> P01 -> [P02中断->重接P02(48.3s)] -> P04(70.0s)`；`robot_2` = `P06 -> P07(k1) -> D01(56.0s) -> P08(k1) -> P03(96.6s)`。
+- **核心复核发现**：
+  1. 在动态障碍+动态高优特检+短时中断场景中，`oath` 凭借聚类就近成组先清理东南子区并平滑重聚类，将总完工时间压低至 **`96.6 s`**（较欧氏最近点 **-16.9%**、较 Dijkstra 最近点 **-27.4%**），总里程缩短至 **`46.4777 m`**，且特殊任务平均完成等待最低（`49.233 s`）。
+  2. 同时序列揭示 `oath` 下慢速通才 `robot_2` 仍承接了 2 项 `kind=1` 任务（`P07`, `P08`），使快车 `robot` 在最后 `27.3 s` 空闲且推迟了 `P03` 的派单，构成 `OATH-6b` 稀缺度感知/类型分离消融的直接动机。
+- **动态回归复验**：`test_inspection.py` + [test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py) 在当前 `HEAD` 重跑，**Case 1–6 全数 `6/6 PASS`**。
