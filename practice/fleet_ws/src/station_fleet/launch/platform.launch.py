@@ -54,7 +54,8 @@ def after_localization(robot, next_actions, *, required=True):
 
 def start_platform(context):
     task8 = LaunchConfiguration("mode").perform(context) == "task8"
-    long_routes = LaunchConfiguration("long_routes").perform(context) == "true"
+    truth_map_tf = not task8 and LaunchConfiguration("truth_map_tf").perform(context) == "true"
+    long_routes = truth_map_tf or LaunchConfiguration("long_routes").perform(context) == "true"
     gazebo = "robotnik_gazebo_ignition"
     world = Path(get_package_share_directory("electrical_substation_world")) / "worlds/electrical_substation.world"
     spawn_a = include(gazebo, "spawn_robot.launch.py", robot="rbwatcher", robot_id="robot",
@@ -101,7 +102,8 @@ def start_platform(context):
         return include("station_fleet", "navigation.launch.py", robot_id=robot, component=component,
                        live_obstacles=LaunchConfiguration("live_obstacles"),
                        workshop_speeds="true" if task8 else "false",
-                       long_routes="true" if long_routes else "false")
+                       long_routes="true" if long_routes else "false",
+                       truth_map_tf="true" if truth_map_tf else "false")
 
     focus = ExecuteProcess(cmd=["gz", "service", "-s", "/gui/move_to", "--reqtype", "gz.msgs.StringMsg",
                                 "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", 'data: "robot"'],
@@ -135,6 +137,11 @@ def start_platform(context):
     nodes = [] if task8 else [Node(package="station_fleet", executable="dispatcher", output="screen",
                                    parameters=[{"policy": LaunchConfiguration("policy"),
                                                 "result_dir": LaunchConfiguration("result_dir")}])]
+    if truth_map_tf:
+        nodes.extend(Node(package="station_fleet", executable="sim_odometry", output="screen",
+                          name=f"{robot}_map_truth", parameters=[{
+                              "robot_id": robot, "map_only": True, "spawn_xy": [-19., 6.]}])
+                     for robot in ("robot", "robot_2"))
     if task8 and os.environ.get("RB_SIM_ODOM") == "1":
         nodes.extend([
             Node(package="station_fleet", executable="sim_odometry", output="screen"),
@@ -152,6 +159,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("mode", default_value=os.environ.get("RB_MODE", "fleet"), choices=["fleet", "task8"]),
         DeclareLaunchArgument("gui", default_value="true", choices=["true", "false"]),
+        DeclareLaunchArgument("truth_map_tf", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("long_routes", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("result_dir", default_value="/practice/results"),

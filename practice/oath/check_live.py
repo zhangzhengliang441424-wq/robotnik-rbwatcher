@@ -25,6 +25,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
     parser.add_argument('--blocked', nargs='*', default=[])
+    parser.add_argument('--failed', nargs='*', default=[])
     args = parser.parse_args()
     practice = Path(__file__).resolve().parents[1]
     state = json.loads((args.run / 'status.json').read_text())
@@ -56,9 +57,11 @@ def main():
                 check_sample(path, state['tasks'][task]['kind'])
                 completed[task] = event
     assert not active and async_dispatches
-    assert set(completed) == set(state['tasks']) - set(args.blocked)
+    exceptions = dict.fromkeys(args.blocked, 'blocked') | dict.fromkeys(args.failed, 'failed')
+    assert exceptions.keys() <= state['tasks'].keys()
+    assert set(completed) == set(state['tasks']) - exceptions.keys()
     for label, task in state['tasks'].items():
-        assert task['state'] == ('blocked' if label in args.blocked else 'completed')
+        assert task['state'] == exceptions.get(label, 'completed')
     with (args.run / 'checked-tasks.csv').open('w', newline='') as stream:
         writer = csv.writer(stream)
         writer.writerow(['task', 'type', 'state', 'robot', 'completion_sim_s', 'evidence'])
@@ -67,7 +70,7 @@ def main():
             writer.writerow([label, task['kind'], task['state'], event.get('robot', ''),
                              event.get('sim_s', ''), event.get('evidence', '')])
     report = dict(tasks=len(state['tasks']), completed=len(completed), blocked=args.blocked,
-                  concurrent_dispatches=async_dispatches, event_counts=dict(task_counts))
+                  failed=args.failed, concurrent_dispatches=async_dispatches, event_counts=dict(task_counts))
     print(json.dumps(report, indent=2))
 
 

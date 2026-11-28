@@ -15,7 +15,7 @@ from launch.events.process import SignalProcess
 from launch.substitutions import LaunchConfiguration
 
 
-def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=False):
+def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=False, truth_map_tf=False):
     """Make a private ament prefix. Both vehicles use the same map frame."""
     simulated_pose = os.environ.get("RB_SIM_ODOM") == "1"
     for part in ("bringup", "localization", "navigation"):
@@ -73,7 +73,7 @@ def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=
                 config = yaml.safe_load(content)
                 params = config["/**"][path.stem]["ros__parameters"]
                 if path.stem == "amcl":
-                    if simulated_pose:
+                    if simulated_pose or truth_map_tf:
                         params["tf_broadcast"] = False
                     params["initial_pose"]["x"], params["initial_pose"]["y"] = settings["initial_xy"]
                 elif path.stem == "waypoint_follower":
@@ -144,7 +144,8 @@ def start(context):
     try:
         make_profile(root, robot, settings, get_package_share_directory,
                      LaunchConfiguration("live_obstacles").perform(context) == "true",
-                     LaunchConfiguration("long_routes").perform(context) == "true")
+                     LaunchConfiguration("long_routes").perform(context) == "true",
+                     LaunchConfiguration("truth_map_tf").perform(context) == "true")
     except Exception:
         shutil.rmtree(root)
         raise
@@ -175,6 +176,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot_id", choices=["robot", "robot_2"]),
         DeclareLaunchArgument("workshop_speeds", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("truth_map_tf", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("long_routes", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("component", default_value="all",

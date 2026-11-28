@@ -9,7 +9,8 @@ from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.transport13 import Node as Transport
 from nav_msgs.msg import Odometry
 import rclpy
-from tf2_ros import TransformBroadcaster
+from rclpy.time import Time
+from tf2_ros import Buffer, TransformBroadcaster, TransformException, TransformListener
 
 
 def main():
@@ -19,6 +20,9 @@ def main():
     origin = node.declare_parameter("spawn_xy", [-19., 6.]).value
     publisher = node.create_publisher(Odometry, f"/{robot}/sim_odom", 10)
     broadcaster = TransformBroadcaster(node)
+    map_only = node.declare_parameter("map_only", False).value
+    buffer = Buffer() if map_only else None
+    listener = TransformListener(buffer, node) if map_only else None
     previous = None
 
     def poses(message):
@@ -31,6 +35,29 @@ def main():
         x, y = pose.position.x - origin[0], pose.position.y - origin[1]
         q = pose.orientation
         yaw = math.atan2(2 * (q.w*q.z + q.x*q.y), 1 - 2 * (q.y*q.y + q.z*q.z))
+        if map_only:
+            try:
+                local = buffer.lookup_transform(robot + "_odom", robot + "_base_footprint",
+                                                Time()).transform
+            except TransformException:
+                return
+            orientation = local.rotation
+            local_yaw = math.atan2(2 * (orientation.w*orientation.z + orientation.x*orientation.y),
+                                   1 - 2 * (orientation.y**2 + orientation.z**2))
+            correction = math.remainder(yaw - local_yaw, 2*math.pi)
+            transform = TransformStamped()
+            transform.header.stamp.sec, transform.header.stamp.nanosec = time.sec, time.nsec
+            transform.header.frame_id = "robot_map"
+            transform.child_frame_id = robot + "_odom"
+            transform.transform.translation.x = x - (
+                math.cos(correction)*local.translation.x - math.sin(correction)*local.translation.y)
+            transform.transform.translation.y = y - (
+                math.sin(correction)*local.translation.x + math.cos(correction)*local.translation.y)
+            transform.transform.rotation.z = math.sin(correction/2)
+            transform.transform.rotation.w = math.cos(correction/2)
+            if rclpy.ok():
+                broadcaster.sendTransform(transform)
+            return
         odom = Odometry()
         odom.header.stamp.sec, odom.header.stamp.nanosec = time.sec, time.nsec
         odom.header.frame_id = robot + "_odom"
@@ -58,7 +85,7 @@ def main():
             publisher.publish(odom)
 
     transport = Transport()
-    drive = transport.advertise("/model/robot/patrol_velocity", Twist)
+    drive = transport.advertise(f"/model/{robot}/patrol_velocity", Twist) if not map_only else None
     last_command = None
 
     def command(message):
@@ -75,8 +102,9 @@ def main():
             drive.publish(Twist())
             last_command = None
 
-    node.create_subscription(TwistStamped, f"/{robot}/sim_cmd_vel", command, 10)
-    node.create_timer(0.1, stop_if_stale)
+    if not map_only:
+        node.create_subscription(TwistStamped, f"/{robot}/sim_cmd_vel", command, 10)
+        node.create_timer(0.1, stop_if_stale)
     topic = "/world/default/dynamic_pose/info"
     transport.subscribe(Pose_V, topic, poses)
     try:
