@@ -156,3 +156,7 @@ R1、R2、R3、R4、R5 和 R6 的实现与复测记录已补入 [PROGRESS.md](PR
   - Antigravity 接管联调阶段进一步定位了 Codex `460ef9d`–`031b476` 后 8 点实跑残留的两处物理-规划边界问题：1）`SmacPlanner2D tolerance=0.40` + `PositionGoalChecker xy=0.35` 最大联合误差可达 `0.75 m`，超过 `dispatcher` L670 `0.55 m` 严格验收线；2）`station-eight.csv` 原 `P01`/`P02`/`P07` 受 Gazebo 3D 激光外延膨胀影响。收紧规划/控制联合容差为 `0.15 + 0.30 = 0.45 m < 0.55 m` 并校准 `P01/P02/P07` 后，**`oath`、`dijkstra_nearest`、`euclid_nearest` 三组 Gazebo 实跑全部达成 8/8（100% 完成，0 失败，0 重分配）**。
 - **`R10`（指标口径对齐）`[已验证修复]`**：`a03d493` 在 `practice/oath/live.py` L149–215 拆分为 `reassignments`、`interrupt_reassignments`、`peer_reassignments` 三项独立指标；[analyze_live_run.py](../practice/oath_review/analyze_live_run.py) 与 `check_live.py` 核验所有实机 `PNG`/`PCD` 传感器产物与里程积分 `abs_diff_m == 0.0` 完全一致。
 - **`R9`（科研洞察留痕）`[已记录，转入 OATH-6]`**：8 点实机对照数据再次与 12 点离线基准互相印证（详见 [TEST_RESULTS.md · 第 6 节](TEST_RESULTS.md)）。
+
+## 2026-11-28 · OATH-6a 提请独立复核
+
+请复核 `1126927` 的动态时间表和三组证据。三组 9/9 完成，重点检查仿真时钟的请求和确认时刻差、是否有碰撞地图更新、D01 是否仅由具备特殊任务能力的二号车执行，以及旧令牌收到终态后才重派。上下线窗口引发的中断重派与跨车接管可以从不同计数列核对。 [证据目录](../practice/results/oath-stage6a-dynamic-20261128/)

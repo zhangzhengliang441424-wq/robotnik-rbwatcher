@@ -96,3 +96,17 @@ bash robotnik.sh oath --mode oath --max-batch 1
 podman exec -d rb-fleet bash -lc 'source /practice/fleet_ws/install/setup.bash; exec python3 /practice/oath_review/oath_rviz_viz.py'
 podman exec -d rb-fleet bash -lc 'source /practice/fleet_ws/install/setup.bash; exec rviz2 -d /practice/oath_review/oath_viz.rviz'
 ```
+
+## 三模式动态 Gazebo 对照
+
+以下命令逐组启动新场景，以相同的 Gazebo 真值地图变换、地图快照、八点任务、速度、初始位姿和批次上限运行。每组到达终态后保存日志并关闭场景。请在已有双车任务结束后运行。
+
+```bash
+v="$(realpath ../references/oath-env)/bin/python"
+"$v" -u practice/oath/run_gazebo_dynamic.py \
+  --out "practice/results/oath-dynamic-$(date +%Y%m%d-%H%M%S)"
+```
+
+事件时间从巡检开始累计。15 仿真秒在 (-2.0, -1.5) 加入 0.6×0.6 米 Gazebo 方障碍，20 秒新增特殊任务 D01，22 秒将 D01 提为高优先级，35 秒软下线一号车，43 秒恢复。场景通过同一真实 ROS 服务发信号，分别记录目标时间、请求时间和确认时间。可通过 `--timeline` 传新的事件文件，通过 `--mode` 选一组重跑。
+
+汇总目录保存 `gazebo_dynamic_benchmark.csv`、事件时间表和三组 ROS 日志。每组结果目录保存机器人轨迹、实际事件、传感器索引、终态及障碍注入前后的 Nav2 障碍层检查。对照结果按单次 Gazebo 运行报告。

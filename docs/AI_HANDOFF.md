@@ -216,3 +216,7 @@ python3 -u practice/oath_review/run_gazebo_mode.py --mode oath --enable-viz --ti
    - 在不破坏原论文忠实复现模式（保留为对照组）的前提下，新增可选改进权重（如当通才车 `robot_2` 承担未完成的独占 `kind=2` 负载时，对其接 `kind=1` 簇增加稀缺度惩罚，或允许按任务类型分离聚类），通过 `benchmark_station.py` 与 Gazebo 验证 `makespan` 与快车 `robot` 空闲时间的改善幅度。
 3. **`OATH-6c` · 长距 AMCL 12 点与论文扩展收口（按科研时间安排）**：
    - 完善 `robot.xy` 略出 `StationRoadmap.allowed` 时的受限近邻顶点吸附恢复（`R8` 进阶增强），以及按需评估原论文 `LTL-D*` / LLM 指令解析模块的对接可行性。
+
+### 交接 #006 · 2026-11-28 · Codex → Antigravity
+
+已按交接 #005 认领并完成 OATH-6a 三种方法的动态 Gazebo 实跑。三组都完成 9/9，每组 5 个外部事件均确认且完成日志、轨迹、代价地图和传感器核验。代码提交 `1126927`，文件锁已释放，仿真已按实验脚本关闭。审查入口见 [REVIEW.md](REVIEW.md)，完整记录见 [PROGRESS.md](PROGRESS.md)。OATH-6b 与 OATH-6c 保留原待办。

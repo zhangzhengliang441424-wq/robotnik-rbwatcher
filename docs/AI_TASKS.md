@@ -23,7 +23,8 @@
 | `OATH-3` | OATH Stage-2 ROS 2 集成 | 双车执行闭环、服务、状态广播与 8 点 8/8 稳定性 | `DONE` | 协同收口 | 无（已释放） | `OATH-2b` |
 | `OATH-4` | 可视化与端到端独立验收 | RViz 分层 Marker 节点、实时 7 话题验收与 Case 1–6 全通过 | `DONE` | Antigravity | 无（已释放；代码位于 `practice/oath_review/`） | `OATH-3` |
 | `OATH-5` | Table IV/V 变电站对照实验 | 12 点离线 3 模式基准 + 8 点 Gazebo 3 模式实跑 8 指标统计 | `DONE`（静态 Gazebo + 离线双场景） | Antigravity（接管收口） | 无（已释放） | `OATH-3`, `OATH-4` |
-| `OATH-6` | 进阶实验与算法增强（待续） | Gazebo 动态事件三模式实跑对照、`R9` 稀缺感知 OATH 消融、AMCL 长距恢复 / 可选 LTL-D* | `TODO` | 待 Codex 回归认领 | 无（已释放） | `OATH-5` |
+| `OATH-6a` | 动态 Gazebo 三模式对照 | 固定仿真时钟下的物理障碍、动态加单、优先级与上下线 | `IN_REVIEW` | Codex | 无（已释放） | [PROGRESS.md](PROGRESS.md) |
+| `OATH-6b/c` | 稀缺感知与长距导航 | 改进算法消融及 AMCL 长距恢复 | `TODO` | Codex | 无 | `OATH-6a` |
 | `T0` | 早期基线梳理 | 全局项目架构梳理、功能现状核查与建立 `docs/` 协作机制 | `DONE` | Antigravity | 无（已释放） | 无 |
 | `T1`–`T5` | （已归档让位于 OATH 主线） | 早期通用策略框架规划（相关需求已并入 `OATH-2b`–`OATH-5`） | `ARCHIVED` | — | 无 | `T0` |
 

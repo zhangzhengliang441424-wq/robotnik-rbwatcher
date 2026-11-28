@@ -94,3 +94,19 @@
 - **Gazebo 8 点到点联调收口**：通过日志排查定位 `P07`/`P01`/`P02` 在 `120716`（7/8）与 `121155`（6/8）失败的联合容差及 3D 激光外延根因；将 [navigation.launch.py](../practice/fleet_ws/src/station_fleet/launch/navigation.launch.py) `truth_map_tf` 容差收紧为 `SmacPlanner2D tolerance=0.15` + `PositionGoalChecker xy=0.30`（总上限 `0.45 m < 0.55 m`），并在 [station-eight.csv](../practice/oath/fixtures/station-eight.csv) 将受激光外缘阻塞的 3 个点微调至相邻主通道安全区。
 - **`OATH-4` RViz 实机验收（`[已验证]`）**：实测运行中 [oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py) 在 `rb-fleet` 容器发布 `/oath/viz/{roadmap,obstacles,clusters,tasks,robots,assignments,hud}` 全部 7 个话题并由独立订阅探针逐一捕获（`all_7_received: true`）。
 - **`OATH-5` 8 点 Gazebo 三模式受控实跑对照完成（`[已验证]`）**：在完全相同初始位姿、速度、`station-eight.csv` 与 `truth_map_tf:=true` 配置下完成 `euclid_nearest`（`98.0 s / 46.30 m`）、`dijkstra_nearest`（`102.2 s / 50.58 m`）和 `oath`（`106.4 s / 50.58 m`），三者均达成 **8/8 完成、0 失败、8/8 `.png/.pcd` 非空存证、0.0 m 轨迹核验误差**；汇总报表见 [gazebo_benchmark_8pt.csv](../practice/results/oath-review-stage2/gazebo_benchmark_8pt.csv)，全部交接清单已写入 [AI_HANDOFF.md · 交接 #005](AI_HANDOFF.md)。
+
+## 2026-11-28 · OATH-6a 动态 Gazebo 对照
+
+沿用交接 #005 已定标的八点地图与 `truth_map_tf:=true`。用同一套仿真相对时间触发物理路障、加单、优先级提升、下线及恢复。三组从同样的出生点冷启动，各处置 9 个任务。脚本为 `practice/oath/run_gazebo_dynamic.py`，事件表为 `practice/oath/fixtures/dynamic-events.json`，核心提交 `1126927`。
+
+| 方法 | 完成 | 仿真秒 | 实际轨迹里程 | 执行失败 |
+|---|---:|---:|---:|---:|
+| 欧氏距离最近点 | 9/9 | 116.2 | 52.79 m | 0 |
+| Dijkstra 距离最近点 | 9/9 | 133.0 | 60.80 m | 0 |
+| OATH | 9/9 | 96.6 | 46.48 m | 0 |
+
+三组均校验 9 个传感器文件，轨迹积分与汇总里程交叉核验误差为 0。每组发生一次中断后重派，跨车改派数均为 0。新增高优先级 D01 均由二号车执行，从入池到派单 6.3 仿真秒。物理路障实际应用在 16.10–17.04 仿真秒。注入前观测区域无致命代价，注入后每组至少一台车的 Nav2 障碍层检测到。离线图的 36 对目标中有 7 对成本上升，最大增量 1.32 m，36 对保持连通。
+
+当前只有每种方法各一次，结果适用于该复合事件时间表。静态八点与动态九点的工作量有差异。进入稀缺感知消融与长距 AMCL 前，先在本结果上独立审查。
+
+[动态对照 CSV](../practice/results/oath-stage6a-dynamic-20261128/gazebo_dynamic_benchmark.csv) · [时间和代价地图核验](../practice/results/oath-stage6a-dynamic-20261128/verified-dynamic-events.json) · [对比图](../practice/results/oath-stage6a-dynamic-20261128/gazebo_dynamic_comparison.png)
