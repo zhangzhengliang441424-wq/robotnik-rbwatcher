@@ -33,3 +33,11 @@ podman exec rb-fleet bash -lc 'source /practice/fleet_ws/install/setup.bash; pyt
 ```
 
 两车 `nav=True` 时运行点位校验。输出路径须是新文件。脚本从实际占据栅格提取站内候选点，对每个点调用两台 Nav2 全局规划器。结果包含 8 个普通和 4 个特殊候选点。路径长度为规划距离，接入后需要使用导航结果和实际轨迹验证巡检到点与行驶距离。
+
+第二阶段地图预检可增加 `--map-snapshot /practice/results/station-occupancy.npz` 保存实际地图。回到宿主项目根目录，就可以从同一张地图和点位 CSV 生成无碰撞 Halton 路网。
+
+```bash
+ref="$(realpath ../references/OATH_Planner)"
+v="$(realpath ../references/oath-env)/bin/python"
+"$v" practice/oath/station_roadmap.py practice/results/station-occupancy.npz practice/results/oath-station-sites.csv "$ref" practice/results/station-roadmap-local
+```

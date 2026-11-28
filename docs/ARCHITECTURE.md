@@ -39,3 +39,5 @@ Robotnik 源码版本为 `9ef92fb7e652293c9c66a713c4d937700023ea96`，两处已�
 `practice/oath/probe_station.py` 从 `/robot/map_server/map` 获取 OccupancyGrid，按原点、分辨率和方向恢复世界坐标，未知区域按障碍计算净距。程序从站内两米间距候选点中取分散点，两台车的 ComputePathToPose 返回成功且路径末端距目标 0.15 米内才入选。目前得到 12 点的实际规划证据。
 
 后续 `oath_fleet_planner` 需要给现有执行层增加可接收任意任务坐标的适配接口。现有 `/fleet/assign` 只接受预登记任务 ID 和可选的指定车辆，响应表示接单。批次闭环需要独立接收动作和采样结果。机器人尺寸、未知区域、安全余量及动态障碍都要进入接入后的实际栅格路网。探测阶段的 Nav2 规划长度用于确认候选点可达。
+
+`station_roadmap.py/StationRoadmap` 读取与 ROS OccupancyGrid 同向的行列浮点分辨率和原点位姿。它将未知及占据区域纳入净距，以保守的栅格净距阈值选连通自由区，在自由区用作者 Halton 序列与接受概率采样，再对 Delaunay 每条边做整条几何覆盖检查。继承 `Roadmap.distance()` 使用图上 Dijkstra。静态图按共同机器人净距构造，接到动态系统后需要基于地图版本更新或重建该图。

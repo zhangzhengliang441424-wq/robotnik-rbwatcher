@@ -70,6 +70,7 @@ def lengths(node, clients, xy, frame):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('out', type=Path)
+    parser.add_argument('--map-snapshot', type=Path)
     parser.add_argument('--bounds', nargs=4, type=float, default=[-5, 27, -64, 2])
     args = parser.parse_args()
     rclpy.init()
@@ -81,6 +82,14 @@ def main():
         grid = await_result(node, map_service.call_async(GetMap.Request())).map
         print(f'Map frame={grid.header.frame_id}, size={grid.info.width}x{grid.info.height}, '
               f'resolution={grid.info.resolution}, origin={grid.info.origin.position}', flush=True)
+        if args.map_snapshot:
+            position, q = grid.info.origin.position, grid.info.origin.orientation
+            yaw = atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+            with args.map_snapshot.open('xb') as stream:
+                np.savez_compressed(
+                    stream, occupancy=np.asarray(grid.data).reshape(grid.info.height, grid.info.width),
+                    resolution=grid.info.resolution, origin=[position.x, position.y, yaw],
+                    frame=grid.header.frame_id)
         robots = ['robot', 'robot_2']
         clients = [ActionClient(node, ComputePathToPose, f'/{name}/compute_path_to_pose')
                    for name in robots]

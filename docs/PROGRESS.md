@@ -22,3 +22,9 @@
 当前文件锁已释放。第一阶段实验进入 Antigravity 独立审查。Git 基线为 `b68f3c3`，实验版本见 Git 提交 `Reproduce OATH allocation and verify live Nav2 task sites`。
 
 复跑 Antigravity 独立脚本后，常规异构分配和异步重聚类通过。针对审查脚本提出的直接传入混合类型任务，`solve_mapd()` 已在入口过滤能力不兼容和不可达项，二次测试只返回 Robot A 可执行的普通任务。独立脚本将 Case 6 的分类和说明写死为初审结论，最终 JSON 中应读取 `6a_solve_mapd_picked_incompatible_task=false`。动态新增、障碍更新、改优先级与故障恢复仍待接入。 [独立测试输出](../practice/results/oath-stage1-20261128-112641/independent-suite.json)
+
+### 第二阶段地图接入预检
+
+从运行中的 ROS 2 地图服务保存了实际 OccupancyGrid，并对已由双车规划器验过的 12 点构建适配栅格的 Halton 图。名义净距取 0.40 米，再加入栅格保守修正。实测 2,412 个顶点、6,347 条边，逐条检查都落在安全自由区域。12 点两两可达，并验证了不在原顶点列表中的位置可以通过无碰撞连线接入图。点位间最大障碍绕行差约 4.28 米。 [地图、距离矩阵及实测结果](../practice/results/oath-station-roadmap-20261128/)
+
+本步新增 `station_roadmap.py`，扩展 `probe_station.py` 保存带原点、方向和分辨率的地图快照，提取 `core.py/Roadmap._build()` 供两种地图共用。普通巡检后两车仍报 `nav=True`。本步验证了实图距离层，真实 OATH 任务批次执行和动态实验仍待验证。文件锁已释放，代码见提交 `Build collision-checked Halton graph from the station map`。

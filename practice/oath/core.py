@@ -49,11 +49,13 @@ class Roadmap:
         halton = upstream_defs(source / 'Adaptive_Halton.py', 'rejection_sampling',
                                'halton_sequence', 'point_to_lines_distance',
                                'density_probability')[0]
-        self.points = list(dict.fromkeys(
-            [(p.x, p.y) for p in halton(samples, lines, size, .3, .4, .5, .2)] + list(anchors)
-        ))
+        points = [(p.x, p.y) for p in halton(samples, lines, size, .3, .4, .5, .2)]
         self.obstacles = [line.buffer(clearance, cap_style='square') for line in lines]
-        self.blocked = unary_union(self.obstacles)
+        self._build(source, points + list(anchors), unary_union(self.obstacles))
+
+    def _build(self, source, points, blocked):
+        self.points = list(dict.fromkeys(points))
+        self.blocked = blocked
         self.index = {point: index for index, point in enumerate(self.points)}
         self.graph = {index: [] for index in range(len(self.points))}
         self.edges = []
@@ -76,6 +78,9 @@ class Roadmap:
     def visible(self, first, second):
         return not LineString((first, second)).intersects(self.blocked)
 
+    def point_allowed(self, xy):
+        return not self.blocked.covers(Point(xy))
+
     @lru_cache(maxsize=2048)
     def distances_from(self, vertex):
         return self.shortest(self.graph, vertex)[0]
@@ -84,7 +89,7 @@ class Roadmap:
     def connectors(self, xy):
         if xy in self.index:
             return [(self.index[xy], 0)]
-        if self.blocked.covers(Point(xy)):
+        if not self.point_allowed(xy):
             return []
         nearest = sorted(self.index, key=lambda point: dist(xy, point))
         connected = []
