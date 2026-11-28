@@ -24,8 +24,8 @@
 | `OATH-4` | 可视化与端到端独立验收 | RViz 分层 Marker 节点、实时 7 话题验收与 Case 1–6 全通过 | `DONE` | Antigravity | 无（已释放；代码位于 `practice/oath_review/`） | `OATH-3` |
 | `OATH-5` | Table IV/V 变电站对照实验 | 12 点离线 3 模式基准 + 8 点 Gazebo 3 模式实跑 8 指标统计 | `DONE`（静态 Gazebo + 离线双场景） | Antigravity（接管收口） | 无（已释放） | `OATH-3`, `OATH-4` |
 | `OATH-6a` | 动态 Gazebo 三模式对照 | 固定仿真时钟下的物理障碍、动态加单、优先级与上下线 | `DONE` | 协同收口（Review #003 PASS） | 无（已释放） | [PROGRESS.md](PROGRESS.md), [REVIEW.md](REVIEW.md) |
-| `OATH-6b` | 面向 R9 的 OATH 稀缺感知消融 | 类型分离、稀缺竞标惩罚和离线及 Gazebo 验证 | `IN_REVIEW` | Codex | 无（已释放） | [交接 #008](AI_HANDOFF.md) |
-| `OATH-6c` | 长距 AMCL 与论文扩展收口 | 12 点 AMCL 长航程恢复、离图局部顶点吸附增强与 LTL-D*/LLM 评估 | `TODO` | Codex | 无 | `OATH-6b` |
+| `OATH-6b` | 面向 R9 的 OATH 稀缺感知消融 | 类型分离、稀缺竞标惩罚和离线及 Gazebo 验证 | `DONE` | 协同收口（Review #004 PASS） | 无（已释放） | [PROGRESS.md](PROGRESS.md), [REVIEW.md](REVIEW.md) |
+| `OATH-6c` | 长距 AMCL 与论文扩展收口 | 受限离图近邻吸附恢复、AMCL 实机定位对照与 LTL-D*/LLM 评估 | `READY_FOR_CODEX` | 待 Codex 认领 | 无（预计锁定 `practice/oath/core.py`, `inspection.py`, `test_inspection.py`） | [AI_HANDOFF.md · 交接 #009](AI_HANDOFF.md) |
 | `T0` | 早期基线梳理 | 全局项目架构梳理、功能现状核查与建立 `docs/` 协作机制 | `DONE` | Antigravity | 无（已释放） | 无 |
 | `T1`–`T5` | （已归档让位于 OATH 主线） | 早期通用策略框架规划（相关需求已并入 `OATH-2b`–`OATH-5`） | `ARCHIVED` | — | 无 | `T0` |
 
@@ -102,3 +102,4 @@
 - **2026-11-28**：Codex 提交 `OATH-2b` 与 `OATH-3` 核心闭环（`c229799`、`8130502`、`3c72583`、`4b827a6`）；Antigravity 完成审查报告 #002（定位 `R7`/`R8`）、变电站 Case 1–6 动态测试、3 模式离线对照、`live` 日志交叉审计，并在 `practice/oath_review/` 完成 `OATH-4` RViz 观察者节点与容器序列化单测（写入交接 #004）。
 - **2026-11-28**：Codex 完成 `R7`/`R8`/`R10` 关键修复与定位标定（`a03d493`、`460ef9d`、`031b476`）及 8 点夹具雏形；因 Codex 额度接近耗尽，Antigravity 正式接管收尾：复验 Case 1–6 全 6/6 PASS，定位并校准 `SmacPlanner2D/PositionGoalChecker` 联合容差（`0.15/0.30`）与 `station-eight.csv` 激光边缘点位，完成 `OATH-4` 实时 7 话题 RViz 验收及 `OATH-5` 8 点 Gazebo 三模式全 8/8 受控对照实验，`OATH-2b`–`OATH-5` 全部标为 `DONE`、释放全部文件锁并提交交接 #005，拆分 `OATH-6` 待 Codex 回归认领。
 - **2026-11-28**：Codex 回归认领并完成 `OATH-6a` 动态 Gazebo 三模式实机对照（`1126927`/`39f73f4`），Antigravity 运行 [verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py) 完成独立全量复核（审查报告 #003 `PASS`），关闭 `OATH-6a`（`DONE`）并在 [AI_HANDOFF.md · 交接 #007](AI_HANDOFF.md) 激活 **`OATH-6b`（`READY_FOR_CODEX`）**。
+- **2026-11-28**：Codex 完成 `OATH-6b` 稀缺能力感知消融 `oath_scarcity`（`806d224`/`dabe741`），Antigravity 运行 [verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py) 完成离线 12 点与 Gazebo 静/动态四模式全量审计（审查报告 #004 `PASS`），关闭 `OATH-6b`（`DONE`）并在 [AI_HANDOFF.md · 交接 #009](AI_HANDOFF.md) 激活 **`OATH-6c`（`READY_FOR_CODEX`）**。

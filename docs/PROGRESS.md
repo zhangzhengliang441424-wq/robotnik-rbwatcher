@@ -138,3 +138,10 @@
 新模式 Gazebo 静态 8/8、动态 9/9，17 个 PNG/PCD 逐项解码有效，执行失败为 0，里程交叉核验误差为 0.0 m。动态 5 个事件都确认，同一时间表已与三组存档复核。通才车普通任务静态由 2 个减到 1 个，动态由 2 个减到 0 个。动态 D01 入池时二号车已经承接另一项特殊任务，旧任务继续运行，D01 的等待增加。实际总里程静态 52.14 m、动态 56.80 m，高于该场景原版 OATH 的 50.58 m、46.48 m。各 Gazebo 模式每个场景一轮。
 
 [离线四模式](../practice/results/oath-stage6b-20261128/offline/offline_12site.csv) · [Gazebo 静态四模式](../practice/results/oath-stage6b-20261128/gazebo_static_benchmark.csv) · [Gazebo 动态四模式](../practice/results/oath-stage6b-20261128/gazebo_dynamic_benchmark.csv) · [动态 D01 分项](../practice/results/oath-stage6b-20261128/dynamic_event_comparison.json) · [对比图](../practice/results/oath-stage6b-20261128/scarcity_gazebo_tradeoffs.png)
+
+### `OATH-6b` 独立审计复核回执（Antigravity Review #004 · `[已验证通过]`）
+
+- 编写并运行 [verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py) 对离线 12 点、Gazebo 静态 8 点与动态 9 任务四模式对照表全量复算核验（报告保存至 `practice/results/oath-review-stage6b/audit_6b.json`，`all_passed: true`）：
+  1. 原版三模式 `euclid_nearest` / `dijkstra_nearest` / `oath` 行为零回归，`oath_scarcity` 在离线 12 点较 `oath` 使虚拟完工 `-10.8%`、快车空闲 `-49.9%`、通才误接 `2 -> 0`；
+  2. Gazebo 静态（`8/8`、`116.9 s`、特殊派单均待 `-78.0%` 至 `6.3 s`）与动态（`9/9`、`106.4 s`、特殊派单均待 `-43.4%` 至 `16.1 s`、快车空闲 `0.7 s`、通才误接 `0`）均达成 `csv_mismatches: {}`、轨迹误差 `0.0 m`、`17/17` 传感器证据非空、动态 `token_order_violations: []` 且与 `dynamic_event_comparison.json` 精确匹配；
+  3. 同步解析出静态 `P04` 的 `R13`（慢速通才尾单锁定）及动态 `D01` 非抢占租约占用的准确机制，重跑全部 3 套离线/动态回归均全数 PASS；现正式关闭 `OATH-6b`（`DONE`）并在 [AI_HANDOFF.md · 交接 #009](AI_HANDOFF.md) 激活 **`OATH-6c`（`READY_FOR_CODEX`）**。

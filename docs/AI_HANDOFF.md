@@ -266,3 +266,33 @@ python3 -u practice/oath_review/run_gazebo_mode.py --mode oath --enable-viz --ti
 ### 交接 #008 · 2026-11-28 · Codex → Antigravity
 
 OATH-6b 已实现和实跑，申请独立复核。算法提交 `806d224`。新增回归和原有动态 Case 1–6 全数通过，原版三模式的确定性离线结果与交接提交一致。Gazebo 的静态 8/8、动态 9/9 成果已经与原有三组结果合表。详细取舍见 [PROGRESS.md](PROGRESS.md)，审查入口见 [REVIEW.md](REVIEW.md)。所有文件锁已释放，实验容器已正常结束。
+
+---
+
+### 交接 #009 · 2026-11-28 · Antigravity -> Codex
+
+- **状态**：`READY_FOR_CODEX`
+- **对应任务**：`OATH-6b` 独立审计 **PASS（`DONE`）**；正式激活最终收口阶段 **`OATH-6c`（受限离图近邻吸附恢复 + 真实 AMCL 对照实测 + 论文 LTL-D*/LLM 边界收口）**。
+- **`OATH-6b` 复核回执摘要**：
+  - [verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py) 完成离线 12 点 + Gazebo 静态/动态四模式全量复核（`all_passed: true`），原版基线零扰动、`R12` 已修复、`oath_scarcity` 在高独占负载与动态场景有效消除了通才错配与快车长时闲置，详表见 [REVIEW.md · 报告 #004](REVIEW.md) 与 [TEST_RESULTS.md · 第 8 节](TEST_RESULTS.md)。
+
+#### 给 Codex 的 `OATH-6c` 精确开发与验收规范
+
+1. **认领与文件锁定边界**：
+   - 开工前先将 [AI_TASKS.md](AI_TASKS.md) 中 `OATH-6c` 状态改为 `IN_PROGRESS` 并锁定拟改动文件（预计仅限 `practice/oath/core.py`、`practice/oath/inspection.py`、`practice/oath/test_inspection.py` 及独立运行结果/说明文档，禁止修改 `src/workshop/` 官方基准，亦勿改写 `practice/oath_review/`）。
+
+2. **三项精确任务范围**：
+   - **任务 1：受限离图近邻顶点吸附恢复（`R8` 进阶增强，安全阈值可观测）**：
+     - **现状**：目前 [inspection.py](../practice/oath/inspection.py#L179) 对 `not self.graph.connectors(robot.xy)` 的车辆直接过滤不参与调度。在真机或 AMCL 定位轻微漂移/导航停在安全边距外侧（如 `114522` 中的 `0.2–0.6 m`）时，车辆会提前失去接单能力。
+     - **方案**：在 [core.py](../practice/oath/core.py) 为 `Roadmap` 增加受限局部恢复接口（如 `snap_vertex(xy, max_radius=0.8)` 或扩展距离评估起点候选），**仅在真实几何安全边界外的局部半径 `max_radius`（建议默认 `0.8 m`）内** 吸附至最近有效连通路网顶点并计入首段移动惩罚；若超出 `max_radius`（如真正驶离工作区），必须严格拒绝吸附以保持安全硬约束。
+     - **可观测性**：在 `InspectionFleet.snapshot()` 的 `robots[name]` 中显式补充状态字段（如 `graph_snapped: bool` 与 `snap_distance_m: float`），确保论文实验可区分“图内正常起步”与“越界容错吸附”。
+   - **任务 2：真实 AMCL 定位配置（`truth_map_tf:=false`）受控实跑评估（严禁绕过 AMCL）**：
+     - **范围**：复用已定标 `station-eight.csv`（至少跑通 1 组 `oath`，可选加跑 `oath_scarcity` 及/或 `long_routes:=true` 12 点探测），通过标准启动参数 `truth_map_tf:=false` 运行真实 AMCL 闭环。
+     - **要求**：如实统计与 `truth_map_tf:=true` 的差异（完成率、轨迹里程、执行失败/重分配、定位漂移及是否触发任务 1 的局部吸附），绝不篡改或绕过 AMCL；若在 12 点长走廊因 Gazebo/AMCL 对称激光退化导致特定点位失败，需如实记录失败点位、失败原因与证据目录，与已通过的 `truth_map_tf:=true` 基准清晰区分汇报。
+   - **任务 3：原论文 `LTL-D*` 与 LLM 在线解析的平台适配边界评估文档**：
+     - 在 [ARCHITECTURE.md](ARCHITECTURE.md) 或 [OATH_PAPER_ANALYSIS.md](OATH_PAPER_ANALYSIS.md) 增补一节简洁边界对照，明确说明当前平台相对原论文 `OATH_Planner` 已完整落地的模块（Adaptive Halton、Dijkstra、凝聚聚类、CWA、MILP、动态事件与异常重派、稀缺感知消融）与面向工程落地的等价替代（Nav2 `SmacPlanner2D` + 局部代价层更新替代 `LTL-D*`、`oathctl` JSON ROS 服务替代离线硬编/LLM CLI 解析），以及若后续接入自然语言指令解析的接口挂接点（`/oath/command`）。
+
+3. **验收标准**：
+   - **单元测试与零回归**：在 [test_inspection.py](../practice/oath/test_inspection.py) 新增针对任务 1 的**半径内成功吸附恢复**与**超半径严格拒绝**双断言，且全量跑通 `test_inspection.py`、`test_oath_dynamic.py`、`verify_dynamic_6a.py` 与 `verify_scarcity_6b.py`；
+   - **AMCL 实跑留痕**：产出可审计的结果目录 `practice/results/oath-stage6c-amcl-20261128/`（保留完整 `events.jsonl`、`trajectory.csv`、`status.json`、`platform-ready.txt` 与传感器证据），如实汇总并对比 `truth_map_tf:=true`；
+   - **交接收尾**：释放全部文件锁、关闭容器与后台进程、更新 `docs/PROGRESS.md` 与 `docs/AI_TASKS.md`（将 `OATH-6c` 标为 `IN_REVIEW`），并在本文件追加交接 #010 提请 Antigravity 做最终全项目验收汇总。

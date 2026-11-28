@@ -198,3 +198,35 @@ R1、R2、R3、R4、R5 和 R6 的实现与复测记录已补入 [PROGRESS.md](PR
 ## 2026-11-28 · OATH-6b 提请独立复核
 
 请审查 `806d224` 的混合簇基线隔离、按连通分量和类型分组、稀缺供给判定及退出条件。离线 12 点和两组 Gazebo 实跑已完成。建议复算新加入 D01 时二号车占用及原有优先级变化，确认动态平均派单加快与突发高优先级任务等待增加两项均成立。 [运行结果与回归证据](../practice/results/oath-stage6b-20261128/)
+
+---
+
+## 2026-11-28 · Antigravity 独立代码审查与复核报告 #004（`OATH-6b` 稀缺能力感知消融：`806d224` / `dabe741`）
+
+- **审查人**：Antigravity（独立审查与测试工程师）
+- **审查对象**：Codex 提交 [806d224](../practice/oath/inspection.py) 与 [dabe741](../practice/oath/benchmark_scarcity.py)（`inspection.py`、`live.py`、`run_gazebo_dynamic.py`、`test_inspection.py`、`benchmark_scarcity.py` 及三组四模式证据）
+- **独立复核工具**：[verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py) + [verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py)；落盘报告：`practice/results/oath-review-stage6b/audit_6b.json`
+- **总体审查结论**：**`PASS`（原论文 `oath` 忠实基线零扰动、稀缺判定与退避逻辑正确、离线与 Gazebo 静/动态全数复核通过；识别出 `R13` 慢速通才尾单锁定与非抢占突发等待两项科研机理权衡，准予关闭 `OATH-6b` 并转入 `OATH-6c`）**
+
+### 一、针对 Codex 提请审查项目的逐条审计结论
+
+1. **原论文混合簇基线严格隔离 `[已验证通过]`**：
+   - 审阅 `d6b7734..806d224` diff 确认 [inspection.py](../practice/oath/inspection.py#L226-L283) 以 `scarcity = self.mode == 'oath_scarcity'` 隔离新增路径，`BASELINE_MODES`（`euclid_nearest`、`dijkstra_nearest`、`oath`）行为无任何逻辑改变；[verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py) 离线独立复跑全部 4 模式，20 项确定性指标与 [offline_12site.csv](../practice/results/oath-stage6b-20261128/offline/offline_12site.csv) 零偏差（`euclid_nearest` 与 Stage-2 `benchmark_station.csv` 确定性指标亦精确吻合；Stage-2 后 `a03d493` 修复了 `R7`/`R8`，`d6b7734 === 806d224` 连续性由 `legacy-policy-replay.log` 与 diff 双重印证）。
+2. **按连通分量和任务类型双重分离聚类 `[已验证通过]`**：
+   - `cluster_and_bid()` L237–238 在 `scarcity` 开启时同时检查 `task.kind == root.kind` 与 `isfinite(distance)`，确保每个连通分量内仅对同类型（如纯 `kind=1` 或纯 `kind=2`）执行凝聚层次聚类与归一化类配比 `psi`，从结构上消除混装簇；[test_inspection.py](../practice/oath/test_inspection.py#L25-L26) 对竞标明细断言全部簇均为单类型。
+3. **稀缺供给判定 `pending_skill_supply()` 与四重兜底退出条件 `[已验证通过]`**：
+   - `pending_skill_supply()` L221–224 基于在线且通过 `self.eligible()` 的车辆集合动态识别独占需求 `protected[robot.id]`。当且仅当满足全部 4 条件时施加 `SCARCITY_BID_FACTOR = 4.0` 惩罚（L271–273）：1）`scarcity` 启用且存在可做候选 `choice`；2）当前竞标车持有独占待分配技能类型；3）当前簇不属于其独占类型；4）当前在线舰队中仍有其他可达该簇任务的替补供给者（`all(supply[task.id] - {robot.id} for task in choice)`）。
+   - 当独占 `kind=2` 清零、或专才 `robot` 下线、或专才离散/障碍阻断不可达（`test_inspection.py` L28–64 新增全覆盖用例 + `test_oath_dynamic.py` Case 1–6 全 PASS）时，惩罚因子均瞬时归 `1.0`，不存在死锁或任务搁浅风险。
+   - **顺带复核 `R12` 已修复 `[已验证修复]`**：[run_gazebo_dynamic.py](../practice/oath/run_gazebo_dynamic.py#L67-L90) 已实现逆序校验 `parse_costmaps()` 跳过尾行非 JSON 警告，`test_inspection.py` L144–147 新增单测通过。
+4. **Gazebo 静态 8 点 & 动态 9 任务全量审计 `[已验证通过]`**：
+   - `verify_scarcity_6b.py` 独立复核 [gazebo_static_benchmark.csv](../practice/results/oath-stage6b-20261128/gazebo_static_benchmark.csv)（8/8 完成，0 失败，0.0 m 误差，8/8 PNG/PCD）与 [gazebo_dynamic_benchmark.csv](../practice/results/oath-stage6b-20261128/gazebo_dynamic_benchmark.csv)（9/9 完成，0 失败，0.0 m 误差，9/9 PNG/PCD），四模式 `csv_mismatches: {}`；动态 4 组外部事件 `req_skew_s == 0.0`（`15.4 / 20.3 / 22.4 / 35.0 / 43.4 s`），`ack_skew_s <= 0.94 s`，`P05` 中断重派严格在旧令牌终止后发新令牌（`token_order_violations: []`）。
+   - 动态组 `oath_scarcity` 的 `costmap-after = {robot: 0, robot_2: 1}` 系因抓包时刻 `rel=46.2 s` `robot` 在东南侧 `(2.208, -4.338)`（距路障 `5.075 m`）、`robot_2` 在北廊 `(3.032, 2.731)`（距路障 `6.574 m`）仅视野边缘掠过路障，机制合理可查。
+5. **动态 `D01` 占用意图与指标权衡独立复核 `[已验证成立]`**：
+   - 核对 [events.jsonl](../practice/results/oath-live-20261128-181505-qYWFDe2P/events.jsonl)：`oath_scarcity` 下 `robot_2` 在 `rel=0.0 s` 接 `P06`（`12.6 s` 完工）、`12.6 s` 即无缝转入同为 `kind=2` 的远端长距点 `P03`（直到 `56.7 s` 完工）；而 `D01` 于 **`21.7 s`** 新增入池、**`23.8 s`** 升为 `high`，正值 `robot_2` 唯一可做机器人在执行不可抢占租约 `P03` 期间。因此 `robot_2` 一完工立即于 `56.7 s` 承接 `D01`（`93.1 s` 完成），独立复算结果与 [dynamic_event_comparison.json](../practice/results/oath-stage6b-20261128/dynamic_event_comparison.json) 完全吻合：**全局特殊任务平均派单等待由 `28.467 s` 显著降至 `16.100 s`（-43.4%），平均完成等待微降至 `48.300 s`；同时突发高优 `D01` 的单点派单等待由 `6.3 s` 上升至 `35.0 s`**，Codex 分析真实准确。
+
+### 二、科研发现与下一阶段演进靶点（非阻塞）
+
+- **【`R13` · 科研机理发现】静态 8 点“慢速通才尾单锁定（Slow-Generalist Tail Lock-In）”现象**：
+  - 静态 `oath_scarcity`（`181231-8Ez8tTvG`）中，快车 `robot` 在 `72.8 s` 提前完工后空闲 `44.1 s`，总完工反较原版 `oath` 慢 `10.5 s`（`116.9 s` vs `106.4 s`）。独立审计定位根因：Round 6（`rel=56.7 s`）时 `robot_2` 刚在东北角 `P03` 收工，全图仅剩西北角 `P04` 一个 `kind=1` 任务（`pending_skill_supply` 对 `kind=2` 已清零 -> `scarcity_factor` 按规则降回 `1.0`），此时快车 `robot` 正处于执行 `P08`（`49.7–72.8 s`）途中而不可竞标，于是慢车 `robot_2` 以 `0.25 m/s` 单方面领走 `~10 m` 远的 `P04`（耗时 `60.2 s`，`116.9 s` 才收工），而若等 `16.1 s` 由快车接力预计仅需至多 `~90 s`。
+  - **科研价值**：清晰揭示了双车静态/动态场景下“静态贪心去杂 vs 预计完单 ETA 协同避让（ETA-aware reservation）”在 `12 点长廊（324.38 -> 289.44 s, -10.8%；快车空闲 -49.9%）` 成立、在 `8 点紧凑回环（优先保特检 -78% 等待，尾单触发跨区域让渡)` 的边界条件，完整纳入毕业/科研论文的消融讨论节将极具深度。
+- **下一步**：正式标记 `OATH-6b` 为 `DONE`，在 [AI_HANDOFF.md · 交接 #009](AI_HANDOFF.md) 激活 **`OATH-6c`（边界受限近邻吸附 `R8` 进阶、真实 AMCL 定位对照、`LTL-D*`/LLM 架构评估）**。
