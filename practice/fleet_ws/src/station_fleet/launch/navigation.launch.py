@@ -93,7 +93,9 @@ def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=
                         "required_movement_radius": 0.15, "required_movement_angle": 0.15,
                         "movement_time_allowance": 25.0,
                     }
-                    params["general_goal_checker"].update(xy_goal_tolerance=0.20, yaw_goal_tolerance=0.18)
+                    params["general_goal_checker"].update(
+                        xy_goal_tolerance=0.35 if truth_map_tf else 0.20,
+                        yaw_goal_tolerance=0.28 if truth_map_tf else 0.18)
                     params["FollowPath"] = {
                         "plugin": "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController",
                         "desired_linear_vel": settings.get("speed", 0.45), "lookahead_dist": 0.45,
