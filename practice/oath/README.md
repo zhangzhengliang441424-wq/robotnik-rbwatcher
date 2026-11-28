@@ -129,3 +129,27 @@ out="practice/results/oath-scarcity-$(date +%Y%m%d-%H%M%S)"
 ```
 
 合并步骤从各原始事件与轨迹重算指标，并把新增消融组与既有三组输出到新目录。包含 `generalist_ordinary_tasks` 及任务编号。该指标把通才车在特殊队列清空后协同收尾的普通任务一起计入。按任务时间顺序判断是否实际占用了稀缺资源。
+
+## 验证真实 AMCL 定位
+
+在 VS Code 打开仓库根目录。从集成终端运行以下命令。试验脚本冷启动双车平台、检查两套 AMCL 及其 TF 发布状态、执行一轮巡检，并在试验结束时关闭平台。
+
+```bash
+v="$(realpath ../references/oath-env)/bin/python"
+out="practice/results/oath-amcl-$(date +%Y%m%d-%H%M%S)"
+"$v" -u practice/oath/measure_amcl.py \
+  --sites practice/oath/fixtures/station-eight.csv \
+  --map practice/results/oath-stage2-eight/occupancy.npz \
+  --out "$out/eight"
+
+long="practice/results/oath-station-roadmap-20261128"
+"$v" -u practice/oath/measure_amcl.py \
+  --sites "$long/targets.csv" --map "$long/occupancy.npz" \
+  --out "$out/twelve" --timeout 600
+```
+
+运行使用 `truth_map_tf:=false long_routes:=true`。 `localization.csv` 记录只读的 Gazebo 实际位置、AMCL 输出与导航所用地图 TF。 `summary.json` 中 Gazebo 行驶里程取自实际位置逐段积分。定位误差分位数只用时间戳相差不超过 0.20 秒的样本。 `trajectory.csv` 则是原调度器使用的地图 TF 轨迹，估计误差和跳变也会影响其累计里程。
+
+`attempt_positions.csv` 用时间戳最接近执行终态的 Gazebo 位姿计算实际到点误差与 TF 偏差。试验时限内未全数完成时保留任务状态、轨迹、执行日志及已完成的采样文件，命令返回非零。
+
+起点接图逻辑位于 [core.py](core.py) 的 `Roadmap.robot_distance()` 和 [station_roadmap.py](station_roadmap.py) 的 `StationRoadmap.recovery_visible()`。在 [inspection.py](inspection.py) 的 `InspectionFleet.snapshot()` 可查看接图状态。运行后在 `events.jsonl` 搜索 `graph_snap`，可看到实际用恢复起点出价并取得任务的记录。
