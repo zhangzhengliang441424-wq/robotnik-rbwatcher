@@ -13,7 +13,7 @@ import numpy as np
 from shapely.geometry import LineString, box
 
 from core import Robot, Task
-from inspection import InspectionFleet
+from inspection import ALLOCATION_MODES, InspectionFleet
 from station_roadmap import StationRoadmap
 
 
@@ -252,7 +252,7 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--socket', required=True)
     parser.add_argument('--max-batch', type=int, default=1)
-    parser.add_argument('--mode', choices=['oath', 'euclid_nearest', 'dijkstra_nearest'], default='oath')
+    parser.add_argument('--mode', choices=ALLOCATION_MODES, default='oath')
     parser.add_argument('--nav-timeout', type=float, default=420)
     args = parser.parse_args()
     if args.max_batch < 1 or args.nav_timeout <= 0:

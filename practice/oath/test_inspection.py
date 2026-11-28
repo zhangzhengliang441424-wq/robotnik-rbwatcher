@@ -8,9 +8,60 @@ import numpy as np
 from shapely.geometry import box
 
 from core import Robot, Task
-from inspection import InspectionFleet, inspection_route
+from inspection import SCARCITY_BID_FACTOR, InspectionFleet, inspection_route
 from station_roadmap import StationRoadmap
 
+
+
+def check_scarcity(graph, robots, tasks, upstream_node):
+    fleet = InspectionFleet(graph, robots, tasks, upstream_node, mode='oath_scarcity')
+    fleet.paused = False
+    fleet.allocate()
+    first = fleet.next_job('robot')
+    second = fleet.next_job('robot_2')
+    assert first['task']['kind'] == 1 and second['task']['kind'] == 2
+    assert any(bid['robot'] == 'robot_2' and bid['kind'] == 1
+               and bid['scarcity_factor'] == SCARCITY_BID_FACTOR for bid in fleet.latest['bids'])
+    assert all(len({fleet.tasks[label].kind for label in bid['tasks']}) == 1
+               for bid in fleet.latest['bids'])
+
+    # Run a separate scenario with exactly one special task. Complete B's
+    # special lease while A is still busy and let allocation clear naturally.
+    ordinary_tasks = [task for task in tasks if task.kind == 1]
+    one_special = next(task for task in tasks if task.id == second['task']['id'])
+    finishing_fleet = InspectionFleet(graph, robots, [*ordinary_tasks, one_special],
+                                      upstream_node, mode='oath_scarcity')
+    finishing_fleet.paused = False
+    finishing_fleet.allocate()
+    assert finishing_fleet.next_job('robot')['task']['kind'] == 1
+    special = finishing_fleet.next_job('robot_2')
+    assert special['task']['kind'] == 2
+    assert finishing_fleet.finish('robot_2', special['token'], 'succeeded', 'test fixture')
+    finishing_fleet.allocate()
+    assert finishing_fleet.next_job('robot_2')['task']['kind'] == 1
+    assert all(bid['scarcity_factor'] == 1 for bid in finishing_fleet.latest['bids'])
+
+    # Simulate a pending exclusive task in a different cluster while only B
+    # remains. The ordinary bid stays unpenalized, even if the special job is closer.
+    offline = InspectionFleet(graph, robots, tasks, upstream_node, mode='oath_scarcity')
+    offline.paused = False
+    offline.set_online('robot', False)
+    ordinary = next(task for task in tasks if task.kind == 1)
+    offline.set_priority(ordinary.id, 'high')
+    offline.allocate()
+    assert offline.next_job('robot_2')['task']['id'] == ordinary.id
+    assert any(task.kind == 2 and offline.status[task.id] == 'pending' for task in tasks)
+    assert all(bid['scarcity_factor'] == 1 for bid in offline.latest['bids'])
+
+    # Online but disconnected fast robot also gives B an unpenalized fallback.
+    unreachable = [Robot('robot', (1e4, 1e4), (1, 0), speed=.5), robots[1]]
+    fallback = InspectionFleet(graph, unreachable, tasks, upstream_node, mode='oath_scarcity')
+    fallback.paused = False
+    fallback.set_priority(ordinary.id, 'high')
+    fallback.allocate()
+    assert fallback.next_job('robot_2')['task']['id'] == ordinary.id
+    assert all(bid['scarcity_factor'] == 1 for bid in fallback.latest['bids'])
+    print('Scarcity protection, homogeneous clusters, release, offline and unreachable fallback passed')
 
 def main():
     parser = argparse.ArgumentParser()
@@ -19,10 +70,15 @@ def main():
     args = parser.parse_args()
     source = args.upstream / 'lmco/ltl_automaton_planner/ltl_automaton_planner'
     with (args.evidence / 'targets.csv').open() as stream:
-        points = [(float(row['x']), float(row['y'])) for row in csv.DictReader(stream)]
+        tasks = [Task(row['task'], 2 if row['type'] == 'special' else 1,
+                      (float(row['x']), float(row['y']))) for row in csv.DictReader(stream)]
+    points = [task.pickup for task in tasks]
     with np.load(args.evidence / 'occupancy.npz') as snapshot:
         graph = StationRoadmap(source, snapshot['occupancy'], float(snapshot['resolution']),
                                snapshot['origin'], points, .40, 2400)
+    robots = [Robot('robot', (0., 0.), (1, 0), speed=.50),
+              Robot('robot_2', (0., -2.), (1, 1), speed=.25)]
+    check_scarcity(graph, robots, tasks, source / 'nodes/taskassign_cluster_node.py')
     assert graph.distance(points[0], points[1]) < inf
     x, y = points[0]
     graph.add_obstacle(box(x - .2, y - .2, x + .2, y + .2))
@@ -84,6 +140,11 @@ def main():
         stranded.allocate()
     assert stranded.round == count and stranded.status['ordinary'] == 'pending'
     print('Async tasks, priority, takeover, bounded retry, and no stranded empty rounds passed')
+
+    from run_gazebo_dynamic import parse_costmaps
+    probe_stdout = 'startup log\n{"robot":0,"robot_2":37}\n{malformed\ntrailing warning'
+    assert parse_costmaps(probe_stdout) == {'robot': 0, 'robot_2': 37}
+    print('Costmap JSON remains readable with trailing warnings')
 
 
 if __name__ == '__main__':

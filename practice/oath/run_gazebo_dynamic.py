@@ -14,7 +14,7 @@ from run_gazebo_mode import (DEFAULT_ENV_PY, DEFAULT_MAP, DEFAULT_SITES,
                              start_fleet_and_wait, stop_fleet, terminate_process_group)
 from summarize_gazebo_bench import summarize_mode
 
-MODES = ('euclid_nearest', 'dijkstra_nearest', 'oath')
+from inspection import ALLOCATION_MODES, BASELINE_MODES
 TERMINAL = {'completed', 'failed', 'blocked', 'impossible'}
 COSTMAP_PROBE = """
 import json
@@ -64,12 +64,28 @@ def state(folder):
     return json.loads((folder / 'status.json').read_text(encoding='utf-8'))
 
 
+def parse_costmaps(stdout):
+    for line in reversed(stdout.splitlines()):
+        if not line.lstrip().startswith('{'):
+            continue
+        try:
+            report = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(report, dict) and set(report) == {'robot', 'robot_2'} and all(
+                type(v) is int and v >= 0 for v in report.values()):
+            return report
+    raise ValueError('No valid dual-robot costmap report in command output')
+
+
 def observe_costmaps(folder, xy, phase):
     script = f'X, Y = {float(xy[0])}, {float(xy[1])}\n' + COSTMAP_PROBE
     cmd = ['podman', 'exec', 'rb-fleet', 'bash', '-lc',
            f"source /practice/fleet_ws/install/setup.bash; python3 - <<'PROBE'\n{script}\nPROBE"]
     query = run_cmd(cmd, timeout=12)
-    result = json.loads(query.stdout.splitlines()[-1]) if not query.returncode and query.stdout else {}
+    (folder / f'costmap-{phase}.log').write_text(query.stdout + query.stderr, encoding='utf-8')
+    query.check_returncode()
+    result = parse_costmaps(query.stdout)
     (folder / f'costmap-{phase}.json').write_text(json.dumps(result) + '\n')
     return result
 
@@ -96,8 +112,9 @@ def run_mode(mode, timeline, options):
         (folder / 'platform-ready.txt').write_text(ready)
         operators = folder / 'operator-events.log'
         controls = []
-        obstacle = next(e['payload']['xy'] for e in timeline if e['operation'] == 'inject_obstacle')
-        before_cost = observe_costmaps(folder, obstacle, 'before')
+        obstacle = next((e['payload']['xy'] for e in timeline
+                         if e['operation'] == 'inject_obstacle'), None)
+        before_cost = observe_costmaps(folder, obstacle, 'before') if obstacle else {}
         ctl(operators, 'start')
         print(f'[{mode}] {folder.name}, startup attempts={attempts}', flush=True)
         deadline = monotonic() + options.timeout
@@ -115,7 +132,7 @@ def run_mode(mode, timeline, options):
                                          acknowledged_at=state(folder)['metrics']['sim_seconds']))
                     (folder / 'scheduled-events.json').write_text(json.dumps(controls, indent=2) + '\n')
                     print(f'[{mode}] {event["operation"]} at {sim:.1f}s', flush=True)
-            if after_cost is None and sim >= timeline[-1]['at'] + 2:
+            if obstacle and after_cost is None and sim >= timeline[-1]['at'] + 2:
                 after_cost = observe_costmaps(folder, obstacle, 'after')
             if sim - last_note >= 30:
                 print(f'[{mode}] {sim:.1f}s {snap["metrics"]["task_counts"]}', flush=True)
@@ -158,19 +175,22 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--map', type=Path, default=DEFAULT_MAP)
     parser.add_argument('--sites', type=Path, default=DEFAULT_SITES)
-    parser.add_argument('--timeline', type=Path, default=Path(__file__).parent / 'fixtures/dynamic-events.json')
-    parser.add_argument('--mode', choices=MODES, action='append')
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument('--timeline', type=Path, default=Path(__file__).parent / 'fixtures/dynamic-events.json')
+    scenario.add_argument('--static', action='store_true', help='Run without timed interventions')
+    parser.add_argument('--mode', choices=ALLOCATION_MODES, action='append')
     parser.add_argument('--timeout', type=int, default=300)
     options = parser.parse_args()
     options.out = options.out.resolve()
     options.out.mkdir(parents=True, exist_ok=False)
-    modes = options.mode or MODES
-    timeline = json.loads(options.timeline.read_text())
+    modes = options.mode or BASELINE_MODES
+    timeline = [] if options.static else json.loads(options.timeline.read_text())
     (options.out / 'timeline.json').write_text(json.dumps(timeline, indent=2) + '\n')
     results = []
     for mode in modes:
         results.append(run_mode(mode, timeline, options))
-        with (options.out / 'gazebo_dynamic_benchmark.csv').open('w', newline='') as stream:
+        report_name = 'gazebo_static_benchmark.csv' if options.static else 'gazebo_dynamic_benchmark.csv'
+        with (options.out / report_name).open('w', newline='') as stream:
             table = csv.DictWriter(stream, fieldnames=list(results[0]))
             table.writeheader()
             table.writerows(results)

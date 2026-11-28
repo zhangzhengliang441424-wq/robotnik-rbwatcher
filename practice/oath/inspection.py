@@ -11,6 +11,10 @@ from sklearn.cluster import AgglomerativeClustering
 from core import upstream_defs
 
 PRIORITY = {'low': 1, 'normal': 2, 'high': 4}
+BASELINE_MODES = ('euclid_nearest', 'dijkstra_nearest', 'oath')
+CLUSTER_MODES = ('oath', 'oath_scarcity')
+ALLOCATION_MODES = (*BASELINE_MODES, 'oath_scarcity')
+SCARCITY_BID_FACTOR = 4.0
 
 
 def compatible(robot, task):
@@ -97,7 +101,7 @@ class InspectionFleet:
         self.attempts = {}
         self.failed_robots = {}
         self.batch_size = batch_size
-        if mode not in ('oath', 'euclid_nearest', 'dijkstra_nearest'):
+        if mode not in ALLOCATION_MODES:
             raise ValueError('Unknown allocation mode')
         self.mode = mode
         self.auction, = upstream_defs(upstream_node, 'CWA')
@@ -176,7 +180,7 @@ class InspectionFleet:
         reachable = [task for task in reachable if any(self.eligible(robot, task) for robot in free)]
         if not reachable:
             return
-        if self.mode == 'oath':
+        if self.mode in CLUSTER_MODES:
             groups, bids, winners = self.cluster_and_bid(reachable, free)
         else:
             groups, bids, winners = self.nearest(reachable, free)
@@ -184,7 +188,7 @@ class InspectionFleet:
         for robot, index in winners:
             selected = [task for task in groups[index] if self.eligible(robot, task)]
             route, travel_time = inspection_route(robot, selected, self.graph.distance,
-                                                  self.batch_size if self.mode == 'oath' else 1)
+                                                  self.batch_size if self.mode in CLUSTER_MODES else 1)
             if not route:
                 continue
             self.queues[robot.id].extend(route)
@@ -214,14 +218,24 @@ class InspectionFleet:
                 assigned_tasks.add(index)
         return [[task] for task in reachable], [], winners
 
+    def pending_skill_supply(self):
+        online = [robot for name, robot in self.robots.items() if self.online[name]]
+        return {label: {robot.id for robot in online if self.eligible(robot, task)}
+                for label, task in self.tasks.items() if self.status[label] == 'pending'}
+
     def cluster_and_bid(self, tasks, free):
         # Cluster each connected component separately. Infinity never reaches sklearn.
+        scarcity = self.mode == 'oath_scarcity'
+        supply = self.pending_skill_supply() if scarcity else {}
+        protected = {robot.id: {self.tasks[label].kind for label, suppliers in supply.items()
+                                if suppliers == {robot.id}} for robot in free}
         remaining = tasks[:]
         groups = []
         count = max(4, len(self.robots) + 1)
         while remaining:
             root = remaining[0]
-            component = [task for task in remaining if isfinite(self.graph.distance(root.pickup, task.pickup))]
+            component = [task for task in remaining if (not scarcity or task.kind == root.kind)
+                         and isfinite(self.graph.distance(root.pickup, task.pickup))]
             if not component:
                 raise RuntimeError('Reachable task has no roadmap connection')
             included = {task.id for task in component}
@@ -252,11 +266,21 @@ class InspectionFleet:
                 score = ((distance / robot.speed + 1e-6) / gamma
                          / (highest / PRIORITY['normal'])
                          if gamma and highest and isfinite(distance) else 0.0)
+                # Protect a sole qualified supplier only while its exclusive work is
+                # pending and another online vehicle can cover these ordinary tasks.
+                penalty = (SCARCITY_BID_FACTOR if scarcity and choice and protected[robot.id]
+                           and group[0].kind not in protected[robot.id]
+                           and all(supply[task.id] - {robot.id} for task in choice) else 1.0)
+                score *= penalty
                 scores[bidder].append(score)
                 tiers[bidder].append(highest if score > 0 else 0)
-                bids.append(dict(robot=robot.id, cluster=index, tasks=[task.id for task in group],
-                                 center=center, psi=psi.tolist(), gamma=float(gamma),
-                                 score=float(score), distance=distance if isfinite(distance) else None))
+                bid = dict(robot=robot.id, cluster=index, tasks=[task.id for task in group],
+                           center=center, psi=psi.tolist(), gamma=float(gamma),
+                           score=float(score), distance=distance if isfinite(distance) else None)
+                if scarcity:
+                    bid.update(kind=group[0].kind, scarcity_factor=penalty,
+                               reserved_kinds=sorted(protected[robot.id]))
+                bids.append(bid)
         # Give high-priority work the first auction. Both the losing bidders and
         # the other clusters remain eligible in the next tier of the same round.
         available = list(range(len(free)))
