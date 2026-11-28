@@ -80,6 +80,24 @@ def main():
         if not map_service.wait_for_service(timeout_sec=12):
             raise RuntimeError('Live map server unavailable')
         grid = await_result(node, map_service.call_async(GetMap.Request())).map
+        other = node.create_client(GetMap, '/robot_2/map_server/map')
+        if not other.wait_for_service(timeout_sec=12):
+            raise RuntimeError('Second robot map server unavailable')
+        second = await_result(node, other.call_async(GetMap.Request())).map
+        if (second.header.frame_id != grid.header.frame_id or second.info.width != grid.info.width
+                or second.info.height != grid.info.height or second.info.origin != grid.info.origin
+                or second.info.resolution != grid.info.resolution):
+            raise ValueError('Robot maps need alignment before combining grids')
+        first_data, second_data = np.asarray(grid.data), np.asarray(second.data)
+        changed_cells = int(np.count_nonzero(first_data != second_data))
+        if changed_cells:
+            # Occupancy or unknown in either map rules out the cell for both robots.
+            from array import array
+            fused = np.where((first_data == 0) & (second_data == 0), 0,
+                             np.where((first_data < 0) | (second_data < 0), -1,
+                                      np.maximum(first_data, second_data)))
+            grid.data = array('b', fused.tolist())
+        print(f'Second map aligned; different cells={changed_cells}', flush=True)
         print(f'Map frame={grid.header.frame_id}, size={grid.info.width}x{grid.info.height}, '
               f'resolution={grid.info.resolution}, origin={grid.info.origin.position}', flush=True)
         if args.map_snapshot:

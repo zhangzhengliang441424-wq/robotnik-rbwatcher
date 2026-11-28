@@ -43,6 +43,8 @@ class StationRoadmap(Roadmap):
                              for left, right in zip(transitions[::2], transitions[1::2]))
         area = unary_union(run_boxes).buffer(-1e-6)
         transform = [*(rotation * resolution).ravel(), *offset]
+        self.radius = radius
+        self.obstacles = []
         self.allowed = prep(affine_transform(area, transform))
         seq, probability = upstream_defs(source / 'Adaptive_Halton.py', 'halton_sequence',
                                          'density_probability')
@@ -63,6 +65,9 @@ class StationRoadmap(Roadmap):
             raise ValueError('Insufficient collision-free sample points')
         points = np.asarray(samples_grid) * resolution @ rotation.T + offset
         self._build(source, [tuple(p) for p in points] + anchors, None)
+
+    def _restrict(self, polygon):
+        self.allowed = prep(self.allowed.context.difference(polygon.buffer(self.radius)))
 
     def point_allowed(self, xy):
         return self.allowed.covers(Point(xy))

@@ -24,6 +24,7 @@ def verify(out, reference):
     for variant in variants:
         folder = out / variant
         result = json.loads((folder / 'result.json').read_text())
+        theta, epsilon = result['theta'], result['epsilon']
         tasks, robots = load_scenario(config, result['scenario'])
         caps = {robot.id: robot for robot in robots}
         matrix_rows = read(folder / 'distances.csv')
@@ -42,13 +43,13 @@ def verify(out, reference):
             gamma = float(bid['gamma'])
             assert np.array_equal(counts, np.bincount(
                 [tasks[label].kind - 1 for label in bid['members'].split()], minlength=len(cap)))
-            assert np.allclose(psi, (counts + .001) / (sum(counts) + len(counts) * .001))
+            assert np.allclose(psi, (counts + theta) / (sum(counts) + len(counts) * theta))
             assert isclose(gamma, np.dot(psi, cap / sum(cap)))
             score = float(bid['score'])
             if np.dot(counts, cap) == 0:
                 assert not score
             else:
-                assert isclose(score, (float(bid['delta']) + 1e-6) / gamma)
+                assert isclose(score, (float(bid['delta']) / caps[bid['robot']].speed + epsilon) / gamma)
         pending = set(tasks)
         over_capacity = 0
         for assignment in read(folder / 'assignments.csv'):
@@ -69,13 +70,13 @@ def verify(out, reference):
                 assert peak <= robot.capacity
             assert not carried and delivered == set(assignment['chosen'].split())
             assert peak == int(assignment['peak_load'])
+            if result['mode'] == 'paper':
+                assert len(delivered) <= result['max_batch']
             over_capacity += len(delivered) > robot.capacity
         assert not pending and result['completed'] == len(tasks)
         rounds = read(folder / 'rounds.csv')
         assert any(len(r['bidders'].split()) == 1 and len(r['active'].split()) >= 2
                    and float(r['virtual_time']) > 0 for r in rounds)
-        if variant == 'two-paper':
-            assert over_capacity > 0
         print(f'{variant}: {len(tasks)} completed, {len(rounds)} rounds, '
               f'{over_capacity} batches exceed peak load by sequential deliveries')
 

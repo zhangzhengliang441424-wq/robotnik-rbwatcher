@@ -132,7 +132,7 @@ def simulate(package, graph, tasks, robots, mode, out, max_batch):
     author_solver = solver_class(str(out / 'upstream_solver_distances.csv'))
     # Use the upstream cluster method on a precomputed, validated matrix.
     clusterer = clusterer_class.__new__(clusterer_class)
-    clusterer.num_clusters = 4
+    clusterer.num_clusters = max(4, len(robots) + 1) if mode == "paper" else 4
     clusterer.task_points = ids
     clusterer.task_coords = [tasks[label].pickup for label in ids]
     clusterer.distance_matrix = author_distance if mode == 'upstream' else pickup_distance
@@ -177,7 +177,7 @@ def simulate(package, graph, tasks, robots, mode, out, max_batch):
                     metric = graph_distance if mode == 'paper' else dist
                     delta = metric(robot.xy, anchors[cluster])
                     compatible = any(robot.capability[tasks[label].kind - 1] == 1 for label in group)
-                    score = (delta + epsilon) / gamma if compatible and gamma and isfinite(delta) else 0.0
+                    score = (delta / robot.speed + epsilon) / gamma if compatible and gamma and isfinite(delta) else 0.0
                     scores[-1].append(score)
                     bid_rows.append((round_no, name, cluster, ' '.join(group),
                                      json.dumps(counts[cluster].tolist()), json.dumps(ratios[cluster].tolist()),
@@ -201,11 +201,11 @@ def simulate(package, graph, tasks, robots, mode, out, max_batch):
                     continue
                 picked, length, peak, xy = validate_mapd(robot, tasks, route, graph_distance)
                 if mode == 'paper':
-                    assert isclose(cost, length, rel_tol=1e-7)
+                    assert isclose(cost, length / robot.speed, rel_tol=1e-7)
                 assert picked <= pending
                 pending.difference_update(picked)
                 del available[name]
-                finish = now + length
+                finish = now + length / robot.speed
                 heapq.heappush(active, (finish, name, picked, replace(robot, xy=xy)))
                 events.append((now, name, 'assigned', ' '.join(sorted(picked))))
                 plans.append((round_no, name, cluster, ' '.join(sorted(picked)),
@@ -228,7 +228,7 @@ def simulate(package, graph, tasks, robots, mode, out, max_batch):
                                          'roadmap_distance', 'peak_load', 'solver_wall_s',
                                          'virtual_start', 'virtual_finish'], plans)
     write_csv(out / 'events.csv', ['virtual_time', 'robot', 'event', 'tasks'], events)
-    return dict(tasks=len(ids), completed=len(completed), rounds=len(rounds), plans=len(plans),
+    return dict(theta=theta, epsilon=epsilon, max_batch=max_batch, tasks=len(ids), completed=len(completed), rounds=len(rounds), plans=len(plans),
                 batches_over_load_capacity=sum(len(plan[3].split()) >
                     next(r.capacity for r in robots if r.id == plan[1]) for plan in plans),
                 virtual_makespan=now, allocation_wall_s=sum(row[-1] for row in rounds),
@@ -241,7 +241,10 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--scenario', choices=['official', 'two'], required=True)
     parser.add_argument('--mode', choices=['upstream', 'paper'], required=True)
+    parser.add_argument('--max-batch', type=int, default=3, help='Paper-mode task lock limit')
     args = parser.parse_args()
+    if args.max_batch < 1:
+        parser.error('--max-batch must be positive')
     reference = args.upstream.resolve()
     commit = subprocess.check_output(['git', '-C', reference, 'rev-parse', 'HEAD'], text=True).strip()
     if commit != UPSTREAM_COMMIT or subprocess.check_output(
@@ -275,7 +278,7 @@ def main():
               [(a, b, dist(graph.points[a], graph.points[b])) for a, b in graph.edges])
     assert all(graph.visible(graph.points[a], graph.points[b]) for a, b in graph.edges)
     render(out / 'halton.png', graph, tasks, robots)
-    result = simulate(package, graph, tasks, robots, args.mode, out, max_batch=3)
+    result = simulate(package, graph, tasks, robots, args.mode, out, max_batch=args.max_batch)
     result.update(commit=commit, scenario=args.scenario, mode=args.mode,
                   vertices=len(graph.points), edges=len(graph.edges), roadmap_wall_s=roadmap_s)
     (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')

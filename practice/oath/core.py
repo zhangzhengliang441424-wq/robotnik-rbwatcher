@@ -32,8 +32,9 @@ class Task:
     id: str
     kind: int
     pickup: tuple
-    delivery: tuple
-    delivery_id: str
+    delivery: tuple | None = None
+    delivery_id: str = ""
+    priority: str = "normal"
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class Robot:
     xy: tuple
     capability: tuple
     capacity: int = 3
+    speed: float = 1.0
 
 
 class Roadmap:
@@ -54,6 +56,7 @@ class Roadmap:
         self._build(source, points + list(anchors), unary_union(self.obstacles))
 
     def _build(self, source, points, blocked):
+        self.revision = 0
         self.points = list(dict.fromkeys(points))
         self.blocked = blocked
         self.index = {point: index for index, point in enumerate(self.points)}
@@ -75,6 +78,47 @@ class Roadmap:
         self.shortest = upstream_defs(source / 'multi_source_dijkstra.py',
                                       'dijkstra_sparse_with_prev')[0]
 
+    def _clear_caches(self):
+        self.distances_from.cache_clear()
+        self.connectors.cache_clear()
+        self.distance.cache_clear()
+
+    def add_task_anchor(self, xy):
+        if not self.point_allowed(xy):
+            return False
+        if xy in self.index:
+            return bool(self.graph[self.index[xy]])
+        links = self.connectors(xy)
+        if not links:
+            return False
+        new = len(self.points)
+        self.index[xy] = new
+        self.points.append(xy)
+        self.graph[new] = list(links)
+        for vertex, length in links:
+            self.graph[vertex].append((new, length))
+            self.edges.append((vertex, new))
+        self.revision += 1
+        self._clear_caches()
+        return True
+
+    def add_obstacle(self, polygon):
+        if polygon.geom_type != 'Polygon' or polygon.is_empty or not polygon.is_valid:
+            raise ValueError('Obstacle must be a valid polygon')
+        self.obstacles.append(polygon)
+        self._restrict(polygon)
+        self.edges = [(a, b) for a, b in self.edges if self.visible(self.points[a], self.points[b])]
+        self.graph = {index: [] for index in range(len(self.points))}
+        for a, b in self.edges:
+            length = dist(self.points[a], self.points[b])
+            self.graph[a].append((b, length))
+            self.graph[b].append((a, length))
+        self.revision += 1
+        self._clear_caches()
+
+    def _restrict(self, polygon):
+        self.blocked = self.blocked.union(polygon)
+
     def visible(self, first, second):
         return not LineString((first, second)).intersects(self.blocked)
 
@@ -87,10 +131,10 @@ class Roadmap:
 
     @lru_cache(maxsize=1024)
     def connectors(self, xy):
-        if xy in self.index:
-            return [(self.index[xy], 0)]
         if not self.point_allowed(xy):
             return []
+        if xy in self.index:
+            return [(self.index[xy], 0)] if self.graph[self.index[xy]] else []
         nearest = sorted(self.index, key=lambda point: dist(xy, point))
         connected = []
         for point in nearest:
@@ -126,6 +170,8 @@ def solve_mapd(robot, tasks, distance, batch_size):
              and isfinite(distance(task.pickup, task.delivery))]
     if not tasks:
         return [], inf
+    if not isfinite(robot.speed) or robot.speed <= 0 or batch_size < 1:
+        raise ValueError('Speed and batch size must be positive')
     count = len(tasks)
     start, end = 0, 2 * count + 1
     visits = list(range(1, end))
@@ -135,7 +181,7 @@ def solve_mapd(robot, tasks, distance, batch_size):
     for i in [start, *visits]:
         for j in [*visits, end]:
             if i != j and (i, j) != (start, end):
-                leg = 0.0 if j == end else distance(xy[i], xy[j])
+                leg = 0.0 if j == end else distance(xy[i], xy[j]) / robot.speed
                 if isfinite(leg):
                     arcs[i, j] = leg
     with gp.Model('oath_mapd') as model:
