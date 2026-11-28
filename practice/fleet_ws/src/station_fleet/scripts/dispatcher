@@ -1,0 +1,633 @@
+#!/usr/bin/env python3
+"""Assign and cancel individual ROS 2 navigation goals in the substation."""
+import csv
+import math
+from time import monotonic
+from uuid import uuid4
+from dataclasses import dataclass
+from pathlib import Path
+
+from allocation import choose_robot
+from evidence import save_sample
+
+import rclpy
+import yaml
+from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_share_directory
+from nav2_msgs.action import NavigateToPose
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import Image, PointCloud2
+from station_fleet.srv import ManageTask
+from std_srvs.srv import SetBool, Trigger
+from lifecycle_msgs.srv import GetState
+from tf2_ros import Buffer, TransformException, TransformListener
+
+
+@dataclass
+class Job:
+    robot: str
+    task: str
+    state: str = "sending"
+    handle: object = None
+    sub: object = None
+    arrived_ns: int = 0
+    interrupted: bool = False
+    accepted_ns: int = 0
+    switch_to: str = ""
+
+
+class Patrol:
+    """Checkpoint ledger shared by both routes for one inspection round."""
+
+    def __init__(self, routes, directory):
+        self.directory = directory
+        self.rows = {}
+        self.retries = set()
+        self.stopping = False
+        directory.mkdir()
+        for robot, stops in routes.items():
+            for stop in stops:
+                key = stop["id"]
+                (directory / key).mkdir()
+                self.rows[key] = dict(robot=robot, point=stop["label"], state="待派",
+                                      evidence="", detail="")
+        self.write()
+
+    def write(self):
+        temp = self.directory / "report.tmp"
+        with temp.open("w", newline="", encoding="utf-8-sig") as stream:
+            writer = csv.DictWriter(stream, fieldnames=["robot", "point", "state", "evidence", "detail"])
+            writer.writeheader()
+            writer.writerows(self.rows.values())
+        temp.replace(self.directory / "report.csv")
+
+    def skip_remaining(self, robot, reason):
+        for row in self.rows.values():
+            if row["robot"] == robot and row["state"] in ("待派", "待补检"):
+                row.update(state="漏检", detail=reason)
+
+    def summary(self):
+        total = len(self.rows)
+        completed = sum(r["state"] == "已采集" for r in self.rows.values())
+        missed = sum(r["state"] == "漏检" for r in self.rows.values())
+        phase = "巡检结束" if completed + missed == total else "巡检中"
+        return f"{phase}，已采集 {completed}/{total}，漏检 {missed}。记录在 {self.directory}"
+
+
+class Dispatcher(Node):
+    def __init__(self):
+        super().__init__("fleet_dispatcher", parameter_overrides=[Parameter("use_sim_time", value=True)])
+        path = Path(get_package_share_directory("station_fleet")) / "config/station.yaml"
+        config = yaml.safe_load(path.read_text())
+        self.robots = config["robots"]
+        self.tasks = config["tasks"]
+        self.area = config["inspection_area"]
+        self.patrol_routes = config["patrol_routes"]
+        self.patrol_stops = {stop["id"]: stop for route in self.patrol_routes.values() for stop in route}
+        self.tasks.update(self.patrol_stops)
+        self.patrol = None
+        self.patrol_note = ""
+        self.nav_clients = {r: ActionClient(self, NavigateToPose, f"/{r}/navigate_to_pose")
+                        for r in self.robots}
+        self.tf = Buffer(node=self)
+        self.listener = TransformListener(self.tf, self)
+        self.policy = self.declare_parameter("policy", "dynamic").value
+        if self.policy not in ("dynamic", "static"):
+            raise ValueError("policy must be dynamic or static")
+        self.available = dict.fromkeys(self.robots, True)
+        self.pending = {}
+        self.case_stage = None
+        self.case_dir = None
+        self.case_note = "尚无联合工单"
+        self.trial_job = None
+        self.trial_offline_ns = None
+        self.jobs = {}
+        self.lifecycle = {r: self.create_client(GetState, f"/{r}/bt_navigator/get_state") for r in self.robots}
+        self.checks = {}
+        self.nav_active = dict.fromkeys(self.robots, False)
+        result_dir = Path(self.declare_parameter("result_dir", "/practice/results").value)
+        result_dir.mkdir(parents=True, exist_ok=True)
+        self.trace = result_dir / f"{self.policy}-{uuid4().hex[:12]}.csv"
+        with self.trace.open("x", newline="") as stream:
+            csv.writer(stream).writerow(["sim_s", "event", "task", "robot", "detail"])
+        self.get_logger().info(f"Experiment results: {self.trace}")
+        self.last = {task: "idle" for task in self.tasks}
+        self.create_service(ManageTask, "/fleet/assign", self.assign)
+        self.create_service(ManageTask, "/fleet/cancel", self.cancel)
+        self.create_service(ManageTask, "/fleet/switch", self.switch_task)
+        self.create_service(Trigger, "/fleet/status", self.status)
+        for robot in self.robots:
+            def toggle(req, res, robot=robot):
+                return self.set_available(robot, req, res)
+            self.create_service(SetBool, f"/fleet/{robot}/available", toggle)
+        self.create_service(Trigger, "/fleet/patrol", self.start_patrol)
+        self.create_service(Trigger, "/fleet/stop_patrol", self.stop_patrol)
+        self.create_service(Trigger, "/fleet/trial", self.run_trial)
+        self.create_service(Trigger, "/fleet/inspection", self.start_case)
+        self.create_service(SetBool, "/fleet/review", self.review_case)
+        self.create_service(Trigger, "/fleet/stop_inspection", self.stop_case)
+        self.create_timer(0.25, self.trial_tick)
+        self.create_timer(1.0, self.tick)
+        self.get_logger().info("Ready for /fleet/assign, /fleet/cancel and /fleet/status")
+
+    def record(self, event, task="", robot="", detail=""):
+        with self.trace.open("a", newline="") as stream:
+            csv.writer(stream).writerow([f"{self.get_clock().now().nanoseconds / 1e9:.6f}",
+                                         event, task, robot, detail])
+
+    def tick(self):
+        for robot, client in self.lifecycle.items():
+            if not client.service_is_ready():
+                self.nav_active[robot] = False
+            pending = self.checks.get(robot)
+            if pending is None:
+                if client.service_is_ready():
+                    self.checks[robot] = (client.call_async(GetState.Request()), monotonic() + 4)
+                continue
+            future, deadline = pending
+            if future.done():
+                try:
+                    self.nav_active[robot] = client.service_is_ready() and future.result().current_state.label == "active"
+                except Exception:
+                    self.nav_active[robot] = False
+                del self.checks[robot]
+            elif monotonic() >= deadline:
+                client.remove_pending_request(future)
+                self.nav_active[robot] = False
+                del self.checks[robot]
+        self.check_samples()
+        self.retry_pending()
+
+    def retry_pending(self):
+        for task, preferred in list(self.pending.items()):
+            if self.dispatch(task, preferred) is not None:
+                del self.pending[task]
+
+    def set_available(self, robot, req, res):
+        self.update_available(robot, req.data)
+        res.success = True
+        res.message = f"{robot}: " + ("online" if req.data else "offline")
+        return res
+
+    def update_available(self, robot, online):
+        if self.available[robot] == online:
+            return
+        self.available[robot] = online
+        job = self.jobs.get(robot)
+        self.record("online" if online else "offline", job.task if job else "", robot)
+        if not online and job and job.state not in ("canceling", "unknown"):
+            job.interrupted = True
+            self.stop_job(job)
+
+    def start_patrol(self, req, res):
+        if self.patrol or self.jobs or self.pending or self.case_stage or self.trial_job:
+            res.message = "请先结束当前任务；人工看图阶段可按 n 结单"
+            return res
+        for robot in self.patrol_routes:
+            if not (self.available[robot] and self.nav_active[robot] and
+                    self.nav_clients[robot].server_is_ready() and self.position(robot) is not None):
+                res.message = f"{robot} 尚未就绪。按 s 检查位置、在线状态和导航"
+                return res
+        try:
+            self.patrol = Patrol(self.patrol_routes, self.trace.parent / f"patrol-{uuid4().hex[:12]}")
+        except OSError as exc:
+            res.message = f"无法创建巡检记录：{exc}"
+            return res
+        for robot in self.patrol_routes:
+            self.queue_patrol_point(robot)
+        self.update_patrol_report()
+        res.success, res.message = True, "双车巡检已开始。一号车拍 P1、P2；二号车扫描 P3、P4。按 s 查看进度"
+        return res
+
+    def queue_patrol_point(self, robot):
+        for state in ("待派", "待补检"):
+            for key, row in self.patrol.rows.items():
+                if row["robot"] == robot and row["state"] == state:
+                    row["state"] = "等候车辆"
+                    self.pending[key] = robot
+                    return
+
+    def update_patrol_report(self):
+        patrol = self.patrol
+        patrol.write()
+        self.patrol_note = patrol.summary()
+        self.get_logger().info(self.patrol_note)
+        if all(row["state"] in ("已采集", "漏检") for row in patrol.rows.values()):
+            self.record("patrol_closed", detail=self.patrol_note)
+            self.patrol = None
+
+    def stop_patrol(self, req, res):
+        patrol = self.patrol
+        if not patrol:
+            res.message = "当前没有双车巡检"
+            return res
+        # Mark every future stop before canceling; a sampling job can finish synchronously.
+        patrol.stopping = True
+        for key, row in patrol.rows.items():
+            if row["state"] in ("待派", "待补检", "等候车辆") and key not in [j.task for j in self.jobs.values()]:
+                self.pending.pop(key, None)
+                row.update(state="漏检", detail="操作员取消")
+        for job in list(self.jobs.values()):
+            if job.task in patrol.rows:
+                job.interrupted = False
+                job.switch_to = ""
+                if job.state != "unknown":
+                    self.stop_job(job)
+        if self.patrol:
+            self.update_patrol_report()
+        res.success, res.message = True, "已停止后续派发；按 s 查看车辆和已保存的点位"
+        return res
+
+    def run_trial(self, req, res):
+        if self.patrol or self.case_stage or self.trial_job or self.jobs or self.pending:
+            res.message = "已有任务或实验正在运行。"
+            return res
+        if not all(self.available[r] and self.nav_active[r] and self.nav_clients[r].server_is_ready()
+                   and self.position(r) is not None for r in self.robots):
+            res.message = "请等两台车均在线、状态显示 nav=True 且 xy 有坐标后再按 8。"
+            return res
+        reply = self.dispatch("access_check", "")
+        if not reply or not reply[0]:
+            res.message = "暂时无法派发巡查。"
+            return res
+        self.trial_job = next(j for j in self.jobs.values() if j.task == "access_check")
+        self.trial_offline_ns = None
+        self.record("trial_start", self.trial_job.task, self.trial_job.robot, self.policy)
+        res.success, res.message = True, f"已派给 {self.trial_job.robot}；导航目标受理约 2 秒后注入下线事件。"
+        return res
+
+    def trial_tick(self):
+        job = self.trial_job
+        if job is None:
+            return
+        now = self.get_clock().now().nanoseconds
+        if self.trial_offline_ns is not None:
+            if now - self.trial_offline_ns >= 12_000_000_000:
+                self.update_available(job.robot, True)
+                self.trial_job = None
+            return
+        if self.jobs.get(job.robot) is not job or job.state not in ("moving", "sending"):
+            self.record("trial_skipped", job.task, job.robot, "job ended or changed before outage")
+            self.trial_job = None
+        elif job.state == "moving" and now - job.accepted_ns >= 2_000_000_000:
+            self.trial_offline_ns = now
+            self.update_available(job.robot, False)
+
+    def case_event(self, stage, note):
+        self.case_stage = stage
+        self.case_note = f"{self.area['id']} · {self.case_dir.name} · {note}"
+        self.record("inspection", stage or "closed", detail=self.case_note)
+        self.get_logger().info(self.case_note)
+
+    def start_case(self, req, res):
+        reserved = {"aisle_scan", "cabinet_photo"}
+        if (self.patrol or self.case_stage or self.trial_job or reserved.intersection(self.pending)
+                or any(j.task in reserved or j.switch_to in reserved for j in self.jobs.values())):
+            res.message = "请先结束当前工单、标准实验或独立拍照/扫描任务。"
+            return res
+        self.case_dir = self.trace.parent / f"inspection-{uuid4().hex[:12]}"
+        try:
+            self.case_dir.mkdir()
+        except OSError as exc:
+            res.message = f"无法创建证据目录：{exc}"
+            return res
+        self.case_event("cabinet_photo", "等待相机车到设备观测点拍照")
+        self.pending["cabinet_photo"] = ""
+        res.success, res.message = True, self.case_note
+        return res
+
+    def review_case(self, req, res):
+        if self.case_stage != "review":
+            res.message = "请先等一号车保存照片，按 s 查看工单进度。"
+            return res
+        if req.data:
+            self.case_event("aisle_scan", "人工要求复核，等待激光车到同片区的第二观测点扫描")
+            self.pending["aisle_scan"] = ""
+        else:
+            self.case_event(None, "人工判定无需复核，工单已完成")
+        res.success, res.message = True, self.case_note
+        return res
+
+    def stop_case(self, req, res):
+        if not self.case_stage:
+            res.message = "当前没有进行中的联合工单"
+            return res
+        task = self.case_stage
+        job = next((j for j in self.jobs.values() if j.task == task), None)
+        if job and job.state == "unknown":
+            res.message = "Nav2 状态未知，检查该车后再切换任务"
+            return res
+        self.pending.pop(task, None)
+        self.case_event(None, "操作员撤销工单")
+        if job:
+            job.interrupted = False
+            self.stop_job(job)
+        res.success, res.message = True, "工单已撤销，按 s 确认原车 idle 后可派新任务"
+        return res
+
+    def position(self, robot):
+        try:
+            msg = self.tf.lookup_transform("robot_map", robot + "_base_link", Time())
+        except TransformException:
+            return None
+        age = self.get_clock().now().nanoseconds - Time.from_msg(msg.header.stamp).nanoseconds
+        if not -1e9 <= age <= 3e9:
+            return None
+        return msg.transform.translation.x, msg.transform.translation.y
+
+    def finish(self, job, outcome):
+        if self.jobs.get(job.robot) is not job:
+            return
+        if job.sub is not None:
+            self.destroy_subscription(job.sub)
+        del self.jobs[job.robot]
+        self.last[job.task] = f"{outcome} ({job.robot})"
+        self.record("result", job.task, job.robot, outcome)
+        if self.patrol and job.task in self.patrol.rows:
+            row = self.patrol.rows[job.task]
+            if job.interrupted and not job.switch_to and not outcome.startswith("succeeded"):
+                row.update(state="等候车辆", detail="等待原车恢复")
+                self.pending[job.task] = job.robot
+            else:
+                captured = bool(row["evidence"]) and outcome.startswith("succeeded")
+                row.update(state="已采集" if captured else "漏检", detail=outcome)
+                if job.switch_to or self.patrol.stopping or outcome.startswith("canceled"):
+                    self.patrol.skip_remaining(job.robot, "该路线提前结束")
+                else:
+                    if outcome == "aborted" and job.task not in self.patrol.retries:
+                        self.patrol.retries.add(job.task)
+                        row.update(state="待补检", detail="导航中止，完成其余点位后补检一次")
+                        self.record("patrol_retry", job.task, job.robot, row["detail"])
+                    self.queue_patrol_point(job.robot)
+            self.update_patrol_report()
+        if job.switch_to:
+            self.pending[job.switch_to] = job.robot
+            self.record("switch_ready", job.switch_to, job.robot, f"released {job.task}")
+        elif job.interrupted and not outcome.startswith("succeeded"):
+            self.pending[job.task] = job.robot if self.policy == "static" or job.task in self.patrol_stops else ""
+            self.record("waiting", job.task, job.robot, self.policy)
+        elif self.case_stage == job.task:
+            if outcome.startswith("succeeded") and job.task == "cabinet_photo":
+                self.case_event("review", f"照片已保存于 {self.case_dir}，看图后按 v 复核或 n 正常结单")
+            elif outcome.startswith("succeeded"):
+                self.case_event(None, f"联合复核完成，照片和点云位于 {self.case_dir}")
+            else:
+                self.case_event(None, f"{job.task} 未完成：{outcome}")
+        self.get_logger().info(f"{job.task}: {self.last[job.task]}")
+
+    def uncertain(self, job, error):
+        # Keep ownership when the action server has not confirmed the outcome.
+        job.state = "unknown"
+        self.record("unknown", job.task, job.robot, str(error))
+        self.get_logger().error(f"{job.robot}/{job.task}: action status unknown: {error}")
+
+    def assign(self, req, res):
+        if self.patrol or req.task_id in self.patrol_stops:
+            res.message = "巡检点由 p 统一派发；巡检中可用 w 切换或 c 再选 p 取消"
+            return res
+        task = self.tasks.get(req.task_id)
+        if task is None or (req.robot and req.robot not in self.robots):
+            res.message = "Unknown task or robot; see /fleet/status"
+            return res
+        if self.case_stage and req.task_id in ("cabinet_photo", "aisle_scan"):
+            res.message = "当前联合工单已预留拍照与扫描步骤；按 c 再选 9 可撤销工单"
+            return res
+        if req.task_id in self.pending or any(req.task_id in (job.task, job.switch_to) for job in self.jobs.values()):
+            res.message = "Task already active; cancel it and wait for canceled"
+            return res
+        reply = self.dispatch(req.task_id, req.robot)
+        if reply is None:
+            res.message = "No eligible idle robot with TF and Nav2 ready; see /fleet/status"
+        else:
+            res.accepted, res.message = reply
+        return res
+
+    def dispatch(self, task_id, preferred):
+        task = self.tasks[task_id]
+        candidates = {}
+        for robot, settings in self.robots.items():
+            if ((preferred and robot != preferred) or robot in self.jobs or not self.available[robot]
+                    or not self.nav_active[robot] or task["skill"] not in settings["skills"]
+                    or not self.nav_clients[robot].server_is_ready()):
+                continue
+            pos = self.position(robot)
+            if pos is not None:
+                candidates[robot] = dict(settings, xy=pos)
+        robot = choose_robot(dict(task, id=task_id), candidates)
+        if robot not in candidates:
+            return None
+        eta = math.dist(candidates[robot]["xy"], task["xy"]) / candidates[robot]["speed"]
+        goal = NavigateToPose.Goal()
+        goal.pose.header.frame_id = "robot_map"
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.pose.position.x, goal.pose.pose.position.y = map(float, task["xy"])
+        yaw = 0.0
+        if task_id in self.patrol_stops or self.case_stage == task_id:
+            tx, ty = task.get("look_at_xy", self.area["look_at_xy"])
+            x, y = task["xy"]
+            yaw = math.atan2(ty - y, tx - x)
+        goal.pose.pose.orientation.z = math.sin(yaw / 2)
+        goal.pose.pose.orientation.w = math.cos(yaw / 2)
+        job = Job(robot, task_id)
+        self.jobs[robot] = job
+        if self.patrol and task_id in self.patrol.rows:
+            self.patrol.rows[task_id].update(state="前往采集", detail="")
+            self.patrol.write()
+        self.record("dispatch", task_id, robot, f"eta_s={eta:.2f} goal_xy={task['xy']}")
+        try:
+            future = self.nav_clients[robot].send_goal_async(goal)
+            future.add_done_callback(lambda f: self.on_accept(job, f))
+        except Exception as exc:
+            self.uncertain(job, exc)
+            return False, str(exc)
+        message = f"Sending {task_id} to {robot} (estimated travel {eta:.1f} s)"
+        self.get_logger().info(message)
+        return True, message
+
+    def on_accept(self, job, future):
+        try:
+            job.handle = future.result()
+            if not job.handle.accepted:
+                self.finish(job, "rejected")
+                return
+            job.handle.get_result_async().add_done_callback(lambda f: self.on_result(job, f))
+            if job.state == "canceling":
+                self.request_cancel(job)
+            else:
+                job.state = "moving"
+                job.accepted_ns = self.get_clock().now().nanoseconds
+                self.record("moving", job.task, job.robot)
+        except Exception as exc:
+            self.uncertain(job, exc)
+
+    def switch_task(self, req, res):
+        robot, target = req.robot, req.task_id
+        job = self.jobs.get(robot)
+        if not job or job.state not in ("moving", "sending", "sampling") or self.trial_job or job.switch_to:
+            res.message = "请选择正在执行普通任务或工单步骤的车；标准对照实验请等本轮结束"
+            return res
+        task = self.tasks.get(target)
+        if target in self.patrol_stops or not task or task["skill"] not in self.robots[robot]["skills"] or not self.available[robot]:
+            res.message = "当前车辆不可用或缺少目标任务所需能力"
+            return res
+        if target in self.pending or any(target in (j.task, j.switch_to) for j in self.jobs.values()):
+            res.message = "目标任务已在执行或等待"
+            return res
+        if self.case_stage and self.case_stage != job.task and target in ("cabinet_photo", "aisle_scan"):
+            res.message = "目标任务已预留给联合工单"
+            return res
+        if self.case_stage == job.task:
+            self.case_event(None, "操作员切换车辆任务，撤销联合工单")
+        job.interrupted = False
+        job.switch_to = target
+        self.record("switch_requested", target, robot, f"from {job.task}")
+        self.stop_job(job)
+        res.accepted, res.message = True, f"已请求切换；待 {robot} 的原任务结束后执行 {target}"
+        return res
+
+    def cancel(self, req, res):
+        if req.task_id in self.patrol_stops:
+            res.message = "请用 c 再选 p 取消双车巡检"
+            return res
+        if self.case_stage == req.task_id:
+            res.message = "请用 c 再选 9 撤销整张工单"
+            return res
+        if req.task_id in self.pending and not req.robot:
+            del self.pending[req.task_id]
+            self.last[req.task_id] = "canceled (waiting)"
+            self.record("result", req.task_id, detail="canceled (waiting)")
+            res.accepted, res.message = True, "Canceled waiting task"
+            return res
+        job = next((j for j in self.jobs.values() if j.task == req.task_id), None)
+        if not job or (req.robot and req.robot != job.robot):
+            res.message = "No matching active task"
+            return res
+        if job.state == "unknown":
+            res.message = "Action status unknown; inspect Nav2 before resetting the dispatcher"
+            return res
+        job.interrupted = False
+        job.switch_to = ""
+        self.stop_job(job)
+        res.accepted = True
+        res.message = f"Check /fleet/status for the final result of {job.task}"
+        return res
+
+    def stop_job(self, job):
+        if job.state == "sampling":
+            self.finish(job, "canceled")
+        elif job.state != "canceling":
+            job.state = "canceling"
+            if job.handle is not None:
+                self.request_cancel(job)
+
+    def request_cancel(self, job):
+        def reply(future):
+            if self.jobs.get(job.robot) is not job:
+                return
+            try:
+                if not future.result().goals_canceling and job.state == "canceling":
+                    job.state = "moving"
+                    self.get_logger().warning(f"{job.task}: cancel not accepted; waiting for Nav2 result")
+            except Exception as exc:
+                self.uncertain(job, exc)
+        try:
+            job.handle.cancel_goal_async().add_done_callback(reply)
+        except Exception as exc:
+            self.uncertain(job, exc)
+
+    def on_result(self, job, future):
+        if self.jobs.get(job.robot) is not job:
+            return
+        try:
+            status = future.result().status
+        except Exception as exc:
+            self.uncertain(job, exc)
+            return
+        if status == GoalStatus.STATUS_CANCELED:
+            self.finish(job, "canceled")
+        elif status == GoalStatus.STATUS_ABORTED:
+            self.finish(job, "aborted")
+        elif status != GoalStatus.STATUS_SUCCEEDED:
+            self.uncertain(job, f"status {status}")
+        else:
+            task = self.tasks[job.task]
+            if task["skill"] == "visit":
+                self.finish(job, "succeeded")
+                return
+            if job.state == "canceling":
+                self.finish(job, "canceled (already arrived; sampling skipped)")
+                return
+            job.state = "sampling"
+            job.arrived_ns = self.get_clock().now().nanoseconds
+            kind, topic = {"rgb": (Image, "front_rgbd_camera/color/image_raw"),
+                           "lidar": (PointCloud2, "top_laser/points")}[task["skill"]]
+            job.sub = self.create_subscription(kind, f"/{job.robot}/{topic}",
+                                               lambda msg: self.sample(job, msg), qos_profile_sensor_data)
+
+    def sample(self, job, msg):
+        stamp = Time.from_msg(msg.header.stamp).nanoseconds
+        if stamp >= job.arrived_ns and len(msg.data) and self.jobs.get(job.robot) is job:
+            skill = self.tasks[job.task]["skill"]
+            patrol_point = self.patrol and job.task in self.patrol.rows
+            if patrol_point or self.case_stage == job.task:
+                directory = self.patrol.directory / job.task if patrol_point else self.case_dir
+                try:
+                    dest = save_sample(directory, skill, msg, stamp)
+                    if patrol_point:
+                        self.patrol.rows[job.task]["evidence"] = str(dest.relative_to(self.patrol.directory))
+                except Exception as exc:
+                    self.finish(job, f"failed: evidence write: {exc}")
+                    return
+                self.record("evidence", job.task, job.robot,
+                            f"{dest} frame={msg.header.frame_id} stamp_ns={stamp}")
+            self.finish(job, f"succeeded {skill} stamp_ns={stamp}")
+
+    def check_samples(self):
+        now = self.get_clock().now().nanoseconds
+        for job in list(self.jobs.values()):
+            if job.state == "sampling" and now - job.arrived_ns > 15_000_000_000:
+                self.finish(job, "failed: sensor timeout")
+
+    def status(self, req, res):
+        rows = []
+        for robot, settings in self.robots.items():
+            pos = self.position(robot)
+            xy = "missing/stale" if pos is None else f"({pos[0]:.2f},{pos[1]:.2f})"
+            job = self.jobs.get(robot)
+            state = f"{job.task}/{job.state}" if job else "idle"
+            if job and job.switch_to:
+                state += f" → {job.switch_to}"
+            if not self.available[robot]:
+                state += "/offline"
+            rows.append(f"{robot}: {state}, xy={xy}, nav={self.nav_active[robot] and self.nav_clients[robot].server_is_ready()}, "
+                        + "/".join(settings["skills"]))
+        rows.append(self.case_note)
+        if self.patrol_note:
+            rows.append(self.patrol_note)
+        if self.patrol:
+            rows.extend(f"{row['point']} {row['state']}" for row in self.patrol.rows.values())
+        active = {j.task: f"{j.state} ({j.robot})" for j in self.jobs.values()}
+        active.update({t: f"waiting ({r or self.policy})" for t, r in self.pending.items()})
+        rows.extend(f"{t}: {active.get(t, self.last[t])}" for t in self.tasks if t not in self.patrol_stops)
+        res.success, res.message = True, " | ".join(rows)
+        return res
+
+
+def main():
+    rclpy.init()
+    node = Dispatcher()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

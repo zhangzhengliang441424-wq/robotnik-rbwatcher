@@ -1,0 +1,26 @@
+# Distances and initial poses are in metres on the workshop demo_map.
+robots:
+  robot:
+    initial_xy: [0.0, 0.0]
+    speed: 0.50
+    skills: [visit, rgb]
+  robot_2:
+    initial_xy: [0.0, -2.0]
+    speed: 0.25
+    skills: [visit, lidar]
+# Teaching reference point on nearby station equipment geometry in robot_map.
+inspection_area:
+  id: E01
+  look_at_xy: [3.5, -0.6]
+tasks:
+  access_check: {skill: visit, xy: [2.0, -4.0]}
+  cabinet_photo: {skill: rgb, xy: [2.0, 1.0]}
+  aisle_scan: {skill: lidar, xy: [3.0, -2.0]}
+# Two independent branches of a single round. Order within each route matters.
+patrol_routes:
+  robot:
+    - {id: p1, label: P1 设备构架正面, skill: rgb, xy: [2.0, 1.0], look_at_xy: [3.5, -0.6]}
+    - {id: p2, label: P2 设备区侧面全景, skill: rgb, xy: [-2.0, 1.0], look_at_xy: [3.5, -0.6]}
+  robot_2:
+    - {id: p3, label: P3 通道入口, skill: lidar, xy: [3.0, -2.0], look_at_xy: [3.5, -0.6]}
+    - {id: p4, label: P4 通道内侧, skill: lidar, xy: [2.0, -4.0], look_at_xy: [3.0, -2.0]}

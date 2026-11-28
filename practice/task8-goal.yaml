@@ -1,0 +1,8 @@
+target_waypoints:
+  - {header: {frame_id: robot_map}, pose: {position: {x: 0.0, y: 0.0}, orientation: {w: 1.0}}}
+  - {header: {frame_id: robot_map}, pose: {position: {x: 6.0, y: 0.0}, orientation: {z: -0.707, w: 0.707}}}
+  - {header: {frame_id: robot_map}, pose: {position: {x: 6.0, y: -6.0}, orientation: {z: -0.707, w: 0.707}}}
+  - {header: {frame_id: robot_map}, pose: {position: {x: 0.0, y: -6.0}, orientation: {z: -0.707, w: 0.707}}}
+waypoint_loops: 1
+waypoint_start_index: 0
+tree_path: config/default_tree.xml

@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Run one configured equipment route through the workshop behavior-tree server."""
+import csv
+import math
+import os
+from pathlib import Path
+import re
+import sys
+from tempfile import mkdtemp
+import time
+
+import rclpy
+import yaml
+from action_msgs.msg import GoalStatus
+from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import Odometry
+from rbwatcher_behaviors.action import ExecuteBehaviorTree
+from rclpy.action import ActionClient
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
+from rclpy.task import Future
+from sensor_msgs.msg import Image, JointState
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+from builtin_interfaces.msg import Duration
+from std_srvs.srv import Trigger
+
+from evidence import save_sample
+from photo_overview import save_overview
+
+CONFIG = Path(__file__).resolve().parents[1] / 'config'
+RESULTS = Path(os.environ.get('RB_EVIDENCE_ROOT', '/practice/results'))
+
+
+def host_path(path):
+    return Path(os.environ.get('RB_HOST_RESULTS', RESULTS)) / path.relative_to(RESULTS)
+
+CAMERA = '/robot/top_ptz_rgbd_camera/color/image_raw'
+JOINTS = ['robot_top_ptz_camera_' + suffix for suffix in
+          ('pan_joint', 'tilt_joint', 'zoom_color_joint')]
+
+
+def ns(message):
+    stamp = message.header.stamp
+    return stamp.sec * 10**9 + stamp.nanosec
+
+
+def read_points(data):
+    points = yaml.safe_load(data)['points']
+    if not isinstance(points, list) or not points:
+        raise ValueError('路线至少需要一个拍摄点')
+    seen = set()
+    for p in points:
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', p['id']) or p['id'] in seen:
+            raise ValueError(f"点位编号无效或重复 {p['id']}")
+        seen.add(p['id'])
+        for key in ('xy', 'look_at'):
+            if len(p[key]) != 2 or not all(math.isfinite(v) for v in p[key]):
+                raise ValueError(f"坐标无效 {p['id']} {key}")
+        if not math.isfinite(p['aim_height']):
+            raise ValueError(f"目标高度无效 {p['id']}")
+        if not p['equipment'] or not p['model'] or p['xy'] == p['look_at']:
+            raise ValueError(f"拍摄目标无效 {p['id']}")
+    return points
+
+
+class Patrol(Node):
+    def __init__(self, out, manifest):
+        super().__init__('equipment_patrol')
+        self.out = out
+        self.file = manifest
+        self.report = csv.writer(manifest)
+        self.report.writerow(['order', 'id', 'equipment', 'model', 'goal_x', 'goal_y', 'target_x',
+                              'target_y', 'aim_height', 'pan_rad', 'tilt_rad', 'camera', 'actual_x', 'actual_y', 'yaw_rad', 'image_stamp_ns', 'photo'])
+        manifest.flush()
+        self.client = ActionClient(self, ExecuteBehaviorTree, '/execute_behavior_tree')
+        self.head = None
+        self.head_goal = None
+        self.motor = self.create_publisher(JointTrajectory, '/robot/joint_trajectory_controller/joint_trajectory', 5)
+        self.create_subscription(JointState, '/robot/joint_states', self.on_joints, qos_profile_sensor_data)
+        self.odom = None
+        self.pending = None
+        self.active_goal = None
+        self.point = None
+        self.photo = None
+        self.still_since = None
+        self.create_subscription(Odometry, '/robot/sim_odom', self.on_odom, qos_profile_sensor_data)
+        self.create_service(Trigger, '/equipment_patrol/capture', self.capture,
+                            callback_group=MutuallyExclusiveCallbackGroup())
+        self.create_timer(0.25, self.timeout_capture)
+
+    def on_joints(self, msg):
+        joints = dict(zip(msg.name, msg.position))
+        if all(name in joints for name in JOINTS):
+            self.head = (ns(msg), [joints[name] for name in JOINTS])
+
+    def aim_camera(self):
+        p = self.odom.pose.pose
+        q = p.orientation
+        yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+        # Workshop PTZ pivot in robot_base_footprint (metres).
+        dx = self.point['look_at'][0] - (p.position.x - 0.118*math.cos(yaw))
+        dy = self.point['look_at'][1] - (p.position.y - 0.118*math.sin(yaw))
+        pan = math.remainder(math.atan2(dy, dx) - yaw, math.tau)
+        tilt = math.atan2(self.point['aim_height'] - 0.798, math.hypot(dx, dy))
+        self.head_goal = [pan, tilt, 0.0]
+        movement = JointTrajectoryPoint(positions=self.head_goal, time_from_start=Duration(sec=1))
+        self.motor.publish(JointTrajectory(joint_names=JOINTS, points=[movement]))
+
+    def on_odom(self, msg):
+        self.odom = msg
+        if self.pending is None:
+            return
+        p = msg.pose.pose
+        q = p.orientation
+        yaw = math.atan2(2*(q.w*q.z + q.x*q.y), 1-2*(q.y*q.y + q.z*q.z))
+        x, y = p.position.x, p.position.y
+        tx, ty = self.point['look_at']
+        v = msg.twist.twist
+        aligned = abs(math.remainder(math.atan2(ty-y, tx-x)-yaw, 2*math.pi)) < 0.30
+        aimed = (self.head is not None and abs(self.head[0] - ns(msg)) < 250_000_000 and
+                 all(abs(a-b) < 0.025 for a, b in zip(self.head[1], self.head_goal)))
+        if (aligned and aimed and math.dist((x, y), self.point['xy']) < 0.40
+                and math.hypot(v.linear.x, v.linear.y) < 0.045 and abs(v.angular.z) < 0.08):
+            if self.still_since is None:
+                self.still_since = ns(msg)
+        else:
+            self.still_since = None
+
+    def on_image(self, frame):
+        if self.pending is None or self.pending.done() or self.still_since is None:
+            return
+        stamp = ns(frame)
+        if stamp >= self.still_since + 500_000_000 and abs(stamp-ns(self.odom)) < 250_000_000:
+            self.pending.set_result((frame, self.odom.pose.pose))
+
+    def timeout_capture(self):
+        if self.pending is not None and not self.pending.done() and time.monotonic() >= self.deadline:
+            self.pending.set_result(None)
+
+    async def capture(self, request, response):
+        if self.point is None:
+            response.message = '无当前拍摄点'
+            return response
+        if self.photo is None:
+            if self.odom is None:
+                response.message = '缺少底盘里程计'
+                return response
+            self.aim_camera()
+            self.still_since = None
+            self.deadline = time.monotonic() + 18
+            self.pending = Future(executor=self.executor)
+            camera = self.create_subscription(Image, CAMERA, self.on_image, qos_profile_sensor_data)
+            try:
+                sample = await self.pending
+                if sample is None:
+                    raise RuntimeError('等待停车、对准设备或新图像超时')
+                frame, pose = sample
+                p = self.point
+                directory = self.out / f"{self.index:02d}-{p['id']}"
+                directory.mkdir(exist_ok=True)
+                image = save_sample(directory, 'rgb', frame, ns(frame))
+                q = pose.orientation
+                yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+                self.report.writerow([self.index, p['id'], p['equipment'], p['model'], *p['xy'],
+                                      *p['look_at'], p['aim_height'], *self.head[1][:2], CAMERA, pose.position.x, pose.position.y, yaw,
+                                      ns(frame), str(image.relative_to(self.out))])
+                self.file.flush()
+                self.photo = image
+                print(f"已拍摄 {p['equipment']} → {host_path(image)}", flush=True)
+            except Exception as error:
+                response.message = str(error)
+                self.get_logger().error(response.message)
+                return response
+            finally:
+                self.destroy_subscription(camera)
+                self.pending = None
+        response.success = True
+        response.message = str(self.photo)
+        return response
+
+    def wait(self, future, seconds, label):
+        rclpy.spin_until_future_complete(self, future, timeout_sec=seconds)
+        if not future.done():
+            raise TimeoutError(label)
+        return future.result()
+
+    def run(self, points):
+        if not self.client.wait_for_server(timeout_sec=30):
+            raise RuntimeError('案例 8 行为树服务未就绪')
+        xml = (CONFIG / 'equipment-inspection.xml').read_text()
+        for self.index, point in enumerate(points, 1):
+            self.point, self.photo = point, None
+            x, y = point['xy']
+            tx, ty = point['look_at']
+            yaw = math.atan2(ty-y, tx-x)
+            goal = PoseStamped()
+            goal.header.frame_id = 'robot_map'
+            goal.pose.position.x, goal.pose.position.y = float(x), float(y)
+            goal.pose.orientation.z, goal.pose.orientation.w = math.sin(yaw/2), math.cos(yaw/2)
+            print(f"{self.index}/{len(points)} 前往 {point['id']}，目标 {point['equipment']}", flush=True)
+            for attempt in range(2):
+                handle = self.wait(self.client.send_goal_async(
+                    ExecuteBehaviorTree.Goal(target_waypoints=[goal], tree_xml=xml)), 15, '行为树接单超时')
+                if not handle.accepted:
+                    raise RuntimeError('行为树拒绝任务')
+                self.active_goal = handle
+                result = self.wait(handle.get_result_async(), 420, '到点拍照超时')
+                self.active_goal = None
+                if result.status == GoalStatus.STATUS_SUCCEEDED and result.result.success and self.photo:
+                    preview = save_overview(self.out)
+                    break
+                if attempt:
+                    raise RuntimeError(f"{point['id']} 未完成，已保留先前照片：{result.result.error_message}")
+                print(f"{point['id']} 本次未完成，重试当前点", flush=True)
+        self.point = None
+        print(f'单圈巡检完成，{len(points)} 张照片。总览 {host_path(preview)}', flush=True)
+
+
+def main():
+    if len(sys.argv) > 1:
+        raise SystemExit('用法：bash robotnik.sh mission')
+    data = (CONFIG / 'equipment-route.yaml').read_text()
+    points = read_points(data)
+    out = Path(mkdtemp(prefix='equipment-patrol-', dir=RESULTS))
+    print(f'本轮保存目录 {host_path(out)}', flush=True)
+    (out / 'route.yaml').write_text(data)
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    with (out / 'photos.csv').open('x', newline='', encoding='utf-8-sig') as manifest:
+        node = Patrol(out, manifest)
+        try:
+            node.run(points)
+        finally:
+            if node.active_goal is not None:
+                node.wait(node.active_goal.cancel_goal_async(), 6, '取消导航超时')
+            node.destroy_node()
+            rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

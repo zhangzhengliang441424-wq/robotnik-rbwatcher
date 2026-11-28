@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Stage one visible worker crossing on the first leg of the workshop patrol."""
+import json
+import os
+from math import hypot
+from pathlib import Path
+import subprocess
+import xml.etree.ElementTree as ET
+
+from nav_msgs.msg import Odometry
+import rclpy
+from rclpy.qos import qos_profile_sensor_data
+
+
+def stage_worker(node, stamp):
+    source = Path(node.declare_parameter("model", "").value)
+    mesh = Path(node.declare_parameter("mesh", "/opt/rb-actor/walk.dae").value)
+    if not mesh.is_file():
+        raise FileNotFoundError(mesh)
+    actor = ET.parse(source)
+    actor.find(".//skin/filename").text = str(mesh)
+    actor.find(".//animation/filename").text = str(mesh)
+    actor.find(".//script/loop").text = "true"
+    actor.find(".//script/delay_start").text = "0"
+    track = actor.find(".//trajectory")
+    track.clear()
+    track.attrib.update(id="0", type="walk_cycle", tension="0.5")
+    for seconds, x, y in [(0, -10.0, 6.0), (stamp + 3, -10.0, 6.0),
+                          (stamp + 7, -11.0, 7.0), (stamp + 18, -10.0, 15.0),
+                          (stamp + 86400, -10.0, 15.0)]:
+        point = ET.SubElement(track, "waypoint")
+        ET.SubElement(point, "time").text = str(seconds)
+        ET.SubElement(point, "pose").text = f"{x} {y} 1.0 0 0 3.14"
+    sdf = ET.tostring(actor.getroot(), encoding="unicode")
+    response = subprocess.run(
+        ["gz", "service", "-s", "/world/default/create", "--reqtype", "gz.msgs.EntityFactory",
+         "--reptype", "gz.msgs.Boolean", "--timeout", "4000", "--req", "sdf: " + json.dumps(sdf)],
+        check=True, capture_output=True, text=True, timeout=6)
+    if "data: true" not in response.stdout:
+        raise RuntimeError(f"Gazebo rejected the worker actor: {response.stdout} {response.stderr}")
+    node.get_logger().info("Gazebo worker crossing started")
+
+
+def main():
+    rclpy.init()
+    node = rclpy.create_node("task8_worker")
+    start = None
+    departed = False
+    stamp = 0.0
+
+    def odom(message):
+        nonlocal start, departed, stamp
+        stamp = message.header.stamp.sec + message.header.stamp.nanosec * 1e-9
+        p = message.pose.pose.position
+        if start is None:
+            start = (p.x, p.y)
+        departed = hypot(p.x - start[0], p.y - start[1]) >= 0.5
+
+    topic = "/robot/sim_odom" if os.environ.get("RB_SIM_ODOM") == "1" else "/robot/robotnik_base_control/odom"
+    node.create_subscription(Odometry, topic, odom, qos_profile_sensor_data)
+    try:
+        while rclpy.ok() and not departed:
+            rclpy.spin_once(node, timeout_sec=0.5)
+        if departed:
+            stage_worker(node, stamp)
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

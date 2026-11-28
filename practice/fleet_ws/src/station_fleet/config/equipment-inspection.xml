@@ -1,0 +1,8 @@
+<root BTCPP_format="4" main_tree_to_execute="InspectEquipment">
+  <BehaviorTree ID="InspectEquipment">
+    <Sequence>
+      <NavigateToPose goal="{waypoint_0}" action_name="/robot/navigate_to_pose"/>
+      <TriggerService service_name="/equipment_patrol/capture" timeout_ms="5000"/>
+    </Sequence>
+  </BehaviorTree>
+</root>

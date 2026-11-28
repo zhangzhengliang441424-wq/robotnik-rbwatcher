@@ -1,0 +1,5 @@
+person_detector:
+  ros__parameters:
+    hit_threshold: 0.0
+    edge_margin: 2
+    require_worker_colors: true

@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Small operator console using the same public fleet services as ros2 CLI."""
+import rclpy
+from rclpy.node import Node
+from station_fleet.srv import ManageTask
+from std_srvs.srv import SetBool, Trigger
+
+
+def main():
+    rclpy.init()
+    node = Node("inspection_console")
+    actions = {}
+    for key, task in [("1", "access_check"), ("2", "cabinet_photo"), ("3", "aisle_scan")]:
+        actions[key] = ("/fleet/assign", ManageTask, ManageTask.Request(task_id=task))
+    for key, robot, online in [("4", "robot", False), ("5", "robot", True),
+                               ("6", "robot_2", False), ("7", "robot_2", True)]:
+        actions[key] = (f"/fleet/{robot}/available", SetBool, SetBool.Request(data=online))
+    actions["8"] = ("/fleet/trial", Trigger, Trigger.Request())
+    actions["p"] = ("/fleet/patrol", Trigger, Trigger.Request())
+    actions["9"] = ("/fleet/inspection", Trigger, Trigger.Request())
+    actions["v"] = ("/fleet/review", SetBool, SetBool.Request(data=True))
+    actions["n"] = ("/fleet/review", SetBool, SetBool.Request(data=False))
+    actions["s"] = ("/fleet/status", Trigger, Trigger.Request())
+    clients = {}
+    for name, kind, _ in actions.values():
+        if name not in clients:
+            clients[name] = node.create_client(kind, name)
+    print("p 双车变电站巡检：同时出发，四点自动采集、汇总\n"
+          "联合工单：9 开始柜区巡检 → 一号车拍照 → 人工看图 → v 派二号车扫描 / n 正常结单\n"
+          "独立操作：1 到通道巡查点   2 一号车测试相机   3 二号车测试激光\n"
+          "改派实验：8 临时下线对照   4/5 一号车下线/恢复   6/7 二号车下线/恢复\n"
+          "s 查看工单及两车状态   w 中途换任务   c 取消   q 退出操作台")
+    cancel = node.create_client(ManageTask, "/fleet/cancel")
+    switch = node.create_client(ManageTask, "/fleet/switch")
+    stop_patrol = node.create_client(Trigger, "/fleet/stop_patrol")
+    stop_case = node.create_client(Trigger, "/fleet/stop_inspection")
+    try:
+        while rclpy.ok():
+            key = input("操作 > ").strip().lower()
+            if key == "q":
+                break
+            if key == "w":
+                vehicle = input("哪台车？1 一号车 / 2 二号车 > ").strip()
+                target = input("改做哪项？1 巡查 / 2 相机 / 3 激光（切换工单车辆将撤销该单） > ").strip()
+                robots = {"1": "robot", "2": "robot_2"}
+                tasks = {"1": "access_check", "2": "cabinet_photo", "3": "aisle_scan"}
+                if vehicle not in robots or target not in tasks:
+                    print("请输入菜单中的编号")
+                    continue
+                client = switch
+                request = ManageTask.Request(robot=robots[vehicle], task_id=tasks[target])
+            elif key == "c":
+                task = input("取消哪项？1 巡查 / 2 相机 / 3 激光 / 9 联合工单 / p 双车巡检 > ").strip()
+                if task == "p":
+                    client, request = stop_patrol, Trigger.Request()
+                elif task == "9":
+                    client, request = stop_case, Trigger.Request()
+                else:
+                    task_id = {"1": "access_check", "2": "cabinet_photo", "3": "aisle_scan"}.get(task, task)
+                    client, request = cancel, ManageTask.Request(task_id=task_id)
+            elif key in actions:
+                name, _, request = actions[key]
+                client = clients[name]
+            else:
+                print("输入菜单上的数字或字母。")
+                continue
+            if not client.wait_for_service(timeout_sec=2.0):
+                print("调度节点尚未就绪，请稍后按 s 查询。")
+                continue
+            future = client.call_async(request)
+            rclpy.spin_until_future_complete(node, future, timeout_sec=8.0)
+            if not future.done():
+                print("响应超时，请按 s 核实状态。")
+                continue
+            print(future.result().message.replace(" | ", "\n"))
+    except (KeyboardInterrupt, EOFError):
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

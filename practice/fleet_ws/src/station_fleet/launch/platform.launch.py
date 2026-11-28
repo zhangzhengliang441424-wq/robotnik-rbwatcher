@@ -1,0 +1,159 @@
+"""Start the workshop world for a fleet experiment or the official Task 8."""
+from copy import deepcopy
+from pathlib import Path
+import os
+from tempfile import TemporaryDirectory
+import xml.etree.ElementTree as ET
+
+import yaml
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (DeclareLaunchArgument, EmitEvent, ExecuteProcess, GroupAction,
+                            IncludeLaunchDescription, LogInfo, OpaqueFunction, RegisterEventHandler)
+from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit, OnShutdown
+from launch.events import Shutdown
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def include(package, filename, **arguments):
+    path = Path(get_package_share_directory(package)) / "launch" / filename
+    return GroupAction([IncludeLaunchDescription(PythonLaunchDescriptionSource(str(path)),
+                                                launch_arguments=arguments.items())])
+
+
+def after_message(topic, message_type, next_actions, *, latched=False, required=True):
+    qos = (["--qos-reliability", "reliable", "--qos-durability", "transient_local"]
+           if latched else ["--qos-reliability", "best_effort"])
+    waiter = ExecuteProcess(
+        cmd=["timeout", "120s", "ros2", "topic", "echo", "--once", *qos, topic, message_type],
+        output="log",
+    )
+
+    def ready(event, context):
+        if context.is_shutdown:
+            return []
+        if event.returncode != 0:
+            if event.returncode == 124 and not required:
+                return [LogInfo(msg=f"二号车未就绪，继续等待 {topic}。一号车和显示窗口继续运行。"),
+                        *after_message(topic, message_type, next_actions, latched=latched, required=False)]
+            return [EmitEvent(event=Shutdown(reason=f"Startup stopped while waiting for {topic}"))]
+        return next_actions
+
+    return [RegisterEventHandler(OnProcessExit(target_action=waiter, on_exit=ready)), waiter]
+
+
+def after_localization(robot, next_actions, *, required=True):
+    # AMCL publishes its first pose after activation, map reception and a usable scan.
+    return after_message(f"/{robot}/amcl_pose", "geometry_msgs/msg/PoseWithCovarianceStamped",
+                         next_actions, latched=True, required=required)
+
+
+def start_platform(context):
+    task8 = LaunchConfiguration("mode").perform(context) == "task8"
+    gazebo = "robotnik_gazebo_ignition"
+    world = Path(get_package_share_directory("electrical_substation_world")) / "worlds/electrical_substation.world"
+    spawn_a = include(gazebo, "spawn_robot.launch.py", robot="rbwatcher", robot_id="robot",
+                      x="-19", y="6", run_rviz="false")
+    # The workshop file restores the author's second-monitor window position.
+    layout = yaml.safe_load((Path(get_package_share_directory(gazebo)) / "config/rviz_config.rviz").read_text())
+    layout["Window Geometry"].update(X=32, Y=32, Width=1100, Height=720)
+    if task8:
+        detector_config = Path(get_package_share_directory("station_fleet")) / "config/task8_detector.yaml"
+        for display in layout["Visualization Manager"]["Displays"]:
+            if display["Class"] == "rviz_default_plugins/Image":
+                display["Topic"]["Value"] = "/robot/top_ptz_rgbd_camera/color/image_raw"
+                tracker = deepcopy(display)
+                tracker.update(Name="WorkerDetection", Enabled=False, Value=False)
+                tracker["Topic"]["Value"] = "/person_detector/image_annotated"
+                layout["Visualization Manager"]["Displays"].append(tracker)
+                break
+    layout_dir = TemporaryDirectory(prefix="station_rviz_")
+    layout_path = Path(layout_dir.name) / "workshop.rviz"
+    layout_path.write_text(yaml.safe_dump(layout, sort_keys=False))
+    stage_worker = task8 and LaunchConfiguration("worker").perform(context) == "crossing"
+    if task8:
+        model = world.parent.parent / "models/station_worker_actor/model.sdf"
+        world_data = ET.parse(world)
+        scene = world_data.find("world")
+        includes = {element.findtext("name"): element for element in scene.findall("include")}
+        # Keep the flat ground plane above the overlapping road mesh. A mesh seam
+        # along the third waypoint otherwise catches the front wheels.
+        base_pose = includes["station_base"].find("pose")
+        pose = base_pose.text.split()
+        pose[2] = str(float(pose[2]) - 0.04)
+        base_pose.text = " ".join(pose)
+        if stage_worker:
+            scene.remove(includes["station_worker_actor"])
+        world = Path(layout_dir.name) / world.name
+        world_data.write(world, encoding="utf-8", xml_declaration=True)
+    def cleanup_layout(context):
+        layout_dir.cleanup()
+        return []
+    rviz = Node(package="rviz2", executable="rviz2", namespace="robot",
+                arguments=["-d", str(layout_path), "-f", "robot_map", "-t", "RB-Watcher RViz"],
+                parameters=[{"use_sim_time": True}], condition=IfCondition(LaunchConfiguration("rviz")))
+    def stack(robot, component):
+        return include("station_fleet", "navigation.launch.py", robot_id=robot, component=component,
+                       live_obstacles=LaunchConfiguration("live_obstacles"),
+                       workshop_speeds="true" if task8 else "false")
+
+    focus = ExecuteProcess(cmd=["gz", "service", "-s", "/gui/move_to", "--reqtype", "gz.msgs.StringMsg",
+                                "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", 'data: "robot"'],
+                           output="log")
+    if task8:
+        scan, localization = stack("robot", "scan"), stack("robot", "localization")
+        localized = [
+            stack("robot", "nav2"),
+            include("simple_person_detector", "simple_person_detector.launch.py", config_file=str(detector_config)),
+            include("ptz_tracker", "ptz_tracker.launch.py"),
+            include("rbwatcher_behaviors", "behavior_tree_action_server.launch.py"),
+        ]
+        if stage_worker:
+            localized.append(Node(package="station_fleet", executable="task8_worker", output="screen",
+                                  parameters=[{"model": str(model)}]))
+    else:
+        scan, localization = stack("robot", "scan"), stack("robot", "localization")
+        spawn_b = include(gazebo, "spawn_robot.launch.py", robot="rbwatcher", robot_id="robot_2",
+                          x="-19", y="4", run_rviz="false")
+        second_ready = after_message(
+            "/robot_2/robotnik_base_control/odom", "nav_msgs/msg/Odometry",
+            [stack("robot_2", "scan"), stack("robot_2", "localization"),
+             *after_localization("robot_2", [stack("robot_2", "nav2")], required=False)],
+            required=False,
+        )
+        localized = [stack("robot", "nav2"), spawn_b, *second_ready]
+    first_ready = after_message(
+        "/robot/robotnik_base_control/odom", "nav_msgs/msg/Odometry",
+        [focus, scan, localization, *after_localization("robot", localized)],
+    )
+    nodes = [] if task8 else [Node(package="station_fleet", executable="dispatcher", output="screen",
+                                   parameters=[{"policy": LaunchConfiguration("policy"),
+                                                "result_dir": LaunchConfiguration("result_dir")}])]
+    if task8 and os.environ.get("RB_SIM_ODOM") == "1":
+        nodes.extend([
+            Node(package="station_fleet", executable="sim_odometry", output="screen"),
+            Node(package="tf2_ros", executable="static_transform_publisher",
+                 arguments=["--frame-id", "robot_map", "--child-frame-id", "robot_odom"]),
+        ])
+    return [
+        RegisterEventHandler(OnShutdown(on_shutdown=[OpaqueFunction(function=cleanup_layout)])),
+        include(gazebo, "spawn_world.launch.py", world_path=str(world), gui=LaunchConfiguration("gui")),
+        rviz, *nodes, *after_message("/clock", "rosgraph_msgs/msg/Clock", [spawn_a, *first_ready]),
+    ]
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument("mode", default_value=os.environ.get("RB_MODE", "fleet"), choices=["fleet", "task8"]),
+        DeclareLaunchArgument("gui", default_value="true", choices=["true", "false"]),
+        DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),
+        DeclareLaunchArgument("result_dir", default_value="/practice/results"),
+        DeclareLaunchArgument("policy", default_value="dynamic", choices=["static", "dynamic"]),
+        DeclareLaunchArgument("rviz", default_value="true", choices=["true", "false"]),
+        DeclareLaunchArgument("worker", default_value="crossing", choices=["crossing", "workshop"]),
+        OpaqueFunction(function=start_platform),
+    ])

@@ -1,0 +1,12 @@
+# robot_map metres. xy is the parking spot; look_at is a point on the named
+# Gazebo equipment assembly. aim_height is the target height above ground (m).
+# List order is the driving and photo order.
+points:
+  - {id: N01, equipment: 北区设备组1东段, model: station_electrical_stuff_part_1, xy: [2.0, 1.7], look_at: [6.43, -2.76], aim_height: 3.0}
+  - {id: E02, equipment: 东北设备组2, model: station_electrical_stuff_part_2, xy: [27.0, -12.8], look_at: [23.31, -16.46], aim_height: 2.5}
+  - {id: E03, equipment: 东区设备组3, model: station_electrical_stuff_part_3, xy: [27.0, -27.0], look_at: [23.31, -30.56], aim_height: 2.5}
+  - {id: E05, equipment: 东南设备组5, model: station_electrical_stuff_part_5, xy: [26.8, -41.5], look_at: [23.45, -44.98], aim_height: 3.0}
+  - {id: S04, equipment: 东南端设备组4, model: station_electrical_stuff_part_4, xy: [26.8, -56.3], look_at: [23.43, -59.87], aim_height: 3.0}
+  - {id: S06, equipment: 南区设备组6, model: station_electrical_stuff_part_6, xy: [8.7, -64.9], look_at: [9.12, -59.91], aim_height: 3.0}
+  - {id: W07, equipment: 西区设备组7, model: station_electrical_stuff_part_7, xy: [-4.2, -46.0], look_at: [-0.78, -48.91], aim_height: 2.4}
+  - {id: N08, equipment: 北区设备组1西段, model: station_electrical_stuff_part_1, xy: [-2.0, 0.4], look_at: [-4.71, -3.0], aim_height: 3.0}

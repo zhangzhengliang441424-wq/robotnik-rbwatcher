@@ -1,0 +1,6 @@
+# For assign, leave robot empty to let the dispatcher choose.
+string task_id
+string robot
+---
+bool accepted
+string message

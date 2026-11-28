@@ -1,0 +1,12 @@
+/src/workshop/
+/.run/
+/.build-context/
+/logs/
+/practice/results/
+/practice/fleet_ws/build/
+/practice/fleet_ws/install/
+/practice/fleet_ws/log/
+/practice/fleet_ws/.build.lock
+__pycache__/
+*.pyc
+.venv/
