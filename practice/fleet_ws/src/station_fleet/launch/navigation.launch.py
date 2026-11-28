@@ -15,7 +15,7 @@ from launch.events.process import SignalProcess
 from launch.substitutions import LaunchConfiguration
 
 
-def make_profile(root, robot, settings, share, live_obstacles=True):
+def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=False):
     """Make a private ament prefix. Both vehicles use the same map frame."""
     simulated_pose = os.environ.get("RB_SIM_ODOM") == "1"
     for part in ("bringup", "localization", "navigation"):
@@ -58,13 +58,15 @@ def make_profile(root, robot, settings, share, live_obstacles=True):
                 layer["front_laser"]["topic"] = f"/{robot}/front_laser/scan"
                 costmap["plugins"].insert(costmap["plugins"].index("inflation_layer"), "obstacle_layer")
                 costmap["obstacle_layer"] = layer
-                if simulated_pose:
-                    costmap["footprint_padding"] = 0.15
+                if simulated_pose or long_routes:
+                    costmap["footprint_padding"] = 0.15 if simulated_pose else 0.10
                     planner = config["/**"]["planner_server"]["ros__parameters"]
                     planner["GridBased"] = {
                         "plugin": "nav2_smac_planner::SmacPlanner2D",
                         "tolerance": 0.0, "cost_travel_multiplier": 4.0,
                     }
+                    if long_routes:
+                        planner["GridBased"]["allow_unknown"] = False
                     costmap["inflation_layer"]["cost_scaling_factor"] = 2.5
                 content = yaml.safe_dump(config, sort_keys=False)
             if path.name in ("amcl.yaml", "controller_server.yaml", "bt_navigator.yaml", "waypoint_follower.yaml"):
@@ -81,7 +83,7 @@ def make_profile(root, robot, settings, share, live_obstacles=True):
                     params["default_server_timeout"] = 500
                     params["default_cancel_timeout"] = 500
                     params["wait_for_service_timeout"] = 5000
-                elif simulated_pose:
+                elif simulated_pose or long_routes:
                     local = config["/**"]["local_costmap"]["local_costmap"]["ros__parameters"]
                     local["obstacle_layer"]["footprint_clearing_enabled"] = True
                     params["controller_frequency"] = 15.0
@@ -94,7 +96,7 @@ def make_profile(root, robot, settings, share, live_obstacles=True):
                     params["general_goal_checker"].update(xy_goal_tolerance=0.20, yaw_goal_tolerance=0.18)
                     params["FollowPath"] = {
                         "plugin": "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController",
-                        "desired_linear_vel": 0.45, "lookahead_dist": 0.45,
+                        "desired_linear_vel": settings.get("speed", 0.45), "lookahead_dist": 0.45,
                         "rotate_to_heading_min_angle": 0.50,
                         "rotate_to_heading_angular_vel": 0.9, "max_angular_accel": 1.5,
                         "use_collision_detection": True, "transform_tolerance": 0.35,
@@ -141,7 +143,8 @@ def start(context):
     root = Path(tempfile.mkdtemp(prefix=f"station_fleet_{robot}_"))
     try:
         make_profile(root, robot, settings, get_package_share_directory,
-                     LaunchConfiguration("live_obstacles").perform(context) == "true")
+                     LaunchConfiguration("live_obstacles").perform(context) == "true",
+                     LaunchConfiguration("long_routes").perform(context) == "true")
     except Exception:
         shutil.rmtree(root)
         raise
@@ -172,6 +175,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("robot_id", choices=["robot", "robot_2"]),
         DeclareLaunchArgument("workshop_speeds", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("long_routes", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("component", default_value="all",
                               choices=["all", "scan", "localization", "nav2"]),

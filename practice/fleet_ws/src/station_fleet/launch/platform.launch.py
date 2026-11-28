@@ -54,6 +54,7 @@ def after_localization(robot, next_actions, *, required=True):
 
 def start_platform(context):
     task8 = LaunchConfiguration("mode").perform(context) == "task8"
+    long_routes = LaunchConfiguration("long_routes").perform(context) == "true"
     gazebo = "robotnik_gazebo_ignition"
     world = Path(get_package_share_directory("electrical_substation_world")) / "worlds/electrical_substation.world"
     spawn_a = include(gazebo, "spawn_robot.launch.py", robot="rbwatcher", robot_id="robot",
@@ -75,7 +76,7 @@ def start_platform(context):
     layout_path = Path(layout_dir.name) / "workshop.rviz"
     layout_path.write_text(yaml.safe_dump(layout, sort_keys=False))
     stage_worker = task8 and LaunchConfiguration("worker").perform(context) == "crossing"
-    if task8:
+    if task8 or long_routes:
         model = world.parent.parent / "models/station_worker_actor/model.sdf"
         world_data = ET.parse(world)
         scene = world_data.find("world")
@@ -99,7 +100,8 @@ def start_platform(context):
     def stack(robot, component):
         return include("station_fleet", "navigation.launch.py", robot_id=robot, component=component,
                        live_obstacles=LaunchConfiguration("live_obstacles"),
-                       workshop_speeds="true" if task8 else "false")
+                       workshop_speeds="true" if task8 else "false",
+                       long_routes="true" if long_routes else "false")
 
     focus = ExecuteProcess(cmd=["gz", "service", "-s", "/gui/move_to", "--reqtype", "gz.msgs.StringMsg",
                                 "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", 'data: "robot"'],
@@ -150,6 +152,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("mode", default_value=os.environ.get("RB_MODE", "fleet"), choices=["fleet", "task8"]),
         DeclareLaunchArgument("gui", default_value="true", choices=["true", "false"]),
+        DeclareLaunchArgument("long_routes", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("result_dir", default_value="/practice/results"),
         DeclareLaunchArgument("policy", default_value="dynamic", choices=["static", "dynamic"]),
