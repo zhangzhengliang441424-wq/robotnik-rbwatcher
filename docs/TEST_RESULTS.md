@@ -223,3 +223,24 @@ python3 -u practice/oath_review/run_gazebo_mode.py --mode euclid_nearest --timeo
   1. 全部 4 模式在离线、Gazebo 静态（`traj_cross_check=0.0 m`）与 Gazebo 动态（`traj_cross_check=0.0 m`，`costmap-after > 0`，`req_skew_s == 0.0`，`token_order_violations == []`）中零偏差通过审计；
   2. 稀缺感知在高独占负载长廊（离线 12 点）和动态场景均显著降低特殊任务等待（静态 **-78.0%**、动态 **-43.4%**）并把快车空闲几乎压零（动态 `0.7 s`），而静态 8 点尾单 `P04` 暴露的 `R13` 与非抢占下 `D01` 队列等待为论文实验讨论提供了定量权衡依据；
   3. 同步重跑 [test_inspection.py](../practice/oath/test_inspection.py)、[test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)（6/6 PASS）及 [verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py)，全数通过。
+
+---
+
+## 9. `OATH-6c` 真实 AMCL（`truth_map_tf:=false`）实机对照与起点恢复独立复核结果 `[已验证]`
+
+- **验证时间与工具**：2026-11-28；起点恢复见 [core.py](../practice/oath/core.py) / [station_roadmap.py](../practice/oath/station_roadmap.py) / [inspection.py](../practice/oath/inspection.py)；真实 AMCL 运行与真值探针见 [measure_amcl.py](../practice/oath/measure_amcl.py) / [amcl_pose_probe.py](../practice/oath/amcl_pose_probe.py)；Antigravity 独立复核脚本 [verify_amcl_6c.py](../practice/oath_review/verify_amcl_6c.py)（落盘 `practice/results/oath-review-stage6c/audit_6c.json`，`all_passed: true`）。
+
+### 9.1 `truth_map_tf:=true` vs 真实 AMCL（`truth_map_tf:=false long_routes:=true`，`mode=oath`）
+
+| 场景 / 定位方案 | 完成 | 仿真时长 (s) | TF 积分里程 (m) | Gazebo 真值轨迹 (m) | 定位误差 P95 `robot` / `robot_2` (m) | 失败 / 重派 / 跨车 | 存证核验 |
+|---|---:|---:|---:|---:|---|---|---|
+| **8 点** `gazebo_map_tf`（历史对照 `121921`） | 8/8 | 106.4 | 50.5818 | — | —（真值校准） | `0 / 0 / 0` | 8/8 非空 |
+| **8 点** 真实 **AMCL**（`202348-T7zP4AWM`） | **8/8** | 132.3 | 48.0295 | 52.2322 (`29.34 + 22.89`) | `0.3794` / `1.4765`（max `0.4316` / `1.5763`） | `0 / 0 / 0` | **8/8 非空** |
+| **12 点** 真实 **AMCL**（`202641-RjEp43EX` · 超时止） | **8/12** | 401.8（timeout） | 322.3396 | 226.8732 (`142.44 + 84.44`) | **`3.9307` / `4.6478`**（max `4.7885` / `5.2964`） | **`6 / 4 / 1`**（`P06` 终败） | **8/8 非空** |
+
+### 9.2 关键边界实证与复核明细
+
+1. **8 点真实 AMCL**：无真值 TF 干预下闭环全通过（`8/8`），`P03` 实测到达时刻 `robot_2` 真实车体距目标偏差 `1.2732 m`（TF 误差 `1.0549 m`），两车 `graph_snapped` 均为 `false`（未触发越界恢复）。
+2. **12 点长廊 AMCL 超时边界（`8/12`）**：400 s 墙钟到限止步（已完 `P02, P03, P04, P05, P07, P08, P09, P10`；终败 `P06` 3 次 `"Goal was in lethal cost"`；截止活跃 `robot -> P11`, `robot_2 -> P12`；`P01` 曾 `"Start occupied"` 退回 `pending`）；其中 `P11` 在 `robot_2` 首次 `"Goal was in lethal cost"` 后改派由 `robot` 跨车接手（**实机录得 `peer_reassignments = 1`**），`P03` 在 `Resulting plan has 0 poses in it.` 中止后重试成功。
+3. **受限 `0.8 m` 起点恢复单测 & `LTL-D*` 隔离试验**：`verify_amcl_6c.py` 独立验证已知空闲带 `0.6925 m`（`<= 0.8 m`）合法吸附、超半径与占据格拒绝、跨线加障失效（`passed: true`）；`LTL-D*` 已确认在 Jazzy 容器编译 `ltl2ba` 与 4 顶点最小绕行通过，**变电站全图未集成 `LTL-D*`、未启用在线 LLM API**。
+4. **全项目结项回归复验**：`test_inspection.py` + `test_oath_dynamic.py`（6/6 PASS）+ `verify_dynamic_6a.py` + `verify_scarcity_6b.py` + `verify_amcl_6c.py` **5 套脚本全数零报错通过**。

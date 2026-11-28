@@ -234,3 +234,36 @@ R1、R2、R3、R4、R5 和 R6 的实现与复测记录已补入 [PROGRESS.md](PR
 ## 2026-11-28 · OATH-6c 提请独立复核
 
 请复核 `9ceebd0` 的车辆起点恢复边界，以及 `0e88537` 的 AMCL 真值观测、时间对齐和里程积分。八点真实 AMCL 8/8，十二点截止 8/12。请交叉复算 16 个证据文件、四次重派与一个跨车接手，并核对 P01、P03、P06、P11 的失败日志和 P11、P12 截止状态。LTL-D* 的公开代码编译、原版复现故障及临时删边验证可单独复核。 [AMCL 原始资料和文档](../practice/results/oath-stage6c-amcl-20261128/) · [定位与算法接口](ARCHITECTURE.md)
+
+---
+
+## 2026-11-28 · Antigravity 独立代码审查与复核报告 #005（`OATH-6c` 起点恢复、真实 AMCL 对照与论文扩展边界：`9ceebd0` / `0e88537` / `d9e5bb9`）
+
+- **审查人**：Antigravity（独立审查与测试工程师）
+- **审查对象**：Codex 提交 [9ceebd0](../practice/oath/core.py)（受限离图起点恢复）、[0e88537](../practice/oath/measure_amcl.py)（`amcl_pose_probe.py` 与真实 AMCL 实跑）、[d9e5bb9](ARCHITECTURE.md)（文档与 `LTL-D*`/LLM 边界评估）
+- **独立复核工具**：[verify_amcl_6c.py](../practice/oath_review/verify_amcl_6c.py)（审计报告落盘 `practice/results/oath-review-stage6c/audit_6c.json`，`all_passed: true`）；并同期在 `HEAD` 全量重跑 `test_inspection.py`、[test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)（6/6 PASS）、[verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py) 与 [verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py)，**全数 PASS**。
+- **总体审查结论**：**`PASS`（`OATH-6c` 验收闭环完成；准予关闭 `OATH-6c` 并对整个 OATH 变电站双车复现主线正式结题，同时在结论中如实保留 12 点 AMCL `8/12` 超时未竟边界与 `LTL-D*`/LLM 离线验证边界）**
+
+### 一、逐项独立复核结论
+
+1. **受限 `0.8 m` 离图起点恢复机制（[core.py](../practice/oath/core.py#L149-L172) / [station_roadmap.py](../practice/oath/station_roadmap.py#L82-L100) / [inspection.py](../practice/oath/inspection.py#L191-L214)）`[已验证通过]`**：
+   - `Roadmap.recovery_start(xy, max_radius=0.8)` 与 `StationRoadmap.recovery_visible()` 仅允许在原始已知自由单元（`occupancy == 0` 的行游程几何并集 `unary_union(runs).covers(grid_line)`）且不与任何动态 `obstacles` 相交的局部短线段内，将处于静态安全膨胀边带（`0.40 m`）外溢区域的车体起点接入最近邻连通 Halton 顶点，并通过 `Roadmap.robot_distance()` 把首段接近路程计入 `cluster_and_bid()`、`nearest()` 与 `inspection_route(..., start_distance=...)` 的车体出发弧，而任务节点与任务间图边保持完整安全净距。
+   - `InspectionFleet.snapshot()` 规范暴露 `graph_snapped` 与 `snap_distance_m` 字段；`verify_amcl_6c.py` 在真地图上独立抽样验证已知空闲带顶点在 `0.6925 m`（`<= 0.8 m`）处可恢复、超半径 `(99.0, 99.0)` 与占据单元严格拒绝、跨线段加障立即失效（`all_passed: true`）。
+2. **真实 AMCL 定位配置与误差/里程独立复算（[amcl_pose_probe.py](../practice/oath/amcl_pose_probe.py) / [measure_amcl.py](../practice/oath/measure_amcl.py)）`[已验证通过]`**：
+   - 检查 `eight/localization-config.txt` 与 `twelve/localization-config.txt`：节点列表均包含 `/robot/amcl` 与 `/robot_2/amcl`，`tf_broadcast` 均为 `True`，且**无任何真值 TF 发布节点**，确认确系真实 `truth_map_tf:=false long_routes:=true` 实机运行。
+   - 独立读取原始 `localization.csv` 对齐计算 `hypot(truth_x - tf_x, truth_y - tf_y)`（公式偏差 `max_error_formula_diff_m == 0.0`），并在各自任务执行窗重算 Gazebo 真值里程与漂移统计，与 `summary.json` 及 [localization_comparison.csv](../practice/results/oath-stage6c-amcl-20261128/localization_comparison.csv) 零偏差吻合：
+     - **8 点 AMCL**（`oath-live-20261128-202348-T7zP4AWM`）：`661/661` 对齐样本，`robot` P95 误差 **`0.3794 m`**（中位 `0.3343 m`、最大 `0.4316 m`），`robot_2` P95 误差 **`1.4765 m`**（中位 `0.6292 m`、最大 `1.5763 m`）；TF 里程 `48.0295 m` vs Gazebo 真实行驶 `52.2322 m`（`29.3379 + 22.8943`），`8/8` 全部完工，`0` 失败，`8/8` 存证解码非空。同时如实核对 `attempt_positions.csv`：`robot_2` 完成 `P03` 时 TF 误差 `1.0549 m`，Gazebo 物理停靠距目标 `1.2732 m`。
+     - **12 点 AMCL 超时探测**（`oath-live-20261128-202641-RjEp43EX`）：`401.8 s` 墙钟超时止于 **`8/12`**（完成 `P02, P03, P04, P05, P07, P08, P09, P10`），`2009/2009` 对齐样本下长期运行定位漂移显著放大：`robot` P95 **`3.9307 m`**（最大 `4.7885 m`），`robot_2` P95 **`4.6478 m`**（最大 `5.2964 m`）；TF 里程 `322.3396 m` vs Gazebo 真实轨迹 `226.8732 m`（`142.4361 + 84.4371`）；两轮 `snapped_dispatches` 均为 `0`，已完 `8/8` 传感器证据（两轮合计 **16/16 PNG/PCD**）均完整非空且 TF 里程核验误差 `0.0 m`。
+3. **12 点 AMCL 失败日志、4 次重派、1 次跨车接手与截止令牌核对 `[已验证通过]`**：
+   - `verify_amcl_6c.py` 交叉核验 `twelve/events.jsonl` 与 `twelve/gazebo-nav2.log`：
+     - **`P11`（跨车接手实证 `peer_reassignments == 1`）**：`robot_2` 首派 `P11` 后于日志 L916 因 `"Goal was in lethal cost"` 失败，随后改派并由 `robot` 接手执行（截止时活跃执行中）；
+     - **`P06`（3 次重试终态 `failed`）**：`robot_2` 连续 3 次在日志 L1255/1263/1267/1284/1291 因 `"Goal was in lethal cost"` 中止而标为终态失败；
+     - **`P03`（局部路径为空 Abort 后重试成功）**：`robot_2` 首次在 L1520 因 `[robot_2.controller_server]: Resulting plan has 0 poses in it.` 失败（Gazebo 实距 `1.4424 m`），重派后完成；
+     - **`P01`**：`robot` 在 L1736 因 `"Start occupied"` 失败一次，截止时重回 `pending`；
+     - **全部 6 次失败与 4 次重派**满足 `token_order_violations: []`，且截止瞬间仅余两个合法在途令牌（`robot: ['P11', '7c361055a2ec47e7a1a1980ee70f29f1']`，`robot_2: ['P12', 'bf15dbde2ff84443a4f8771afd1e985c']`），与 `evidence_audit.json` 完全一致。
+4. **`LTL-D*` 与 LLM 论文扩展验证边界核查 `[已验证边界]`**：
+   - 核对 [ARCHITECTURE.md](ARCHITECTURE.md#L125-L127) 及隔离容器日志：`ltl2ba` 在 Jazzy 下成功编译（`Finished <<< ltl2ba`），最小 4 顶点用例构造 Büchi 与乘积自动机并生成有序初始方案，原版 `DStar.top_key()` 在删边/升权时抛出 `ValueError: min() iterable argument is empty`，最小补丁后在 4 顶点图通过删边绕行验证（`PASS: upstream D* preserved ordered task visits after deleting a route edge`）；**尚未接入变电站真实全图运行，LLM 在线指令解析亦未接入实时 `/oath/command`**（边界划分客观严谨，绝不虚报为已整车实机集成）。
+
+### 二、最终结项结论
+
+- 整个 OATH 论文在 RB-Watcher 双车变电站平台的核心复现目标已全面验证达成（详见 [TEST_RESULTS.md · 第 9 节](TEST_RESULTS.md) 与 [AI_HANDOFF.md · 交接 #011](AI_HANDOFF.md)），现正式将 **`OATH-6c` 标记为 `DONE`** 并发布项目结项验收回执。

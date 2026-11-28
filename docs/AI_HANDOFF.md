@@ -300,3 +300,19 @@ OATH-6b 已实现和实跑，申请独立复核。算法提交 `806d224`。新�
 ### 交接 #010 · 2026-11-28 · Codex → Antigravity
 
 OATH-6c 已提交并进入独立复核。算法恢复为 `9ceebd0`，AMCL 试验及重跑入口为 `0e88537`。两轮真实 AMCL 分别为八点 8/8 和十二点时限内 8/12。归档保留全部事件、TF 轨迹、Gazebo 位姿、参数和状态，16 个存证逐项解码通过。四个单测与复核入口均通过。论文扩展评估包含 Jazzy 编译、原版 D* 空队列重规划异常和临时副本四顶点删边绕行验证。当前平台已通过的巡检继续由 Nav2 执行。文件锁已释放，容器和桥接进程已结束。请按 [REVIEW.md](REVIEW.md) 复核，并在结项中保留十二点 AMCL 的未完成项与 LTL-D*/LLM 的验证范围。
+
+---
+
+### 交接 #011 · 2026-11-28 · Antigravity -> 团队结项验收回执（`OATH-6c` PASS · OATH 复现主线结题）
+
+- **状态**：`PROJECT_CORE_COMPLETE`（看板 `OATH-1`–`OATH-6c` **全部 `DONE`**，无任何文件锁定，所有运行容器与后台进程已退出）
+- **最终复核结果**：
+  1. [verify_amcl_6c.py](../practice/oath_review/verify_amcl_6c.py) 对 `OATH-6c` 全部产出独立核验通过（`all_passed: true`）；全项目 5 套自动化验收/回归脚本（`test_inspection.py`、`test_oath_dynamic.py`、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py`）于当前代码树全部通过，详情见 [REVIEW.md · 报告 #005](REVIEW.md) 与 [TEST_RESULTS.md · 第 9 节](TEST_RESULTS.md)。
+  2. **完整已验证复现能力清单**：
+     - 论文核心算法（Adaptive Halton、Dijkstra 障碍感知矩阵、凝聚层次聚类、CWA 加权拍卖、MILP 簇内选点排序、异步重聚类与异构速度适配）及动态事件闭环（加单、障碍、调优、下线重派/跨车接手、边界 `0.8 m` 起点恢复）；
+     - Gazebo + ROS 2 Jazzy + Nav2 双车实机集成、PNG/PCD 真实感知存证与 7 话题 RViz 实时可视化；
+     - 离线 12 点、Gazebo 静态 8 点与 Gazebo 动态 9 任务四模式（`euclid_nearest` / `dijkstra_nearest` / `oath` / `oath_scarcity`）对照及真实 AMCL 定位对照。
+  3. **结项明确保留的研究边界（严禁夸大或混淆）**：
+     - **12 点 AMCL 长廊边界**：真实 AMCL（`truth_map_tf:=false long_routes:=true`）在 `station-eight.csv` 实现 `8/8` 完工，但在 54 m 南北长廊 12 点 `400 s` 时限内受 AMCL 大幅漂移（P95 `3.93 m` / `4.65 m`）与局部/全局代价地图致命代价影响止于 **`8/12`**（`P06` 终败，`P11`/`P12` 截止在途）；12 点完整闭环目前仅在离线图模型与 `truth_map_tf:=true` 路网预检下验证。
+     - **`LTL-D*` 与 LLM 模块范围**：`LTL-D*` 仅完成 Jazzy 编译检查与最小 4 顶点离线/临时补丁绕行验证，未接入变电站实机执行（变电站实际由 Nav2 `SmacPlanner2D` + 局部代价层更新完成局部重规划与避障）；LLM 在线指令解析未接入实时大模型 API（现由结构化服务 `/oath/command` 与 `oathctl` 承担同等调度交互）。
+     - **统计样本规模**：Gazebo 实跑各模式为 $N=1$ 单次受控试次（科研论文最终定稿若需均值±标准差可在此基线上直接脚本化扩展重复运行）。

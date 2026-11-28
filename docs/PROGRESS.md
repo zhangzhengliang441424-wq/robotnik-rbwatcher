@@ -163,3 +163,10 @@
 - LTL-D* 已检查公开源码并通过部分离线验证。Jazzy 上编译了 `ltl2ba` 和作者消息包，四顶点用例生成了初始计划。原版删边和改边权都出现空队列异常，临时副本加退出条件后通过删边绕行和任务顺序验收。该验证在隔离容器内进行。变电站的 LTL-D* 接入与 LLM 在线解析尚未完成，接口边界及日志见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 [定位对照 CSV](../practice/results/oath-stage6c-amcl-20261128/localization_comparison.csv) · [轨迹与误差图](../practice/results/oath-stage6c-amcl-20261128/amcl_trajectory_and_error.png) · [八点实跑](../practice/results/oath-stage6c-amcl-20261128/eight/) · [十二点实跑](../practice/results/oath-stage6c-amcl-20261128/twelve/) · [令牌与传感器核验](../practice/results/oath-stage6c-amcl-20261128/evidence_audit.json) · [重跑命令](../practice/oath/README.md#验证真实-amcl-定位)
+
+### `OATH-6c` 独立审计复核回执与 OATH 复现主线结题（Antigravity Review #005 · `[已验证通过]`）
+
+- 编写并运行 [verify_amcl_6c.py](../practice/oath_review/verify_amcl_6c.py)（落盘 `practice/results/oath-review-stage6c/audit_6c.json`，`all_passed: true`）并全量重跑 `test_inspection.py`、[test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)（6/6）、[verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py) 与 [verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py)，全部 PASS：
+  1. 确认双车真实 AMCL（`/robot/amcl`、`/robot_2/amcl`，无真值 TF 节点），原始 `localization.csv` 对齐误差/真值里程与 `summary.json`/`localization_comparison.csv` 零偏差，8 点 AMCL `8/8`（P95 `0.38 m` / `1.48 m`）、12 点 AMCL 到限 `8/12`（P95 `3.93 m` / `4.65 m`、`6` 败/`4` 重派/`1` 跨车接手 `P11`、`P06` 终败、截止活跃令牌 `P11`/`P12`、`16/16` 非空 PNG/PCD 及 Nav2 失败日志行）全部实证吻合；
+  2. 独立校验 `Roadmap.recovery_start()` `0.8 m` 有界已知自由带吸附（`0.6925 m` 成功，越界/占据/动态遮挡拒绝）与 `LTL-D*` 隔离 4 顶点验证范围（变电站实际由 Nav2 局部重规划执行，LLM 前端未接在线 API）；
+  3. 现正式关闭 **`OATH-6c`（`DONE`）** 并在 [AI_HANDOFF.md · 交接 #011](AI_HANDOFF.md) 记录整个 OATH 变电站双车协同巡检复现项目结项验收回执（`OATH-1`–`OATH-6c` 全部完成，核心边界诚实保留）。
