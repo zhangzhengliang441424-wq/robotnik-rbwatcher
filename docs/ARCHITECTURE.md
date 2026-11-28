@@ -102,7 +102,7 @@ Robotnik 源码版本为 `9ef92fb7e652293c9c66a713c4d937700023ea96`，两处已�
 
 ## OATH-2b / OATH-3 实现接口
 
-`practice/oath/inspection.py` 管理纯巡检任务、异步分配和故障回流。 `InspectionFleet.allocate()` 在有限距离的连通分量内先聚类，再用原作者 CWA 竞标。速度用于竞标和路线成本。 `inspection_route()` 用 SciPy HiGHS 做开放路线 MILP，优先选择高优先级任务再最小化行程时间。虚拟取送仍走 `core.py/solve_mapd()` 的 Gurobi 模型。连通图通过 `add_task_anchor()` 添加安全连线，`add_obstacle()` 更新可通行区域、裁边并清除三项缓存。
+`practice/oath/inspection.py` 管理纯巡检任务、异步分配和故障回流。 `InspectionFleet.allocate()` 在有限距离的连通分量内先聚类，再用原作者 CWA 竞标。速度用于竞标和路线成本。 `inspection_route()` 用 SciPy HiGHS 做开放路线 MILP，优先选择高优先级任务再最小化行程时间。虚拟取送仍走 `core.py/solve_mapd()` 的 Gurobi 模型。连通图通过 `add_task_anchor()` 添加安全连线，`add_obstacle()` 更新可通行区域、裁边并清除距离和起点缓存。
 
 `practice/oath/live.py` 运行在宿主的独立虚拟环境。容器内 `oath_fleet_planner/scripts/oath_station` 经共享目录的 Unix socket 发送位姿和终态，接收算法派单。ROS 2 `/fleet/oath/execution` 由原 `fleet_dispatcher` 提供，独占租约防止旧菜单与 OATH 同时发目标。仍由调度器执行原 Nav2 Action，等新鲜相机或激光消息保存 PNG/PCD，再确认成功。每次执行使用唯一令牌，取消需要终态反馈。
 
@@ -116,3 +116,14 @@ Robotnik 源码版本为 `9ef92fb7e652293c9c66a713c4d937700023ea96`，两处已�
 真实轨迹采样使用与原调度器一致的 TF 位置。 `trajectory.csv` 保留位置与仿真时钟，`events.jsonl` 保留分配耗时和状态迁移。计划用时来自路网距离除以车速。现有 ROS 中间件和求解器依赖均在各自进程内。
 
 原巡检菜单中的相机与激光技能按教学任务配置，OATH 实验能力定义为 A=[1,0]、B=[1,1]。普通任务使用 RGB，相机在两台模型上均可用。特殊任务使用 PCD，由二号车承担。实际重派计数按重新开始的执行令牌统计，区分取消重派、跨车接手和执行失败。已达到重试上限且没有再派发的任务仅计失败。
+
+## OATH-6c 路网起点恢复和论文扩展接口
+
+- `core.py/Roadmap.recovery_start()` 在普通起点接入失败时寻找 0.8 米内最近的可连接顶点。 `station_roadmap.py/StationRoadmap.recovery_visible()` 把恢复线段转回原始栅格坐标，要求整段位于已知空闲单元且与动态障碍无交集。 `Roadmap.robot_distance()` 将首段长度计入 Dijkstra 起点成本。 `InspectionFleet.allocate()` 只把这个成本传给 MILP 的车辆出发弧。任务点、任务间距离和 Halton 图边仍使用完整安全净距。实际车体轨迹由 Nav2 规划和检测，恢复顶点仅用于调度估价。
+- `/oath/status` 的 `graph_start` 表示原位可正常接图，`graph_snapped` 表示当前位置可用局部恢复，`snap_distance_m` 是恢复首段的米数。真正通过恢复起点分配了任务会在 `events.jsonl` 写入 `graph_snap`，含轮次、原位姿和顶点坐标。
+- 论文 IV-A、IV-B 的 Halton、Dijkstra、凝聚聚类、CWA、MILP 和异步任务池已有独立运行结果。巡检单点访问和真实传感器存证属于场景适配，失败重试、受限离图恢复和 `oath_scarcity` 属于平台扩展。
+- 论文 IV-C 的公开源码包含 `ltl_tools/{buchi,ts,product,dstar,ltl_planner}.py` 和 `ros_ltl2ba`。 `planner_cluster_node.py/build_and_run_automaton()` 用任务公式构建 Büchi 自动机，将其与 Halton 转移系统组成乘积图并调用 D*。重规划通过 `dstar_rewire()` 修改执行索引之后的计划。README 所引校内仓库在本机匿名访问要求认证，公开副本仍可独立检查。接入本平台需要把路网边和任务完成条件映射为带标签的转移系统，把确认完成的巡检动作回传为执行索引，并对注入障碍后的删边做乘积图重规划验证。当前长路线用 `SmacPlanner2D`、局部代价地图和 Nav2 控制器执行，LTL-D* 尚未接入变电站。
+- 在独立 Jazzy 容器内，公开源码的 `ltl2ba` 与 `ltl_automaton_msgs` 编译成功，并为两处有序巡检任务生成了 Büchi 自动机。作者 D* 在四顶点图上生成了顺序正确的初始计划。构造后缀状态时，作者实现会读取位置和载荷两个状态分量，验证用例为纯巡检保留了固定的 `unloaded` 状态。删去近路和提高近路代价的两项原版重规划均在 `DStar.top_key()` 对空队列取最小时抛出异常。在临时副本中仅加空队列退出条件，删边试验成功绕行并保留原任务顺序。该试验仅验证了一个最小场景，工程接入还须覆盖无路可走、运行中更新、多轮更新、真实路网规模和执行进度同步。 [编译结果](../practice/results/oath-stage6c-amcl-20261128/ltl/ros-build-and-buchi.log) · [原版删边日志](../practice/results/oath-stage6c-amcl-20261128/ltl/dstar-smoke.log) · [临时修正验证](../practice/results/oath-stage6c-amcl-20261128/ltl/dstar-queue-probe.log)
+- 论文 Section V 的 `llm_command_parser_node.py` 订阅 `/human_instruction`，调用模型并发布加任务、障碍和优先级消息。现有 `oathctl` 已能向 `/oath/command` 提交对应的结构化请求 `add_task`、`inject_obstacle` 和 `set_priority`。后续可增加一个把自然语言译为这些字段的独立客户端，继续复用现有数据校验和任务租约。当前实验没有调用模型 API。
+
+[OATH 论文 IV-C 与 V](https://arxiv.org/html/2510.14063v2#S4.SS3) · [作者公开仓库](https://github.com/NancyLi02/OATH_Planner)

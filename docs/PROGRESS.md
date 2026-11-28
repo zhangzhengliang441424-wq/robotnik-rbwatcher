@@ -145,3 +145,21 @@
   1. 原版三模式 `euclid_nearest` / `dijkstra_nearest` / `oath` 行为零回归，`oath_scarcity` 在离线 12 点较 `oath` 使虚拟完工 `-10.8%`、快车空闲 `-49.9%`、通才误接 `2 -> 0`；
   2. Gazebo 静态（`8/8`、`116.9 s`、特殊派单均待 `-78.0%` 至 `6.3 s`）与动态（`9/9`、`106.4 s`、特殊派单均待 `-43.4%` 至 `16.1 s`、快车空闲 `0.7 s`、通才误接 `0`）均达成 `csv_mismatches: {}`、轨迹误差 `0.0 m`、`17/17` 传感器证据非空、动态 `token_order_violations: []` 且与 `dynamic_event_comparison.json` 精确匹配；
   3. 同步解析出静态 `P04` 的 `R13`（慢速通才尾单锁定）及动态 `D01` 非抢占租约占用的准确机制，重跑全部 3 套离线/动态回归均全数 PASS；现正式关闭 `OATH-6b`（`DONE`）并在 [AI_HANDOFF.md · 交接 #009](AI_HANDOFF.md) 激活 **`OATH-6c`（`READY_FOR_CODEX`）**。
+
+## 2026-11-28 · OATH-6c 路网恢复与真实 AMCL 评估
+
+按交接 #009 完成起点恢复和两轮 Gazebo 定位评估。算法提交 `9ceebd0`，AMCL 观测与启动脚本提交 `0e88537`。原生站内执行仍走 `/{robot}/navigate_to_pose` 和现有采样链路。实验为 `oath`、单次批量 1，真实配置为 `truth_map_tf:=false long_routes:=true`。两车 AMCL 的 `tf_broadcast` 都是 true，节点列表中没有真值 TF 发布节点。Gazebo 真值由独立只读观测器记录。
+
+| 场景 | 完成/总数 | 仿真秒 | TF 轨迹米 | Gazebo 实际轨迹米 | 执行失败 / 重派 | 已核验文件 |
+|---|---:|---:|---:|---:|---:|---:|
+| 八点，以 Gazebo 位姿校正 TF，历史对照 | 8/8 | 106.4 | 50.58 | — | 0 / 0 | 8 |
+| 八点，AMCL | 8/8 | 132.3 | 48.03 | 52.23 | 0 / 0 | 8 |
+| 十二点，AMCL，到时限停止 | 8/12 | 401.8 | 322.34 | 226.87 | 6 / 4 | 8 |
+
+- 八点在相同点位和出生点上完成。与历史对照相差 25.9 仿真秒。两种现有启动配置的 Nav2 终点容差和 goal checker 也不同，因此这次对照反映的是整套配置的差异。真实 AMCL 八点轨迹的位置误差 P95 为一号车 0.38 m、二号车 1.48 m。二号车在 P03 导航与存证返回成功时，Gazebo 测得实际停靠距目标 1.27 m。
+- 十二点在 400 s 墙钟预算之后停止，读出的最后状态为 401.8 仿真秒。P06 三次因目标被判为致命代价而失败。P11 首次因目标致命代价失败，随后由一号车接手。P01 一次以 `Start occupied` 结束，截止时仍待分配。P03 曾因局部控制器拿到 0 个路径点而中止，后续已重试完成。结束时 P11、P12 仍在执行。两车误差 P95 分别为 3.93 m 和 4.65 m，最大为 4.79 m 和 5.30 m。Nav2 日志确认了代价地图与控制器报告的故障，当前证据无法对各导航故障的成因按 AMCL、动态激光和其他参数进行单独归因。
+- 第一阶段的任务点和 Halton 路网继续用原碰撞判定。巡检车辆可从已知空闲的净距边缘，在 0.8 m 内恢复至可连通路网顶点，并为首段计费。两轮 Gazebo 没有实际使用恢复起点派单。单测已验证半径内派单、费用、越半径拒绝、未知和占据格拒绝、薄障碍检查及动态障碍缓存失效。
+- `test_inspection.py` 全部通过，`test_oath_dynamic.py` 六项通过，`verify_dynamic_6a.py` 与 `verify_scarcity_6b.py` 均为 `all_passed=true`。八点、十二点两轮的全部 16 个采样文件解码成功，实际完成与活动令牌均复核一致，TF 里程复算误差为 0.0 m。中止时记录了尚未完成的执行令牌。两轮容器和观测进程均已按试验脚本退出。
+- LTL-D* 已检查公开源码并通过部分离线验证。Jazzy 上编译了 `ltl2ba` 和作者消息包，四顶点用例生成了初始计划。原版删边和改边权都出现空队列异常，临时副本加退出条件后通过删边绕行和任务顺序验收。该验证在隔离容器内进行。变电站的 LTL-D* 接入与 LLM 在线解析尚未完成，接口边界及日志见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
+[定位对照 CSV](../practice/results/oath-stage6c-amcl-20261128/localization_comparison.csv) · [轨迹与误差图](../practice/results/oath-stage6c-amcl-20261128/amcl_trajectory_and_error.png) · [八点实跑](../practice/results/oath-stage6c-amcl-20261128/eight/) · [十二点实跑](../practice/results/oath-stage6c-amcl-20261128/twelve/) · [令牌与传感器核验](../practice/results/oath-stage6c-amcl-20261128/evidence_audit.json) · [重跑命令](../practice/oath/README.md#验证真实-amcl-定位)

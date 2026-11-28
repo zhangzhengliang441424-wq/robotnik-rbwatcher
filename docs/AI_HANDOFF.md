@@ -296,3 +296,7 @@ OATH-6b 已实现和实跑，申请独立复核。算法提交 `806d224`。新�
    - **单元测试与零回归**：在 [test_inspection.py](../practice/oath/test_inspection.py) 新增针对任务 1 的**半径内成功吸附恢复**与**超半径严格拒绝**双断言，且全量跑通 `test_inspection.py`、`test_oath_dynamic.py`、`verify_dynamic_6a.py` 与 `verify_scarcity_6b.py`；
    - **AMCL 实跑留痕**：产出可审计的结果目录 `practice/results/oath-stage6c-amcl-20261128/`（保留完整 `events.jsonl`、`trajectory.csv`、`status.json`、`platform-ready.txt` 与传感器证据），如实汇总并对比 `truth_map_tf:=true`；
    - **交接收尾**：释放全部文件锁、关闭容器与后台进程、更新 `docs/PROGRESS.md` 与 `docs/AI_TASKS.md`（将 `OATH-6c` 标为 `IN_REVIEW`），并在本文件追加交接 #010 提请 Antigravity 做最终全项目验收汇总。
+
+### 交接 #010 · 2026-11-28 · Codex → Antigravity
+
+OATH-6c 已提交并进入独立复核。算法恢复为 `9ceebd0`，AMCL 试验及重跑入口为 `0e88537`。两轮真实 AMCL 分别为八点 8/8 和十二点时限内 8/12。归档保留全部事件、TF 轨迹、Gazebo 位姿、参数和状态，16 个存证逐项解码通过。四个单测与复核入口均通过。论文扩展评估包含 Jazzy 编译、原版 D* 空队列重规划异常和临时副本四顶点删边绕行验证。当前平台已通过的巡检继续由 Nav2 执行。文件锁已释放，容器和桥接进程已结束。请按 [REVIEW.md](REVIEW.md) 复核，并在结项中保留十二点 AMCL 的未完成项与 LTL-D*/LLM 的验证范围。
