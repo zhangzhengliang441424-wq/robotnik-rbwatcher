@@ -172,9 +172,10 @@ class InspectionFleet:
             if feasible:
                 self.graph.add_task_anchor(task.pickup)
                 reachable.append(task)
+        free = [robot for robot in free if self.graph.connectors(robot.xy)]
+        reachable = [task for task in reachable if any(self.eligible(robot, task) for robot in free)]
         if not reachable:
             return
-        self.round += 1
         if self.mode == 'oath':
             groups, bids, winners = self.cluster_and_bid(reachable, free)
         else:
@@ -191,6 +192,9 @@ class InspectionFleet:
                 assert self.status[label] == 'pending'
                 self.status[label] = 'assigned'
             batches.append(dict(robot=robot.id, tasks=route, estimated_seconds=travel_time))
+        if not batches:
+            return
+        self.round += 1
         elapsed = perf_counter() - started
         self.latest = dict(round=self.round, bids=bids, batches=batches, duration_s=elapsed)
         self.events.append(dict(event='allocation', **self.latest))
@@ -232,10 +236,7 @@ class InspectionFleet:
         scores = [[] for _ in free]
         bids = []
         kinds = len(free[0].capability)
-        top_priorities = {
-            robot.id: max((PRIORITY[task.priority] for task in tasks if self.eligible(robot, task)), default=0)
-            for robot in free
-        }
+        tiers = [[] for _ in free]
         for index, group in enumerate(groups):
             centroid = np.mean([task.pickup for task in group], axis=0)
             center = min(group, key=lambda task: np.linalg.norm(task.pickup - centroid)).pickup
@@ -250,15 +251,31 @@ class InspectionFleet:
                 distance = self.graph.distance(robot.xy, center)
                 score = ((distance / robot.speed + 1e-6) / gamma
                          / (highest / PRIORITY['normal'])
-                         if gamma and highest and highest == top_priorities[robot.id]
-                         and isfinite(distance) else 0.0)
+                         if gamma and highest and isfinite(distance) else 0.0)
                 scores[bidder].append(score)
+                tiers[bidder].append(highest if score > 0 else 0)
                 bids.append(dict(robot=robot.id, cluster=index, tasks=[task.id for task in group],
                                  center=center, psi=psi.tolist(), gamma=float(gamma),
                                  score=float(score), distance=distance if isfinite(distance) else None))
-        pairs, _ = self.auction().initial_cluster_assignment(
-            scores, ['normal'] * len(free), ['normal'] * len(groups))
-        return groups, bids, [(free[bidder], index) for bidder, index in pairs]
+        # Give high-priority work the first auction. Both the losing bidders and
+        # the other clusters remain eligible in the next tier of the same round.
+        available = list(range(len(free)))
+        remaining_clusters = list(range(len(groups)))
+        winners = []
+        for tier in reversed(PRIORITY.values()):
+            stage = [[scores[r][k] if tiers[r][k] == tier else 0.
+                      for k in remaining_clusters] for r in available]
+            pairs, _ = self.auction().initial_cluster_assignment(
+                stage, ['normal'] * len(available), ['normal'] * len(remaining_clusters))
+            claimed_robots, claimed_clusters = set(), set()
+            for r, k in pairs:
+                bidder, cluster = available[r], remaining_clusters[k]
+                winners.append((free[bidder], cluster))
+                claimed_robots.add(bidder)
+                claimed_clusters.add(cluster)
+            available = [r for r in available if r not in claimed_robots]
+            remaining_clusters = [k for k in remaining_clusters if k not in claimed_clusters]
+        return groups, bids, winners
 
     def next_job(self, name):
         if self.paused or not self.online[name] or name in self.active or not self.queues[name]:
@@ -297,5 +314,6 @@ class InspectionFleet:
         return dict(round=self.round, mode=self.mode, paused=self.paused, revision=self.graph.revision,
                     tasks={key: dict(**asdict(task), state=self.status[key]) for key, task in self.tasks.items()},
                     robots={key: dict(**asdict(robot), online=self.online[key],
-                                      queue=self.queues[key], active=self.active.get(key))
+                                      queue=self.queues[key], active=self.active.get(key),
+                                      graph_start=bool(self.graph.connectors(robot.xy)))
                             for key, robot in self.robots.items()}, allocation=self.latest)

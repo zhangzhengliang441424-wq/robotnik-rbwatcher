@@ -47,6 +47,11 @@ class Experiment:
         self.finished_wall = None
         self.waiting = {}
         self.first_assignment = {}
+        self.last_execution = {}
+        self.last_failure = {}
+        self.reassignments = 0
+        self.interrupt_reassignments = 0
+        self.peer_reassignments = 0
         self.execution_failures = 0
         self.event_cursor = 0
 
@@ -127,6 +132,9 @@ class Experiment:
         self.finished_sim = self.finished_wall = None
         self.waiting.clear()
         self.first_assignment.clear()
+        self.last_execution.clear()
+        self.last_failure.clear()
+        self.reassignments = self.interrupt_reassignments = self.peer_reassignments = 0
         self.execution_failures = 0
         self.track.clear()
         self.distance.clear()
@@ -146,8 +154,9 @@ class Experiment:
                     wall_seconds=0 if self.started_wall is None else elapsed_wall - self.started_wall,
                     special_wait_seconds={label: sec for label, sec in self.first_assignment.items()
                                           if self.fleet.tasks[label].kind == 2},
-                    reassignments=sum(event['event'] in ('interrupted', 'failed')
-                                      for event in self.fleet.events),
+                    reassignments=self.reassignments,
+                    interrupt_reassignments=self.interrupt_reassignments,
+                    peer_reassignments=self.peer_reassignments,
                     execution_failures=self.execution_failures,
                     task_counts={state: list(self.fleet.status.values()).count(state)
                                  for state in set(self.fleet.status.values())})
@@ -171,7 +180,7 @@ class Experiment:
         if not fleet.paused and self.started_sim is None:
             self.started_sim, self.started_wall = sim, monotonic()
             self.waiting.update(dict.fromkeys(fleet.tasks, sim))
-        for name, (_, token) in list(fleet.active.items()):
+        for name, (label, token) in list(fleet.active.items()):
             record = data['results'].get(token)
             if record is None:
                 if sim - self.sent[token] > self.args.nav_timeout:
@@ -183,6 +192,8 @@ class Experiment:
             outcome = ('succeeded' if status.startswith('succeeded') else
                        self.replanning.get(name, 'failed'))
             self.execution_failures += outcome == 'failed'
+            if outcome != 'succeeded':
+                self.last_failure[label] = outcome
             fleet.finish(name, token, outcome, record['evidence'])
             self.sent.pop(token)
             self.replanning.pop(name, None)
@@ -195,6 +206,12 @@ class Experiment:
             if job:
                 self.sent[job['token']] = sim
                 label = job['task']['id']
+                previous_vehicle = self.last_execution.get(label)
+                if previous_vehicle is not None:
+                    self.reassignments += 1
+                    self.interrupt_reassignments += self.last_failure.pop(label, '') == 'interrupted'
+                    self.peer_reassignments += previous_vehicle != name
+                self.last_execution[label] = name
                 self.first_assignment.setdefault(label, sim - self.waiting.get(label, sim))
         commands = []
         for robot, (label, token) in fleet.active.items():

@@ -71,7 +71,19 @@ def main():
         claim = next_claim
     _, cost = inspection_route(robots[1], [Task('vehicle', 1, points[2])], graph.distance, 1)
     assert np.isclose(cost, graph.distance(robots[1].xy, points[2]) / .25)
-    print('Async new task, priority, capability, peer takeover, duplicate result and travel time passed')
+    stranded = InspectionFleet(
+        graph, [Robot('A', points[0], (1, 0)), robots[1]],
+        [Task('ordinary', 1, points[4]), Task('special', 2, points[3], priority='high')],
+        source / 'nodes/taskassign_cluster_node.py')
+    stranded.paused = False
+    stranded.allocate()
+    assert stranded.next_job('B')['task']['id'] == 'special'
+    assert not stranded.snapshot()['robots']['A']['graph_start']
+    count = stranded.round
+    for _ in range(5):
+        stranded.allocate()
+    assert stranded.round == count and stranded.status['ordinary'] == 'pending'
+    print('Async tasks, priority, takeover, bounded retry, and no stranded empty rounds passed')
 
 
 if __name__ == '__main__':
