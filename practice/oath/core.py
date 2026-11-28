@@ -81,6 +81,7 @@ class Roadmap:
     def _clear_caches(self):
         self.distances_from.cache_clear()
         self.connectors.cache_clear()
+        self.recovery_start.cache_clear()
         self.distance.cache_clear()
 
     def add_task_anchor(self, xy):
@@ -144,6 +145,30 @@ class Roadmap:
                 if len(connected) == 8:
                     break
         return connected
+
+    def recovery_visible(self, first, second):
+        """Default geometry has no separate raw free space to recover through."""
+        return self.visible(first, second)
+
+    @lru_cache(maxsize=1024)
+    def recovery_start(self, xy, max_radius=0.8):
+        """Find a connected vertex for a robot start, retaining the approach cost."""
+        candidates = sorted((length, vertex) for vertex, edges in self.graph.items()
+                            if edges and (length := dist(xy, self.points[vertex])) <= max_radius)
+        for length, vertex in candidates:
+            if self.recovery_visible(xy, self.points[vertex]):
+                return vertex, length
+        return None
+
+    def robot_distance(self, first, second):
+        if self.connectors(first):
+            return self.distance(first, second)
+        start = self.recovery_start(first)
+        if start is None:
+            return inf
+        vertex, approach = start
+        return min((approach + self.distances_from(vertex)[b] + cost
+                    for b, cost in self.connectors(second)), default=inf)
 
     def center_anchor(self, center):
         if self.connectors(center):

@@ -25,6 +25,10 @@ class StationRoadmap(Roadmap):
         anchors_grid = (np.asarray(anchors) - offset) @ rotation / resolution
         cols, rows = np.floor(anchors_grid).astype(int).T
         free = occupancy == 0
+        self.free_cells = free
+        self.grid_origin = offset
+        self.grid_rotation = rotation
+        self.resolution = resolution
         clear = distance_transform_edt(np.pad(free, 1))[1:-1, 1:-1] * resolution
         # Cell centers include a half-diagonal correction for the whole traversed cell.
         safe = clear >= radius + np.sqrt(2) * resolution
@@ -74,6 +78,26 @@ class StationRoadmap(Roadmap):
 
     def visible(self, first, second):
         return self.allowed.covers(LineString((first, second)))
+
+    def recovery_visible(self, first, second):
+        """Permit clearance-margin recovery through known free cells only."""
+        line = LineString((first, second))
+        if any(line.intersects(obstacle) for obstacle in self.obstacles):
+            return False
+        grid_line = LineString((np.asarray((first, second)) - self.grid_origin)
+                               @ self.grid_rotation / self.resolution)
+        left, bottom, right, top = map(int, np.floor(grid_line.bounds))
+        height, width = self.free_cells.shape
+        if left < 0 or bottom < 0 or right >= width or top >= height:
+            return False
+        # This window is bounded by the recovery radius. Union free runs so
+        # the exact segment cannot skip a thin occupied or unknown cell.
+        runs = []
+        for row in range(bottom, top + 1):
+            cells = self.free_cells[row, left:right + 1]
+            edges = np.flatnonzero(np.diff(np.r_[False, cells, False])) + left
+            runs.extend(box(a, row, b, row + 1) for a, b in zip(edges[::2], edges[1::2]))
+        return unary_union(runs).covers(grid_line)
 
 
 def main():

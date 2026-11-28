@@ -1,7 +1,7 @@
 """Exercise event invariants and real station-map cache invalidation."""
 import argparse
 import csv
-from math import inf
+from math import dist, inf, isfinite
 from pathlib import Path
 
 import numpy as np
@@ -63,12 +63,50 @@ def check_scarcity(graph, robots, tasks, upstream_node):
     assert all(bid['scarcity_factor'] == 1 for bid in fallback.latest['bids'])
     print('Scarcity protection, homogeneous clusters, release, offline and unreachable fallback passed')
 
+def check_recovery(source):
+    resolution = .05
+    occupancy = np.zeros((100, 100), dtype=np.int8)
+    occupancy[:, :20] = 100
+    occupancy[:, 80:] = -1
+    occupancy[60, 49:51] = 100
+    goal = (2.0, 2.0)
+    graph = StationRoadmap(source, occupancy, resolution, (0., 0., 0.), [goal], .40, 400)
+    start = (1.2, 2.0)
+    assert not graph.point_allowed(start) and not graph.connectors(start)
+    assert graph.distance(start, goal) == inf
+    assert graph.robot_distance(goal, start) == inf
+    assert not graph.recovery_visible((2.475, 2.8), (2.475, 3.2))
+    vertex, approach = graph.recovery_start(start)
+    assert approach == dist(start, graph.points[vertex]) and 0 < approach <= .8
+    assert np.isclose(graph.robot_distance(start, goal),
+                      approach + graph.distance(graph.points[vertex], goal))
+    assert graph.recovery_start(start, max_radius=approach / 2) is None
+    assert graph.recovery_start((1.2, 2.0), max_radius=0) is None
+    for invalid in ((.975, 2.0), (4.025, 2.0), (-1.0, 2.0), (10., 10.)):
+        assert graph.recovery_start(invalid) is None
+        assert not isfinite(graph.robot_distance(invalid, goal))
+    fleet = InspectionFleet(graph, [Robot('A', start, (1, 0), speed=.5)],
+                           [Task('target', 1, goal)], source / 'nodes/taskassign_cluster_node.py')
+    status = fleet.snapshot()['robots']['A']
+    assert not status['graph_start'] and status['graph_snapped'] and status['snap_distance_m'] == approach
+    fleet.paused = False
+    fleet.allocate()
+    assert fleet.next_job('A')['task']['id'] == 'target'
+    assert np.isclose(fleet.latest['batches'][0]['estimated_seconds'],
+                      graph.robot_distance(start, goal) / .5)
+    assert any(e['event'] == 'graph_snap' and e['robot'] == 'A' for e in fleet.events)
+    graph.add_obstacle(box(1.15, 1.95, 1.25, 2.05))
+    assert graph.recovery_start(start) is None and graph.robot_distance(start, goal) == inf
+    print('Robot-only recovery charges the approach and rejects occupied, unknown, far and blocked starts')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('evidence', type=Path)
     parser.add_argument('upstream', type=Path)
     args = parser.parse_args()
     source = args.upstream / 'lmco/ltl_automaton_planner/ltl_automaton_planner'
+    check_recovery(source)
     with (args.evidence / 'targets.csv').open() as stream:
         tasks = [Task(row['task'], 2 if row['type'] == 'special' else 1,
                       (float(row['x']), float(row['y']))) for row in csv.DictReader(stream)]

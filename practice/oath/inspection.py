@@ -21,10 +21,11 @@ def compatible(robot, task):
     return 1 <= task.kind <= len(robot.capability) and robot.capability[task.kind - 1] == 1
 
 
-def inspection_route(robot, tasks, distance, cap):
+def inspection_route(robot, tasks, distance, cap, *, start_distance=None):
     """Select an open sequence of compatible visits using HiGHS MILP."""
+    start_distance = distance if start_distance is None else start_distance
     tasks = [task for task in tasks if compatible(robot, task)
-             and isfinite(distance(robot.xy, task.pickup))]
+             and isfinite(start_distance(robot.xy, task.pickup))]
     n = len(tasks)
     if not n:
         return [], 0.0
@@ -32,7 +33,13 @@ def inspection_route(robot, tasks, distance, cap):
         raise ValueError('Speed and batch size must be positive')
     locations = [robot.xy, *(task.pickup for task in tasks)]
     end = n + 1
-    arcs = [(i, j, 0.0 if j == end else distance(locations[i], locations[j]) / robot.speed)
+    def travel_time(i, j):
+        if j == end:
+            return 0.0
+        metric = distance if i else start_distance
+        return metric(locations[i], locations[j]) / robot.speed
+
+    arcs = [(i, j, travel_time(i, j))
             for i in range(n + 1) for j in range(1, n + 2)
             if i != j and (i, j) != (0, end)]
     arcs = [arc for arc in arcs if isfinite(arc[2])]
@@ -147,7 +154,7 @@ class InspectionFleet:
         self.events.append(dict(event='map_updated', revision=self.graph.revision))
 
     def reachable(self, robot, task):
-        return compatible(robot, task) and isfinite(self.graph.distance(robot.xy, task.pickup))
+        return compatible(robot, task) and isfinite(self.graph.robot_distance(robot.xy, task.pickup))
 
     def eligible(self, robot, task):
         if not self.reachable(robot, task):
@@ -176,7 +183,8 @@ class InspectionFleet:
             if feasible:
                 self.graph.add_task_anchor(task.pickup)
                 reachable.append(task)
-        free = [robot for robot in free if self.graph.connectors(robot.xy)]
+        free = [robot for robot in free if self.graph.connectors(robot.xy)
+                or self.graph.recovery_start(robot.xy) is not None]
         reachable = [task for task in reachable if any(self.eligible(robot, task) for robot in free)]
         if not reachable:
             return
@@ -187,8 +195,15 @@ class InspectionFleet:
         batches = []
         for robot, index in winners:
             selected = [task for task in groups[index] if self.eligible(robot, task)]
-            route, travel_time = inspection_route(robot, selected, self.graph.distance,
-                                                  self.batch_size if self.mode in CLUSTER_MODES else 1)
+            route, travel_time = inspection_route(
+                robot, selected, self.graph.distance,
+                self.batch_size if self.mode in CLUSTER_MODES else 1,
+                start_distance=self.graph.robot_distance)
+            if route and not self.graph.connectors(robot.xy):
+                vertex, approach = self.graph.recovery_start(robot.xy)
+                self.events.append(dict(event='graph_snap', robot=robot.id, xy=robot.xy,
+                                        vertex=self.graph.points[vertex], snap_distance_m=approach,
+                                        round=self.round + 1))
             if not route:
                 continue
             self.queues[robot.id].extend(route)
@@ -206,7 +221,7 @@ class InspectionFleet:
     def nearest(self, reachable, free):
         pairs = [(-PRIORITY[task.priority],
                    (np.linalg.norm(np.subtract(robot.xy, task.pickup))
-                    if self.mode == 'euclid_nearest' else self.graph.distance(robot.xy, task.pickup))
+                    if self.mode == 'euclid_nearest' else self.graph.robot_distance(robot.xy, task.pickup))
                    / robot.speed, index, robot.id)
                  for index, task in enumerate(reachable) for robot in free if self.eligible(robot, task)]
         assigned_tasks, assigned_robots = set(), set()
@@ -262,7 +277,7 @@ class InspectionFleet:
                 gamma = (np.dot(psi, np.asarray(robot.capability) / capability_mass)
                          if capability_mass else 0.)
                 highest = max((PRIORITY[task.priority] for task in choice), default=0)
-                distance = self.graph.distance(robot.xy, center)
+                distance = self.graph.robot_distance(robot.xy, center)
                 score = ((distance / robot.speed + 1e-6) / gamma
                          / (highest / PRIORITY['normal'])
                          if gamma and highest and isfinite(distance) else 0.0)
@@ -335,9 +350,14 @@ class InspectionFleet:
         return True
 
     def snapshot(self):
+        robots = {}
+        for key, robot in self.robots.items():
+            direct = bool(self.graph.connectors(robot.xy))
+            snap = None if direct else self.graph.recovery_start(robot.xy)
+            robots[key] = dict(**asdict(robot), online=self.online[key],
+                               queue=self.queues[key], active=self.active.get(key),
+                               graph_start=direct, graph_snapped=snap is not None,
+                               snap_distance_m=None if snap is None else snap[1])
         return dict(round=self.round, mode=self.mode, paused=self.paused, revision=self.graph.revision,
                     tasks={key: dict(**asdict(task), state=self.status[key]) for key, task in self.tasks.items()},
-                    robots={key: dict(**asdict(robot), online=self.online[key],
-                                      queue=self.queues[key], active=self.active.get(key),
-                                      graph_start=bool(self.graph.connectors(robot.xy)))
-                            for key, robot in self.robots.items()}, allocation=self.latest)
+                    robots=robots, allocation=self.latest)
