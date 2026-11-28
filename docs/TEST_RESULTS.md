@@ -1,0 +1,157 @@
+# OATH 独立测试结果报告
+
+> 测试执行与编写人：Antigravity（独立验证工程师）  
+> 最后更新：2026-11-28  
+> 测试代码位置：[practice/oath_review/test_oath_cases.py](../practice/oath_review/test_oath_cases.py)（独立目录，未修改 Codex 的 `practice/oath/`）  
+> 原始证据路径：
+> - 独立测试汇总 JSON：[practice/results/oath-review-stage1/summary.json](../practice/results/oath-review-stage1/summary.json)
+> - 被测 Stage-1 产物目录：`practice/results/oath-stage1-20261128-112641/`（对应 Git commit `21b89d8`）
+> - 被测 OATH-2a 变电站路网产物目录：`practice/results/oath-station-roadmap-20261128/`（对应 Git commit `310f0b2`）
+
+---
+
+## 1. 运行环境与复现命令 `[已验证]`
+
+```bash
+cd "/home/liang/文档/ChatGPT/作业：找项目/robotnik-rbwatcher"
+"/home/liang/文档/ChatGPT/作业：找项目/references/oath-env/bin/python3" \
+  practice/oath_review/test_oath_cases.py \
+  --stage1 practice/results/oath-stage1-20261128-112641 \
+  --station-roadmap practice/results/oath-station-roadmap-20261128 \
+  --out practice/results/oath-review-stage1/summary.json
+```
+
+运行环境为隔离虚拟环境 `../references/oath-env`（Python 3.14，`gurobipy==14.0.0`、`shapely==2.2.0`、`scikit-learn==1.9.1`、`scipy==1.18.1`、`numpy==2.5.5`）。所有结果均由真实代码计算与逐行文件校验产出。
+
+---
+
+## 2. 六类独立测试案例实测汇总 `[已验证]`
+
+> **范围说明**：以下严格区分**原论文 OATH 复现功能（Case 1–5、Case 6a）**与**扩展功能（Case 6b 机器人故障恢复，非原论文主框架）**。
+
+| 测试案例 | 所属类别 | 实测状态 | 核心实测数据 / 发现 |
+|---|---|---|---|
+| **Case 1：正常异构任务分配** | 原论文复现 | **PASS**（已验证） | `official-paper`（1033 点 / 2586 边）与 `two-paper`（1018 点 / 2547 边）全部碰撞边为 `0`、三角不等式违例为 `0`、`bids.csv` 全量重算误差 `0`（48 行 & 28 行）、能力/先取后送/容量违例均为 `0`、重复任务 `0`、完成率 `100%`（25/25 & 12/12）。 |
+| **Case 2：执行中动态新增任务** | 原论文复现 | **NOT_IMPLEMENTED**（待验证） | `core.Roadmap` 仅含 `center_anchor, connectors, distance, distances_from, visible`，`run.py` 无在线 `add_task` 或增量 Delaunay 节点插入接口。 |
+| **Case 3：新增障碍物后路径与距离更新** | 原论文复现 | **PARTIAL_DEFECT_FOUND**（部分验证+缺陷复现） | 静态已知墙体绕行验证通过（如 `bb->bc` 欧氏 9.500 vs Dijkstra 16.892；`bc->bd` 欧氏 10.000 vs Dijkstra 16.192）。但 `Roadmap` 无动态删边与 `@lru_cache` 清理接口；且实测向官方 `CostMapClusterer.cluster()` 传入含 `inf` 孤立点的矩阵时崩溃：`ValueError: Input X contains infinity or a value too large for dtype('float64').`。 |
+| **Case 4：修改任务优先级** | 原论文复现 | **NOT_IMPLEMENTED**（待验证） | `core.Task` 仅含 `id, kind, pickup, delivery, delivery_id`，`core.py` 与 `run.py` 均无任务优先级字段、簇得分加权或高优先级抢占队列。 |
+| **Case 5：先完工机器人触发剩余任务重聚类** | 原论文复现 | **PASS**（已验证） | 实测验证存在单车率先完工且其余车仍在执行（`len(active) >= 2`）的异步重聚类轮次：`official-paper` Round 2–10（9 轮），`two-paper` Round 2–6（5 轮）；未选中任务全部准确保留到后续轮次重聚类，无重复分配。同时实证官方 `MILP.py` L128/160 仅选 1 任务的退化缺陷。 |
+| **Case 6a：能力不兼容任务处理** | 原论文复现 | **PASS**（已验证；汇总条目 `Case 6` 记为 `PARTIAL_NOT_IMPLEMENTED`） | 在 `two-paper` Round 7 中，`A`（能力 `(1,0)`）面对剩余 type-2 任务 `dc` 时 `compatible=False, score=0.0`，主动跳过并在 Round 8 交由 `B`（`(1,1)`）完成。进一步直接调用 `core.solve_mapd(robot_A, [bb, dc], ...)`，确认提交 `21b89d8`（`core.py` L118–123）已内置能力过滤，正确仅返回 `[['pickup', 'bb'], ['delivery', 'bb']]`。 |
+| **Case 6b：导航失败与机器人故障恢复** | 原论文（`task_fail`）+ **扩展功能（故障恢复）** | **NOT_IMPLEMENTED**（待验证） | Stage-1 离散事件仿真尚未接入失败事件、导航中止或机器人掉线重入池恢复逻辑；该部分将在 Stage-2 与变电站 Nav2 执行层联合验证，并与原论文基础任务分配指标明确区分。 |
+| **OATH-2a：变电站真实栅格 Halton 路网** | Stage-2 地图预检 | **PASS**（已验证） | 基于 `occupancy.npz`（`clear >= 0.40 + sqrt(2)*res`）沿全部 **6,347** 条边按 `0.5*res` 步长独立抽样复核，`unsafe_edges_clearance_check = 0`、`length_mismatches = 0`、**2,412** 顶点、12×12 Dijkstra 矩阵有限对称、最小差 `>= 0.0`、最大绕行增量 `4.2789 m`。 |
+
+---
+
+## 3. 独立量化复核：官方源码实现 vs 论文补全模型（Case 5 实测） `[已验证]`
+
+基于 `practice/results/oath-stage1-20261128-112641/` 实测统计（相同 25 任务配置、相同 4 车配置、相同 1033 节点自适应 Halton 路网）：
+
+| 对比配置 | 异步分配轮数 | MILP 批次数 | 每批选任务数序列 | 累计路网实际里程 | 虚拟完工时间 (Makespan) | 分配总耗时 (s) | MILP 求解总耗时 (s) |
+|---|---:|---:|---|---:|---:|---:|---:|
+| `official-upstream`（作者 `MILP.py` + `CostMapClusterer`） | 22 | 25 | `[1, 1, ..., 1]`（全为 1） | 385.3469 | 98.4007 | 0.0269 | 0.0577 |
+| `official-paper`（`core.solve_mapd` 多目标 + 开放路径 + 载荷约束） | 11 | 13 | `[3, 3, 3, 3, 2, 2, 3, 1, 1, 1, 1, 1, 1]` | 303.5654 | 88.6409 | 0.0206 | 0.1286 |
+| `two-paper`（双车 `A=(1,0), B=(1,1), Q=1`，`max_batch=3`） | 8 | 8 | `[2, 3, 1, 2, 1, 1, 1, 1]` | 194.8911 | 115.7705 | 0.0160 | 0.0131 |
+
+**关键结论**：
+1. 作者 `MILP.py` 因缺少多任务激励且采用闭环 TSP 建模，实际上每轮退化为仅选 1 个任务的局部指派；补全论文分层目标与开放终点后，25 任务配置在相同路网下总路网行驶距离下降 **21.2%**（385.35 → 303.57），虚拟完工时间下降 **9.9%**（98.40 → 88.64）。
+2. `two-paper` 中 `Robot A/B` 容量均为 `1`，但因 `max_batch=3` 允许“先卸再取”串联多达 3 个任务，首轮 `B` 一次取走 3 个任务。在 Stage-2 变电站实车场景中需对 `max_batch` 做敏感性隔离测试（见 [REVIEW.md · R1](REVIEW.md)）。
+
+---
+
+## 4. 变电站平台预检复核状态
+
+- **已验证（`station-nav-probe.csv` + `OATH-2a`）**：Codex 执行 `probe_station.py` 提取 12 个安全净距 $\ge 0.80\text{ m}$ 的站内巡检点并经双车 `ComputePathToPose` 验证 24 条可达路径；`station_roadmap.py` 构建了 2,412 顶点、6,347 安全边的变电站 Halton 图及 12×12 对称有限距离矩阵（已由 `test_oath_cases.py` 独立抽样通过）。
+- **待验证**：双车真实 `NavigateToPose` 执行耗时、到点采集（PNG / PCD）闭环、以及 Case 2/3/4/6 在 Gazebo 中的动态事件闭环测试。
+
+---
+
+## 5. Stage-2 独立动态测试、3 模式变电站基准与实机日志审计 `[已验证]`
+
+> 所有结果均在隔离环境 `oath-env`（Python 3.14）与容器 ROS 2 Jazzy 下基于真实代码实测产出，产物目录：[practice/results/oath-review-stage2/](../practice/results/oath-review-stage2/)。
+
+### 5.1 Stage-2 动态案例独立测试（Case 1–6）[test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)
+
+复现命令：
+```bash
+"/home/liang/文档/ChatGPT/作业：找项目/references/oath-env/bin/python3" \
+  practice/oath_review/test_oath_dynamic.py \
+  --roadmap-dir practice/results/oath-station-roadmap-20261128 \
+  --out practice/results/oath-review-stage2/dynamic_cases.json
+```
+
+| 案例 | 类别 | 实测结果 | 真实数据与核心发现 |
+|---|---|---|---|
+| **Case 1：12 点异构变电站巡检** | 原论文 + Stage-2 | **PASS** | 12/12 完成，重复 `0`，4 个 `kind=2` 点（P03/P06/P09/P12）100% 由 `robot_2` 完成；Makespan `354.0585 s`（7 轮），里程 `robot=99.1410 m`、`robot_2=85.5146 m`。 |
+| **Case 2：执行中动态新增任务** | 原论文复现 | **PASS** | 中途插入站内空闲新坐标 `(-9.466, -35.917)`，`add_task_anchor` 自动接入并使 `revision 0->1`，全部 `13/13` 完成。 |
+| **Case 3：动态加障碍物** | 原论文复现 | **PASS** | `3a`：封堵 `P08`（`0.6×0.6 m`）后 `distance` 由 `43.9654 m` 立即转 `inf`、`revision 0->1`、`P08='blocked'` 且凝聚聚类不崩溃，余下 `11/11` 完成；`3b`：在 `P03–P09` 走廊中间加障，距离立即由 `17.9718 m` 增至 `18.1645 m`（证实 `@lru_cache` 实时失效，且所有留存边均满足 `visible()=True`）。 |
+| **Case 4：动态修改优先级** | 原论文复现 | **PASS**（经 `a03d493` 修复后复跑 **6/6 PASS**） | 初测复现双车同时空闲 `R7` 饥饿缺陷；Codex 提交 `a03d493` 分层拍卖修复后重跑，4a（单车优先 `P01`）与 4b（双车同时空闲分别派发 `robot` 与 `robot_2`）均通过。 |
+| **Case 5：异步先完工重聚类** | 原论文复现 | **PASS** | 快车 `robot` 先清空批次触发 Round 2 并接领 `[P08, P05]`，慢车 `robot_2` 的在途任务 `P11` 与排队任务 `P03` 全程保持不被打断。 |
+| **Case 6a/6b/6c：不兼容、导航失败与掉线接管** | 原论文（6a/6b）+ 扩展（6c） | **PASS** | `6a`：`kind=3` 立即标记 `impossible`，`robot` 跳过 `Spec1`；`6b`：`Norm1` 在 `robot` 失败后加入 `failed_robots` 并成功转由 `robot_2` 完成，`Spec1` 连败 3 次后置为 `failed`；`6c`（扩展故障恢复）：`robot` 下线触发 `ExtA='interrupted'`，由 `robot_2` 接管完成且 `robot` 恢复上线后恢复接单。 |
+
+### 5.2 变电站 12 点三模式离线对照基准（[benchmark_station.py](../practice/oath_review/benchmark_station.py)）
+
+控制变量：`robot=(0,0), [1,0], 0.50 m/s`；`robot_2=(0,-2), [1,1], 0.25 m/s`；站点驻留 `2.0 s`；**所有模式的真实位移与耗时均按 `StationRoadmap` 无碰撞 Dijkstra 路径计算**（动态场景：`t=20s` 新增高优 `kind=2` `DynSpecial` 并封堵 `P01`，`t=40s–70s` `robot` 下线 `30s`）。产物：[benchmark_station.csv](../practice/results/oath-review-stage2/benchmark_station.csv)。
+
+| 场景 | 方法 | 完成/可行 | 总路网里程 (m) | Makespan (s) | 分配总耗时 (ms) | 单轮均耗时 (ms) | 重分配事件 | `kind=2` 派单等待 (s) | `kind=2` 完成等待 (s) | `robot` 空闲 (s) | 阻塞/失败数 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `static` | `euclid_nearest` | 12/12 | 188.7277 | 289.4354 | 81.5969 | 7.4179 | 0 | 68.0018 | 140.3606 | 36.6978 | 0 |
+| `static` | `dijkstra_nearest` | 12/12 | **158.2413** | 291.9233 | 74.2158 | 6.1847 | 0 | 96.3539 | 140.9826 | 102.4022 | 0 |
+| `static` | `oath_b1` | 12/12 | 184.6557 | 354.0585 | 95.6370 | 8.6943 | 0 | 119.0234 | 188.8986 | 143.7765 | 0 |
+| `static` | `oath_b2` | 12/12 | 198.6636 | 410.0901 | 82.4155 | 11.7736 | 0 | 129.8840 | 212.7341 | 199.8081 | 0 |
+| `static` | `oath_b3` | 12/12 | 184.6557 | 354.0585 | 91.3421 | 13.0489 | 0 | 119.0234 | 188.8986 | 143.7765 | 0 |
+| `dynamic` | `euclid_nearest` | 12/12 | 181.0020 | 322.2994 | 101.7386 | 8.4782 | 1 | 81.5286 | 145.9885 | 72.4451 | 1 |
+| `dynamic` | `dijkstra_nearest` | 12/12 | **155.2682** | 343.7975 | 127.6131 | 9.8164 | 1 | 107.9315 | 150.1264 | 157.1598 | 1 |
+| `dynamic` | `oath_b1` | 12/12 | 184.8187 | 422.5310 | 138.5767 | 10.6597 | 1 | 118.7963 | 187.5645 | 217.1592 | 1 |
+| `dynamic` | `oath_b2` | 12/12 | 184.8187 | 422.5310 | 158.5188 | 15.8519 | 1 | 118.7963 | 187.5645 | 217.1592 | 1 |
+| `dynamic` | `oath_b3` | 12/12 | 192.3629 | 452.7081 | 155.5191 | 15.5519 | 1 | 124.1669 | 199.7970 | 247.3363 | 1 |
+
+### 5.3 Gazebo 实机运行日志独立审计（[analyze_live_run.py](../practice/oath_review/analyze_live_run.py)）
+
+| 实机运行目录 | 任务状态 | 轨迹积分里程复核误差 (`abs_diff_m`) | 分配求解耗时 (ms) | 重分配 / 失败次数 | 传感器证据核验 | 备注 |
+|---|---|---:|---:|---:|---|---|
+| `oath-live-20261128-114129-CAOUHEgQ` | **4/4 completed** | `robot: 7.1585m (0.0)` / `robot_2: 9.3141m (0.0)` | 3 轮，均值 `32.266` | `0 / 0` | **4/4 非空验证通过**（3 PNG ~701–803KB + 1 PCD ~149KB） | 4 点并行异步实跑闭环通过。 |
+| `oath-live-20261128-114237-0fErTtza` | **5/5 可行完成 + P3 blocked** | `robot: 6.2410m (0.0)` / `robot_2: 18.4339m (0.0)` | 5 轮，均值 `38.454` | `1 / 0`（`NewSpecial` 等候 `18.9s`） | **5/5 非空验证通过**（4 PNG ~745–804KB + 1 PCD ~149KB） | 验证动态加点、高优、障碍封堵与掉线重派 + `ClearA` 清场。 |
+| `oath-live-20261128-114522-Q4HNNfJm` | **0/12**（`1 blocked, 11 pending`） | `robot: 19.3350m (0.0)` / `robot_2: 8.7064m (0.0)` | 68 轮，均值 `6.751` | `7 / 6` | `0` 成功（未产出证据） | 12 点实跑受 DWB `No valid trajectories out of 819` 频繁中止，且暴露 **Round 5–68 离图边界空转缺陷（R8）**。 |
+
+### 5.4 RViz 可视化节点离线单测与 ROS 2 导入验证（`OATH-4`）[test_rviz_viz.py](../practice/oath_review/test_rviz_viz.py)
+
+- **宿主机单元测试**：输入真实 2,412 点 / 6,347 边 Halton 路网与 `0fErTtza` 动态状态快照，全部 7 个可视化图层（`roadmap`、`obstacles`、`clusters`、`tasks`、`robots`、`assignments`、`hud`）均正确生成有限坐标的 `MarkerSpec`，包含高优金色光环（`task_priority_rings`）、阻塞状态、多簇竞标注释及次序箭头；产物 [rviz_viz_test.json](../practice/results/oath-review-stage2/rviz_viz_test.json)。
+- **容器内 ROS 2 Jazzy 验证**：在运行中容器 `rb-fleet`（`/opt/ros/jazzy/setup.bash`）验证 `import oath_rviz_viz, rclpy` 及全部 6 个动态图层 + 路网图层序列化为 `visualization_msgs/msg/MarkerArray` **均一次通过**（`ROS2_IMPORT_OK`、`ROS2_ALL_LAYERS_OK`）。待 `OATH-3` 修复 `R7`/`R8` 后进行 RViz 实机画面联调。
+
+---
+
+## 6. Gazebo 8 点实机三模式受控对照实验（`OATH-5`）与 `OATH-4` 实时验收 `[已验证]`
+
+### 6.1 受控实验配置与定标过程
+- **固定环境与参数**：每次实验均重新冷启动双车 `rb-fleet`（`bash robotnik.sh stop fleet` + `start fleet truth_map_tf:=true`），使用完全一致的地图快照 `practice/results/oath-stage2-eight/occupancy.npz`、8 点巡检集 [station-eight.csv](../practice/oath/fixtures/station-eight.csv)（6 个 `normal` + 2 个 `special`：`P03`、`P06`）、`--max-batch 1`、Nav2 `SmacPlanner2D tolerance=0.15` + `PositionGoalChecker xy=0.30`、以及 `dispatcher` 0.55 m 到点校验 + 600 ms 稳态等待。
+- **标定过程实录（不隐藏任何失败中间轮）**：
+  1. 早期原型 `oath-live-20261128-120027-nwRKlYet`（旧点位 `P06=(-0.346,-5.342)`）：`7/8` 完成，`P06` 3 次失败；
+  2. 收紧 `P06=(0,-4)`、保留 `tolerance=0.40/0.35` 后跑 `oath-live-20261128-120716-MmS6zmcB`：`7/8` 完成，`P07=(-4.346,-3.342)` 联合容差停车距目标 `0.615–0.623 m`（超过 `0.55 m` 校验线）导致 `failed`；同步验证 `/oath/viz/*` 7 话题实机接收成功（`all_7_received: true`）；
+  3. 改为 `tolerance=0.15/0.30` 并移出 `P07=(-3.2,-3.342)` 后跑 `oath-live-20261128-121155-yoTYgKLB`：`P03`–`P08` 共 `6/8` 全部成功，但原 `y=-7.342` 的 `P01`/`P02` 在 `/front_laser/scan` 3D 结构膨胀下 `SmacPlanner2D` 报 `no valid path found`；
+  4. 将 `P01=(5.2,-5.8)`、`P02=(-3.8,-5.8)` 纳入主通道安全区后，**三组对照算法全部一次性 `8/8`（100%）零失败完成**。
+
+### 6.2 三模式 Gazebo 实机 8 指标对比汇总（[gazebo_benchmark_8pt.csv](../practice/results/oath-review-stage2/gazebo_benchmark_8pt.csv)）
+
+复现命令：
+```bash
+python3 -u practice/oath_review/run_gazebo_mode.py --mode oath --enable-viz --timeout 420
+python3 -u practice/oath_review/run_gazebo_mode.py --mode dijkstra_nearest --timeout 420
+python3 -u practice/oath_review/run_gazebo_mode.py --mode euclid_nearest --timeout 420
+```
+
+| 指标（对应 Table IV/V） | `euclid_nearest` | `dijkstra_nearest` | `oath`（三阶段协同 + 实时 RViz） |
+|---|---:|---:|---:|
+| **实机运行目录** | `oath-live-20261128-122429-uTx4ZyOY` | `oath-live-20261128-122206-jGqNMaYX` | `oath-live-20261128-121921-MkNwHbQr` |
+| **1. 任务完成率** | **8/8 (100%)** | **8/8 (100%)** | **8/8 (100%)** |
+| **2. 累计实际轨迹里程 (m)**（`robot` / `robot_2`） | **46.2988** (`24.4243` + `21.8745`) | 50.5795 (`27.5627` + `23.0168`) | 50.5818 (`26.7125` + `23.8693`) |
+| **轨迹积分交叉核验最大误差 (m)** | `0.0` | `0.0` | `0.0` |
+| **3. 任务总完成仿真时间 (s)** | **98.0**（墙钟 `98.001`） | 102.2（墙钟 `102.2`） | 106.4（墙钟 `106.4`） |
+| **4. 算法总/均求解耗时 (ms)** | `227.767` / `32.538`（7 轮） | `213.436` / `30.491`（7 轮） | `274.242` / `39.177`（7 轮） |
+| **5. 任务重分配 / 中断 / 跨车次数** | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` |
+| **6. 特殊任务派单 / 完成平均等待 (s)** | **20.65** / **57.4**（max `100.1`） | 30.45 / 60.2（max `105.0`） | 28.70 / 62.3（max `109.2`） |
+| **7. 机器人空闲时间 `robot` / `robot_2` (s)** | `36.4 / 0.0` | **`29.4 / 0.0`** | `42.0 / 0.0` |
+| **8. 执行失败 / 阻塞数** | **0 / 0** | **0 / 0** | **0 / 0** |
+| **传感器原始证据核验** | **8/8 非空通过**（6 PNG + 2 PCD） | **8/8 非空通过**（6 PNG + 2 PCD） | **8/8 非空通过**（6 PNG + 2 PCD） |
+
+- **`OATH-4` 实时 RViz 话题实测结论**（见 [rviz_viz_live_check.json](../practice/results/oath-live-20261128-121921-MkNwHbQr/rviz_viz_live_check.json)）：Gazebo 实跑期间 `oath_rviz_viz.py` 在 `rb-fleet` 容器中同步订阅 `/oath/roadmap` 与 `/oath/status`，全部 7 个 `MarkerArray` 话题均实测收到有效标记：`roadmap=3`、`obstacles=1`、`clusters=13`、`tasks=17`、`robots=5`、`assignments=5`、`hud=2`（`all_7_received: true`）。
+- **实验规律一致印证（`R9`）**：无论是 12 点离线基准还是 8 点 Gazebo 实机，`oath` 均已实现 100% 稳定异构闭环与特殊任务派单低等待（`28.70s` < `dijkstra_nearest 30.45s`）；但在通才慢车 `robot_2`（`0.25 m/s`, `[1,1]`）兼具 `kind=1` 权限时，慢车在 `oath` 下分摊了 `P07`、`P04` 两项普通点，使得整体里程（`50.58m` vs `46.30m`）和完工时间（`106.4s` vs `98.0s`）尚有进一步通过稀缺度惩罚/类型分离聚类优化的空间（已规划入后续 `OATH-6`）。

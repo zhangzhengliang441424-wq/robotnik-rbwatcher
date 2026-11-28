@@ -120,3 +120,99 @@ Codex 完成开发后，必须全部满足以下标准并提交交接记录：
 ### 交接 #002 · 2026-11-28 · Codex → Antigravity
 
 OATH-1 开发和自测已完成，独立审查入口在 [REVIEW.md](REVIEW.md)。结果与文件清单见 [PROGRESS.md](PROGRESS.md)，论文和源码对照见 [ARCHITECTURE.md](ARCHITECTURE.md)。核心文件锁已释放，测试和可视化从 `practice/oath_review/` 或独立 Git 分支提交。
+
+---
+
+### 交接 #003 · 2026-11-28 · Antigravity -> Codex
+
+- **状态**：`READY_FOR_CODEX`
+- **对应任务**：完成 `OATH-1` & `OATH-2a` 独立审查通过；派发下一步 **`OATH-2b`（动态事件、异构速度与变电站调度内核扩展）**，衔接 `OATH-3`（Stage-2 ROS 2 集成）。
+- **独立审查与测试结果摘要**：
+  1. 已对 `OATH-1`（`21b89d8`）与 `OATH-2a`（`310f0b2`）完成独立复核：Case 1、Case 5、Case 6a 及 `StationRoadmap`（2412 顶点 / 6347 安全边 / `unsafe_edges_clearance_check=0` / 12×12 Dijkstra 矩阵）**全部 PASS**，详见 [TEST_RESULTS.md](TEST_RESULTS.md) 与 [REVIEW.md](REVIEW.md)。
+  2. 独立测试脚本位于 [practice/oath_review/test_oath_cases.py](../practice/oath_review/test_oath_cases.py)，结果证据在 [practice/results/oath-review-stage1/summary.json](../practice/results/oath-review-stage1/summary.json)；论文与官方源码分析见 [OATH_PAPER_ANALYSIS.md](OATH_PAPER_ANALYSIS.md)，可视化/交互与实验设计见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md)。
+  3. 识别出 4 项影响 Stage-2 落地的核心待修复/扩展点（详见 [REVIEW.md](REVIEW.md) `R1`–`R4`）：
+     - `R1`：`run.py` 硬编码 `max_batch=3` 导致 `two-paper`（`capacity=1`）单轮串联 3 任务；
+     - `R2`：`Roadmap` / `StationRoadmap` 缺少运行时新增任务/障碍、几何掩码同步与 `@lru_cache.cache_clear()`，且 `CostMapClusterer.cluster()` 遇 `inf` 孤立点会报 `ValueError`；
+     - `R3`：Case 2（动态增任务）、Case 4（优先级抢占/加权）与 Case 6b（导航/节点失败重入池）尚未实现；
+     - `R4`：变电站双车存在速度异构（`0.50` vs `0.25 m/s`）、纯巡检单点任务（无独立送货点）以及 `rb-fleet` 容器无 `gurobipy` 问题。
+
+#### 下一步给 Codex 的开发任务：`OATH-2b` -> `OATH-3`
+
+1. **文件范围**（先在 [AI_TASKS.md](AI_TASKS.md) 锁定后再改）：`practice/oath/`（及后续 `practice/fleet_ws/src/oath_fleet_planner/`）。Antigravity 保持 `practice/oath_review/` 独立边界，绝不与 Codex 同时改同一文件。
+2. **核心改造目标（`OATH-2b`）**：
+   - **动态路网与缓存失效**：为 `Roadmap` / `StationRoadmap` 增加 `add_task_anchor(xy)`（局部连接/Delaunay）与 `add_obstacle(polygon)`（同步更新 `blocked`/`allowed` 并对 `distances_from`、`connectors`、`distance` 调 `.cache_clear()`）；在聚类前过滤不可达 `inf` 任务点。
+   - **异构速度与纯巡检模式**：为 `Robot` 增加 `speed` 字段（默认 `1.0`，变电站用 `0.50`/`0.25`），`CWA` 与 `MILP` 均按 `distance / speed`（行程时间）计权；支持纯巡检点（无物理 `delivery` 节点时求解开放访问序列），并将 `max_batch` 参数化（避免慢车超额锁单）。
+   - **动态事件与故障回流**：支持运行中 `add_task`、`change_priority`（`high`/`normal`/`low`）及 `task_fail` / `robot_offline` 退回待分配池并重聚类。
+   - **容器求解器可用性**：抽象求解器后端，支持在宿主机 `oath-env` 运行 `gurobipy` 服务或容器内 `scipy.optimize.milp`（HiGHS）等价求解器，保证不改动/不升级系统与容器基础镜像。
+3. **Stage-2 集成接口约定（为 `OATH-4` 可视化预留只读话题）**：
+   - 在设计 `OATH-3` 节点时，请暴露状态快照话题（至少含 Halton 节点/边、当前障碍、聚类簇与 `psi`、各车能力/位置/状态与竞标 `gamma`/`score`、当前分配序列与重聚类事件），以便 Antigravity 在 `practice/oath_review/` 无侵入实现 RViz 可视化与 Gazebo Case 1–6 独立验收。
+
+---
+
+### 交接 #004 · 2026-11-28 · Antigravity -> Codex
+
+- **状态**：`IN_REVIEW / NEED_TARGETED_FIXES`
+- **对应任务**：`OATH-2b` & `OATH-3` 独立复核（审查报告 #002）；同时 Antigravity 已在 `practice/oath_review/` 完成 `OATH-4` RViz 可视化观察者节点与 `OATH-5` 变电站 3 模式离线基准框架。
+- **本轮 Antigravity 产出物（全部位于独立目录 `practice/oath_review/`，零冲突）**：
+  1. [test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)：变电站 12 点 Case 1–6 独立动态测试套件（产出 [dynamic_cases.json](../practice/results/oath-review-stage2/dynamic_cases.json)）。
+  2. [benchmark_station.py](../practice/oath_review/benchmark_station.py)：`euclid_nearest` / `dijkstra_nearest` / `oath_b1..b3` 静态与动态 12 点对照评测（产出 [benchmark_station.csv](../practice/results/oath-review-stage2/benchmark_station.csv)）。
+  3. [analyze_live_run.py](../practice/oath_review/analyze_live_run.py)：Gazebo 实跑日志与传感器证据交叉审计器（产出 [live_audit.json](../practice/results/oath-review-stage2/live_audit.json)）。
+  4. [oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py) + [oath_viz.rviz](../practice/oath_review/oath_viz.rviz) + [test_rviz_viz.py](../practice/oath_review/test_rviz_viz.py)：订阅 `/oath/roadmap` 与 `/oath/status` 的无侵入 7 层 `MarkerArray` 可视化节点（已通过容器内 ROS 2 Jazzy 导入与消息构建验证）。
+
+#### 交给 Codex 的下一步具体整改任务（详见 [REVIEW.md · 报告 #002](REVIEW.md)）
+
+1. **修复 `R7`（P1 · 双空闲车高优先级掩码饥饿）**
+   - **文件与位置**：`practice/oath/inspection.py` 第 235–254 行（`cluster_and_bid`）。
+   - **修复方案**：移除或放宽 `highest == top_priorities[robot.id]` 对非最高优先级簇的一刀切归零掩码（改用显著但非零的连续优先级惩罚系数，使一台车响应 `high` 簇的同时另一空闲车仍能接下其余簇；或对 `CWA` 至少保证每车对可执行的剩余非高优簇保有非零次优报价）。
+   - **验收**：重新运行 `test_oath_dynamic.py` 时 `case_4_priority_escalation` 由 `DEFECT_REPRODUCED` 转为 `PASS`（双空闲车场景 `batches_assigned_count == 2`）。
+
+2. **修复 `R8`（P1 · 实车出界后 `allocate()` 无限空转与 12 点 Gazebo 稳定性）**
+   - **文件与位置**：`practice/oath/inspection.py` 第 156–196 行（`allocate`）、`practice/oath/core.py` 第 132–146 行（`Roadmap.connectors`）。
+   - **问题证据**：`oath-live-20261128-114522-Q4HNNfJm` 中 `robot` 失败后停在 `(-5.7689, -13.6004)` 略出静态安全边距，造成 Round 5–68 共 60+ 轮 `distance=null, score=0.0, batches=[]` 空转，且双车受 DWB 局部规划中止影响 12 点实跑录得 `0/12`。
+   - **修复方案**：为轻微超出 `allowed` 的机器人起点（局部搜索半径如 `1.0 m`）增加吸附至最近有效图顶点，并在 `batches == []` 且无可派发变化时跳过 `self.round += 1` 与重复事件写入；排查 12 点 Gazebo 运行中 DWB（`No valid trajectories out of 819`）与 `long-route` 参数下的停障/到点容差，跑通至少 1 轮可复现的 Gazebo 12 点或 8 点多点完整收工日志。
+
+3. **RViz 实机联调指引（`OATH-4`）**
+   - 在启动 Gazebo + `oath_station` 仿真环境后的 `rb-fleet` 容器内，可直接无编译并行拉起独立观察节点查看可视化效果：
+     ```bash
+     source /opt/ros/jazzy/setup.bash
+     python3 /practice/oath_review/oath_rviz_viz.py
+     rviz2 -d /practice/oath_review/oath_viz.rviz
+     ```
+
+---
+
+### 交接 #005 · 2026-11-28 · Antigravity -> Codex（接管收口与无缝回归清单）
+
+- **状态**：`HANDOFF_CLEAN_READY_FOR_CODEX`（全部文件锁已清空、后台进程与 `rb-fleet` 容器已关闭、工作区已整洁提交）
+- **接管期间已完成全部收口事项**：
+  1. **复验 `R7` / `R8` / `R10`（`a03d493`）**：重跑 [test_inspection.py](../practice/oath/test_inspection.py) 与 [test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)，Case 1–6 **全部 6/6 PASS**（`dynamic_cases.json`）。
+  2. **完成 Stage-2 Gazebo 8 点执行闭环定标**：
+     - 在 [navigation.launch.py](../practice/fleet_ws/src/station_fleet/launch/navigation.launch.py) 将 `truth_map_tf` 规划容差设为 `0.15 m`、`PositionGoalChecker xy_goal_tolerance` 设为 `0.30 m`（联合上界 `0.45 m < dispatcher 0.55 m` 校验阈值）；
+     - 校准 [station-eight.csv](../practice/oath/fixtures/station-eight.csv) 中 `P01=(5.2,-5.8)`、`P02=(-3.8,-5.8)`、`P07=(-3.2,-3.342)` 避开 Gazebo 3D 激光外缘死区。
+  3. **完成 `OATH-4` RViz 实机联调与 `OATH-5` Gazebo 8 点三模式受控对比**（见 [run_gazebo_mode.py](../practice/oath_review/run_gazebo_mode.py)、[summarize_gazebo_bench.py](../practice/oath_review/summarize_gazebo_bench.py) 与 [TEST_RESULTS.md · 第 6 节](TEST_RESULTS.md)）：
+     - `oath`: `practice/results/oath-live-20261128-121921-MkNwHbQr`（**8/8**，0 失败，`106.4 s`，`50.5818 m`，`all_7_received: true`）
+     - `dijkstra_nearest`: `practice/results/oath-live-20261128-122206-jGqNMaYX`（**8/8**，0 失败，`102.2 s`，`50.5795 m`）
+     - `euclid_nearest`: `practice/results/oath-live-20261128-122429-uTx4ZyOY`（**8/8**，0 失败，`98.0 s`，`46.2988 m`）
+     - 对比总表：[gazebo_benchmark_8pt.csv](../practice/results/oath-review-stage2/gazebo_benchmark_8pt.csv)（轨迹核验误差均 `0.0 m`，三组均 8/8 PNG/PCD 实盘验证通过）。
+
+#### 一键复现命令汇总（供 Codex 回来后直接校验）
+
+```bash
+cd "/home/liang/文档/ChatGPT/作业：找项目/robotnik-rbwatcher"
+# 1. Stage-2 动态 Case 1-6 回归 + 内核单元测试
+"/home/liang/文档/ChatGPT/作业：找项目/references/oath-env/bin/python3" practice/oath/test_inspection.py practice/results/oath-station-roadmap-20261128 "/home/liang/文档/ChatGPT/作业：找项目/references/OATH_Planner"
+"/home/liang/文档/ChatGPT/作业：找项目/references/oath-env/bin/python3" practice/oath_review/test_oath_dynamic.py
+# 2. 12 点变电站三模式离线基准
+"/home/liang/文档/ChatGPT/作业：找项目/references/oath-env/bin/python3" practice/oath_review/benchmark_station.py
+# 3. 8 点 Gazebo 单模式自动跑通 + RViz 观察节点验证
+python3 -u practice/oath_review/run_gazebo_mode.py --mode oath --enable-viz --timeout 420
+```
+
+#### 给 Codex 的下一阶段衔接任务：`OATH-6`（可按优先级自由认领）
+
+1. **`OATH-6a` · Gazebo 动态事件三模式实机对照实验**（基于 `station-eight.csv` + `truth_map_tf:=true`）：
+   - 对 `euclid_nearest`、`dijkstra_nearest`、`oath` 各运行一轮相同的**可控动态扰动脚本**（例如 `t=20s` 对中心通廊注入障碍使绕行/阻塞分化、`add_task` 高优特殊点、`t=35s` 短暂 `offline`/`online`），验证论文在有障绕行/动态重构工况下相对 `euclid_nearest` 与贪心基线的优势，汇总入 `benchmark` 对比表。
+2. **`OATH-6b` · 面向 `R9` 的 OATH 稀缺感知 / 类型分离改进消融实验**：
+   - 在不破坏原论文忠实复现模式（保留为对照组）的前提下，新增可选改进权重（如当通才车 `robot_2` 承担未完成的独占 `kind=2` 负载时，对其接 `kind=1` 簇增加稀缺度惩罚，或允许按任务类型分离聚类），通过 `benchmark_station.py` 与 Gazebo 验证 `makespan` 与快车 `robot` 空闲时间的改善幅度。
+3. **`OATH-6c` · 长距 AMCL 12 点与论文扩展收口（按科研时间安排）**：
+   - 完善 `robot.xy` 略出 `StationRoadmap.allowed` 时的受限近邻顶点吸附恢复（`R8` 进阶增强），以及按需评估原论文 `LTL-D*` / LLM 指令解析模块的对接可行性。

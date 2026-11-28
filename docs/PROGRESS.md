@@ -21,6 +21,36 @@
 
 当前文件锁已释放。第一阶段实验进入 Antigravity 独立审查。Git 基线为 `b68f3c3`，实验版本见 Git 提交 `Reproduce OATH allocation and verify live Nav2 task sites`。
 
+---
+
+## 2026-11-28 · Antigravity 独立审查与里程碑盘点
+
+### 1. 各模块状态矩阵（严格区分状态）
+
+| 模块 / 阶段 | 当前状态 | 真实证据路径 | 说明 |
+|---|---|---|---|
+| **原双车变电站基础平台（`station_fleet`）** | `[已验证]` | `practice/results/session-fleet-SIoZG882/`、`verify-ea984049af6d/` | 双车 Gazebo 启动、四点固定巡检、联合复核工单与单任务下线对照均已实测通过。 |
+| **OATH 论文与官方源码分析** | `[已验证]` | [docs/OATH_PAPER_ANALYSIS.md](OATH_PAPER_ANALYSIS.md) | 已完成 Eq. (4)–(10)、Algorithm 1–2、8 大模块映射及 8 项论文-源码差异核验。 |
+| **Stage-1 离线核心复现（`practice/oath/`）** | `[已验证]`（静态/异步） / `[待修复]`（动态事件） | `practice/results/oath-stage1-20261128-112300/` | Case 1、Case 5、Case 6a 已通过；Case 2/4/6b 未实现，Case 3 缺动态障碍/缓存清理且 `CostMapClusterer` 遇 `inf` 崩溃（见 [REVIEW.md](REVIEW.md)）。 |
+| **独立测试与复核体系（`practice/oath_review/`）** | `[已验证]` | [practice/oath_review/test_oath_cases.py](../practice/oath_review/test_oath_cases.py)、[summary.json](../practice/results/oath-review-stage1/summary.json) | 独立验算全图零穿墙边、矩阵指标、竞标公式、子集防重与 Case 1–6 现状。 |
+| **变电站 12 点位 Nav2 可达性预检** | `[已验证]` | `practice/results/oath-stage1-20261128-112300/station-nav-probe.csv` | `probe_station.py` 提取 12 个站内巡检点，双车 `ComputePathToPose` 24 条路径均有效。 |
+| **Stage-2 ROS 2 调度器与变电站适配器** | `[待验证 / 下一步开发]` | 架构见 [ARCHITECTURE.md](ARCHITECTURE.md) | 需解决速度异构、纯巡检任务适配、容器求解器通信、Case 2/3/4/6 闭环与统一交互服务。 |
+| **Gazebo + RViz 可视化与对照实验评测** | `[设计冻结 / 待实现]` | [ARCHITECTURE.md](ARCHITECTURE.md)、[EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md) | 待 Codex 稳定 Stage-2 接口后，由 Antigravity 在 `practice/oath_review/` 实现只读可视化与实验评估。 |
+
+### 2. 待解决关键问题（摘要）
+
+1. **R1（P1）**：`run.py` 固定 `max_batch=3` 导致 `two-paper`（`capacity=1`）单轮串联 3 任务，Stage-2 需支持按速度/容量独立控制批次上限。
+2. **R2（P1）**：`Roadmap` 缺少动态障碍更新、`add_task` 与 `@lru_cache.cache_clear()`，且需保护 `CostMapClusterer` 不因 `inf` 崩溃。
+3. **R3（P1）**：Stage-1 尚未支持 Case 2（动态加任务）、Case 4（改优先级）与 Case 6b（失败重入池）。
+4. **R4（P1）**：变电站集成需补充车速权重（0.50 vs 0.25 m/s）、无物理送货点的巡检任务模式及容器端 MILP 求解桥接/备选后端。
+
+### 3. 下一阶段协同开发顺序（`OATH-2` -> `OATH-5`）
+
+1. **`OATH-2`（交由 Codex）**：修复 `practice/oath/`（R1/R2/R3：动态增点、动态障碍+缓存失效、优先级、失败回调、`max_batch`/速度参数化）并建立纯巡检+变电站 5 cm 栅格适配测试。
+2. **`OATH-3`（交由 Codex）**：在 `practice/fleet_ws/src/oath_fleet_planner/`（或适配层）完成 ROS 2 实时调度、Nav2 执行闭环、状态广播话题与统一交互服务（复用 `robotnik.sh start fleet`）。
+3. **`OATH-4`（交由 Antigravity，独立目录 `practice/oath_review/`）**：接入 RViz `MarkerArray` 分层可视化节点与 `Case 1–6` Gazebo 端到端独立验收脚本。
+4. **`OATH-5`（双方协同）**：按 [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md) 运行 `euclid_nearest`、`dijkstra_nearest`、`oath_3stage` 三组对照实验并生成科研对比报表。
+
 复跑 Antigravity 独立脚本后，常规异构分配和异步重聚类通过。针对审查脚本提出的直接传入混合类型任务，`solve_mapd()` 已在入口过滤能力不兼容和不可达项，二次测试只返回 Robot A 可执行的普通任务。独立脚本将 Case 6 的分类和说明写死为初审结论，最终 JSON 中应读取 `6a_solve_mapd_picked_incompatible_task=false`。动态新增、障碍更新、改优先级与故障恢复仍待接入。 [独立测试输出](../practice/results/oath-stage1-20261128-112641/independent-suite.json)
 
 ### 第二阶段地图接入预检
@@ -28,3 +58,39 @@
 从运行中的 ROS 2 地图服务保存了实际 OccupancyGrid，并对已由双车规划器验过的 12 点构建适配栅格的 Halton 图。名义净距取 0.40 米，再加入栅格保守修正。实测 2,412 个顶点、6,347 条边，逐条检查都落在安全自由区域。12 点两两可达，并验证了不在原顶点列表中的位置可以通过无碰撞连线接入图。点位间最大障碍绕行差约 4.28 米。 [地图、距离矩阵及实测结果](../practice/results/oath-station-roadmap-20261128/)
 
 本步新增 `station_roadmap.py`，扩展 `probe_station.py` 保存带原点、方向和分辨率的地图快照，提取 `core.py/Roadmap._build()` 供两种地图共用。普通巡检后两车仍报 `nav=True`。本步验证了实图距离层，真实 OATH 任务批次执行和动态实验仍待验证。文件锁已释放，代码见提交 `Build collision-checked Halton graph from the station map`。
+
+### OATH-2b · 审查整改和实测
+
+- 批次上限可用 `--max-batch` 独立设定，载荷容量依旧约束沿途的瞬时装载量。12 个离线任务以批次上限 1 重跑全部通过，共 11 轮，路网虚拟完工时间 106.93 秒。默认上限 3 的原容量测试保留，仍完成 12 个任务。验证器依据运行元数据检查批次上限和评分常数。
+- 变电站动态内核支持加任务和锚点、实体障碍更新所用的几何裁剪与缓存清除、优先级、掉线和故障回流。无限距离不传给凝聚聚类。两车速度计入竞标和 MILP 路线时间，纯巡检采用开放路线，使用 SciPy HiGHS。两张线上栅格坐标及内容独立核对，相异单元为 0。 [离线回归](../practice/results/oath-regression-20261128-114114/) · [地图一致性检查](../practice/results/oath-stage2-smoke/aligned-map.log)
+- 核心提交 `c229799`，单车可用时的有界重试提交 `3c72583`。修改范围在 `practice/oath/`，开发自测通过并释放文件锁。
+
+### OATH-3 · ROS 2 执行闭环
+
+- 以 `8130502` 提交 ROS 2 适配及原调度器执行租约。已编译 `station_fleet` 与 `oath_fleet_planner`。 `/oath/command`、`/oath/status`、`/oath/roadmap` 的接口见架构文档。
+- Gazebo 四点巡检完成 4/4。校验了 3 个并行派发事件和每次成功的实际传感器产物，共 3 张 PNG、1 份 PCD。特殊任务只给二号车。 [四点结果](../practice/results/oath-live-20261128-114129-CAOUHEgQ/verification.log)
+- 第二轮实测在运行中加了一项特殊任务并提高优先级。下线的一号车取消 P1 后释放令牌，二号车先完成旧目标，随后执行高优先级新增任务，再接手 P1。一号车停在 P1 附近时影响了另一车到位，恢复后派一号车到 `ClearA` 清出空间，二号车获得导航与采集成功反馈。总计完成 5 项，P3 受阻保留在 blocked。 [动态任务结果](../practice/results/oath-live-20261128-114237-0fErTtza/checked-tasks.csv)
+- 通过 Gazebo 实体生成接口注入 0.6×0.6 米障碍后，两辆车的全局 Nav2 障碍层分别报告 11 和 16 个致命代价单元，同步 OATH 几何更新后 P3 在分配前被判为受阻。此轮验证障碍感知和不可达过滤。完全封堵与可绕行的动态改路需要分别做对照。 [代价地图实测](../practice/results/oath-live-20261128-114237-0fErTtza/gazebo-obstacle-costmap.log)
+- 默认 12 点 OATH 实验从新世界启动，等待两车就绪后派发。 [运行目录](../practice/results/oath-live-20261128-114522-Q4HNNfJm/)
+
+---
+
+## 2026-11-28 · Antigravity Stage-2 独立复核、`OATH-4` 节点与变电站基准进展
+
+- **Stage-2 动态核心独立核验（`[已验证]` 5/6 通过 + `[已复现缺陷]` 1 项）**：
+  - [test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py) 在变电站 12 点真实栅格图上跑通 Case 1（12/12）、Case 2（动态增点 + 锚点重连）、Case 3（障碍裁剪 + 走廊绕行 `@lru_cache` 失效验证）、Case 5（异步重聚类）及 Case 6（不兼容、失败 3 次上限与扩展掉线接管）；但在 **Case 4b** 实证复现 `inspection.py` L235–254 的 `top_priorities` 双空闲车饥饿缺陷（`R7`）。
+- **3 模式变电站离线对照与实机日志审计（`[已验证]`）**：
+  - [benchmark_station.py](../practice/oath_review/benchmark_station.py) 产出静态/动态 12 点场景下的 5 组配置×8 项指标实测对照表（[benchmark_station.csv](../practice/results/oath-review-stage2/benchmark_station.csv)），并揭示 12 点长廊 + 慢速通才瓶颈下 `OATH` 与 `dijkstra_nearest` 的倒挂现象（`R9`）。
+  - [analyze_live_run.py](../practice/oath_review/analyze_live_run.py) 对 3 组实机运行交叉验证轨迹里程零误差及 4/4、5/5 `.png/.pcd` 真实验证，并在 `114522`（12 点 Gazebo `0/12` 中止）中定位 `robot` 停出路网边界导致 **Round 5–68 空转轮次**（`R8`）与 DWB 局部规划中止证据。
+- **`OATH-4` RViz 可视化模块已就绪（`[已验证]` 离线与 ROS 2 消息序列化 / `[待验证]` 实机联调画面）**：
+  - 在 `practice/oath_review/` 完成无侵入只读观察者 [oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py)（订阅 `/oath/roadmap` 与 `/oath/status`，输出 7 个分层 `MarkerArray`）与 [oath_viz.rviz](../practice/oath_review/oath_viz.rviz)，并通过 [test_rviz_viz.py](../practice/oath_review/test_rviz_viz.py) 及容器内 Jazzy `MarkerArray` 序列化验证（[rviz_viz_test.json](../practice/results/oath-review-stage2/rviz_viz_test.json)）。
+- 完整发现与修复建议已追加至 [REVIEW.md · 报告 #002](REVIEW.md)、[TEST_RESULTS.md](TEST_RESULTS.md) 及 [AI_HANDOFF.md · 交接 #004](AI_HANDOFF.md)。
+
+---
+
+## 2026-11-28 · Antigravity 接管收口（`OATH-2b` / `OATH-3` / `OATH-4` / `OATH-5` 闭环达成）
+
+- **Codex 修复与遗留试验接管**：在 Codex 提交 `a03d493`（分层高优拍卖与防空转）、`460ef9d` & `031b476`（`truth_map_tf:=true` 定位诊断与 `PositionGoalChecker`）后接管收尾。首先在 `HEAD` 上复验 [test_inspection.py](../practice/oath/test_inspection.py) 与 [test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)，**Case 1–6 全数 6/6 PASS**（`R7`/`R8`/`R10` 修复闭环确认）。
+- **Gazebo 8 点到点联调收口**：通过日志排查定位 `P07`/`P01`/`P02` 在 `120716`（7/8）与 `121155`（6/8）失败的联合容差及 3D 激光外延根因；将 [navigation.launch.py](../practice/fleet_ws/src/station_fleet/launch/navigation.launch.py) `truth_map_tf` 容差收紧为 `SmacPlanner2D tolerance=0.15` + `PositionGoalChecker xy=0.30`（总上限 `0.45 m < 0.55 m`），并在 [station-eight.csv](../practice/oath/fixtures/station-eight.csv) 将受激光外缘阻塞的 3 个点微调至相邻主通道安全区。
+- **`OATH-4` RViz 实机验收（`[已验证]`）**：实测运行中 [oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py) 在 `rb-fleet` 容器发布 `/oath/viz/{roadmap,obstacles,clusters,tasks,robots,assignments,hud}` 全部 7 个话题并由独立订阅探针逐一捕获（`all_7_received: true`）。
+- **`OATH-5` 8 点 Gazebo 三模式受控实跑对照完成（`[已验证]`）**：在完全相同初始位姿、速度、`station-eight.csv` 与 `truth_map_tf:=true` 配置下完成 `euclid_nearest`（`98.0 s / 46.30 m`）、`dijkstra_nearest`（`102.2 s / 50.58 m`）和 `oath`（`106.4 s / 50.58 m`），三者均达成 **8/8 完成、0 失败、8/8 `.png/.pcd` 非空存证、0.0 m 轨迹核验误差**；汇总报表见 [gazebo_benchmark_8pt.csv](../practice/results/oath-review-stage2/gazebo_benchmark_8pt.csv)，全部交接清单已写入 [AI_HANDOFF.md · 交接 #005](AI_HANDOFF.md)。
