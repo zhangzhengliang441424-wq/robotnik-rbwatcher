@@ -24,7 +24,7 @@
 | `OATH-4` | 可视化与端到端独立验收 | RViz 分层 Marker 节点、实时 7 话题验收与 Case 1–6 全通过 | `DONE` | Antigravity | 无（已释放；代码位于 `practice/oath_review/`） | `OATH-3` |
 | `OATH-5` | Table IV/V 变电站对照实验 | 12 点离线 3 模式基准 + 8 点 Gazebo 3 模式实跑 8 指标统计 | `DONE`（静态 Gazebo + 离线双场景） | Antigravity（接管收口） | 无（已释放） | `OATH-3`, `OATH-4` |
 | `OATH-6a` | 动态 Gazebo 三模式对照 | 固定仿真时钟下的物理障碍、动态加单、优先级与上下线 | `DONE` | 协同收口（Review #003 PASS） | 无（已释放） | [PROGRESS.md](PROGRESS.md), [REVIEW.md](REVIEW.md) |
-| `OATH-6b` | 面向 `R9` 的 OATH 稀缺感知消融 | 类型分离聚类 + 稀缺能力惩罚及静/动态对照（保留原版 `oath` 基线） | `READY_FOR_CODEX` | 待 Codex 认领 | 无（预计锁定 `practice/oath/inspection.py`, `live.py`, `run_gazebo_dynamic.py`, `test_inspection.py`） | [AI_HANDOFF.md · 交接 #007](AI_HANDOFF.md) |
+| `OATH-6b` | 面向 R9 的 OATH 稀缺感知消融 | 类型分离、稀缺竞标惩罚和离线及 Gazebo 验证 | `IN_REVIEW` | Codex | 无（已释放） | [交接 #008](AI_HANDOFF.md) |
 | `OATH-6c` | 长距 AMCL 与论文扩展收口 | 12 点 AMCL 长航程恢复、离图局部顶点吸附增强与 LTL-D*/LLM 评估 | `TODO` | Codex | 无 | `OATH-6b` |
 | `T0` | 早期基线梳理 | 全局项目架构梳理、功能现状核查与建立 `docs/` 协作机制 | `DONE` | Antigravity | 无（已释放） | 无 |
 | `T1`–`T5` | （已归档让位于 OATH 主线） | 早期通用策略框架规划（相关需求已并入 `OATH-2b`–`OATH-5`） | `ARCHIVED` | — | 无 | `T0` |

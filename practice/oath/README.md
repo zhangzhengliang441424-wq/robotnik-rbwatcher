@@ -110,3 +110,22 @@ v="$(realpath ../references/oath-env)/bin/python"
 事件时间从巡检开始累计。15 仿真秒在 (-2.0, -1.5) 加入 0.6×0.6 米 Gazebo 方障碍，20 秒新增特殊任务 D01，22 秒将 D01 提为高优先级，35 秒软下线一号车，43 秒恢复。场景通过同一真实 ROS 服务发信号，分别记录目标时间、请求时间和确认时间。可通过 `--timeline` 传新的事件文件，通过 `--mode` 选一组重跑。
 
 汇总目录保存 `gazebo_dynamic_benchmark.csv`、事件时间表和三组 ROS 日志。每组结果目录保存机器人轨迹、实际事件、传感器索引、终态及障碍注入前后的 Nav2 障碍层检查。对照结果按单次 Gazebo 运行报告。
+
+## 稀缺能力消融模式
+
+`oath_scarcity` 在连通分量内按任务类型再聚类。若机器人是某项待派任务唯一在线且可达的供应者，它对可由其他在线车辆覆盖的另一类簇施加 4 倍竞标代价。惩罚只影响竞标分。原优先级层次和可达性仍起作用。独占任务已分配或完成时，惩罚自动解除。其他车辆下线或不可达时，该机器人仍可接普通任务。
+
+以下命令从项目根目录运行已验证的实验入口。Gazebo 每轮使用独立冷启动。
+
+```bash
+v="$(realpath ../references/oath-env)/bin/python"
+out="practice/results/oath-scarcity-$(date +%Y%m%d-%H%M%S)"
+"$v" practice/oath/benchmark_scarcity.py --out "$out/offline"
+"$v" -u practice/oath/run_gazebo_dynamic.py --mode oath_scarcity --static --out "$out/gazebo-static"
+"$v" -u practice/oath/run_gazebo_dynamic.py --mode oath_scarcity --out "$out/gazebo-dynamic"
+"$v" practice/oath/benchmark_scarcity.py --out "$out" --live-baselines \
+  practice/results/oath-review-stage2/gazebo_benchmark_8pt.csv \
+  practice/results/oath-stage6a-dynamic-20261128/gazebo_dynamic_benchmark.csv
+```
+
+合并步骤从各原始事件与轨迹重算指标，并把新增消融组与既有三组输出到新目录。包含 `generalist_ordinary_tasks` 及任务编号。该指标把通才车在特殊队列清空后协同收尾的普通任务一起计入。按任务时间顺序判断是否实际占用了稀缺资源。

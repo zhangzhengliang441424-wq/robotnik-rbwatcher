@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'oath_review'))
 import benchmark_station as benchmark
 from inspection import ALLOCATION_MODES, InspectionFleet
+from summarize_gazebo_bench import summarize_mode
 
 
 def measure(upstream, grid, tasks, mode):
@@ -35,12 +36,55 @@ def measure(upstream, grid, tasks, mode):
     return metrics, assignment_order
 
 
+
+def csv_rows(path):
+    with path.open(newline='', encoding='utf-8') as stream:
+        return list(csv.DictReader(stream))
+
+
+def merge_live(experiment, baseline_static, baseline_dynamic):
+    for scenario, filename, reference in (
+            ('static', 'gazebo_static_benchmark.csv', baseline_static),
+            ('dynamic', 'gazebo_dynamic_benchmark.csv', baseline_dynamic)):
+        archived = csv_rows(reference)
+        latest = csv_rows(experiment / f'gazebo-{scenario}' / filename)
+        rows = []
+        for record in [*archived, *latest]:
+            mode = record['mode']
+            folder = benchmark.REPO_ROOT / record['run_dir']
+            audit = summarize_mode(mode, folder)
+            expected = 8 if scenario == 'static' else 9
+            assert audit['recorded_mode'] == mode
+            assert audit['completed_tasks'] == audit['evidence_verified_count'] == expected
+            assert audit['all_evidence_verified'] and audit['execution_failures'] == 0
+            assert not audit['traj_cross_check_max_diff_m']
+            status = json.loads((folder / 'status.json').read_text())
+            events = [json.loads(line) for line in (folder / 'events.jsonl').read_text().splitlines()]
+            ordinary = [event['task'] for event in events
+                        if event['event'] == 'succeeded' and event['robot'] == 'robot_2'
+                        and status['tasks'][event['task']]['kind'] == 1]
+            updates = dict(generalist_ordinary_tasks=len(ordinary),
+                           generalist_ordinary_ids=' '.join(ordinary))
+            rows.append(dict(record, **audit, **updates))
+        assert [row['mode'] for row in rows] == list(ALLOCATION_MODES)
+        columns = list(dict.fromkeys(key for row in rows for key in row))
+        with (experiment / filename).open('w', newline='') as stream:
+            writer = csv.DictWriter(stream, fieldnames=columns)
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f'{scenario}: reconciled all {len(rows)} modes and their physical evidence')
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--upstream', type=Path, default=benchmark.DEFAULT_UPSTREAM)
     parser.add_argument('--roadmap-dir', type=Path, default=benchmark.DEFAULT_ROADMAP_DIR)
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--live-baselines', nargs=2, type=Path, metavar=('STATIC_CSV', 'DYNAMIC_CSV'),
+                        help='Reconcile archived baselines with new live runs in the output directory')
     args = parser.parse_args()
+    if args.live_baselines:
+        merge_live(args.out, *args.live_baselines)
+        return
     args.out.mkdir(parents=True, exist_ok=False)
     tasks, grid = benchmark.load_station_inputs(args.roadmap_dir)
     rows, selections = [], {}

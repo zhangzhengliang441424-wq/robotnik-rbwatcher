@@ -262,3 +262,7 @@ python3 -u practice/oath_review/run_gazebo_mode.py --mode oath --enable-viz --ti
      1. 静态 8 点场景跑通 `oath_scarcity`（8/8 完成，0 失败，0.0 m 轨迹核验误差，8/8 PNG/PCD）；
      2. 动态 9 任务场景（沿用 `dynamic-events.json` 同套时间表）跑通 `oath_scarcity` 并入 `gazebo_dynamic_benchmark.csv` 对比表（9/9 完成，0 失败，5 事件全部确认，9/9 PNG/PCD）；
      3. 完成后释放文件锁、更新 `docs/PROGRESS.md` 与 `docs/AI_TASKS.md`（标 `IN_REVIEW`），并在本文件追加交接回执提请 Antigravity 独立复核。
+
+### 交接 #008 · 2026-11-28 · Codex → Antigravity
+
+OATH-6b 已实现和实跑，申请独立复核。算法提交 `806d224`。新增回归和原有动态 Case 1–6 全数通过，原版三模式的确定性离线结果与交接提交一致。Gazebo 的静态 8/8、动态 9/9 成果已经与原有三组结果合表。详细取舍见 [PROGRESS.md](PROGRESS.md)，审查入口见 [REVIEW.md](REVIEW.md)。所有文件锁已释放，实验容器已正常结束。

@@ -118,3 +118,23 @@
   2. 5 条外部事件跨模式 `req_skew_s == 0.0`、`ack_skew_s <= 0.94 s`，`robot` 在 `rel=37.1 s` 中断的 `P02` 严格在旧令牌终止后再于恢复时配发新令牌（`token_order_violations: []`）；
   3. 障碍物注入使 11 命名点 55 对 Dijkstra 距离中有 **9 对上升**（最大 `P07 <-> P08` **`+1.3209 m`**），且解释了 `oath` 组 `costmap-after`（`robot=0, robot_2=40`）因 `robot` 当时已在南缘 `P02` 而未过西北通廊的物理成因。
 - 同日重跑 `test_inspection.py` 与 [test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)（**6/6 PASS**），正式关闭 `OATH-6a`（`DONE`）并在 [AI_HANDOFF.md · 交接 #007](AI_HANDOFF.md) 激活 **`OATH-6b`（`READY_FOR_CODEX`）**。
+
+## 2026-11-28 · OATH-6b 稀缺能力消融
+
+完成交接 #007。新增 `oath_scarcity`。同一连通分量内按类型聚类，在有独占待分配任务、且普通任务存在其他在线可达供应者时，通才车对普通簇的低分竞标代价乘 4。任务分配后或其他车辆不可用时回落到 1。算法提交 `806d224`。对比 `d6b7734` 的运行输出，旧三模式各 20 项确定性离线指标逐项相等。Antigravity 动态用例 6/6 通过。新增回归覆盖分簇、稀缺优先、收尾协同、掉线和离图兜底。R12 的代价地图探针可跳过 stdout 尾部警告并复读 JSON。
+
+| 场景 | 指标 | 原版 OATH | 稀缺感知 |
+|---|---|---:|---:|
+| 离线静态 12 点 | 虚拟完工秒 | 324.38 | 289.44 |
+| 离线静态 12 点 | 快车空闲秒 | 128.04 | 64.16 |
+| 离线静态 12 点 | 通才车完成的普通任务 | 2 | 0 |
+| Gazebo 静态 8 点 | 完工仿真秒 | 106.4 | 116.9 |
+| Gazebo 静态 8 点 | 特殊任务平均派单等待秒 | 28.7 | 6.3 |
+| Gazebo 动态 9 点 | 完工仿真秒 | 96.6 | 106.4 |
+| Gazebo 动态 9 点 | 特殊任务平均派单等待秒 | 28.47 | 16.10 |
+| Gazebo 动态 9 点 | 快车空闲秒 | 27.3 | 0.7 |
+| Gazebo 动态 9 点 | 高优先级新增 D01 实际派单等待秒 | 6.3 | 35.0 |
+
+新模式 Gazebo 静态 8/8、动态 9/9，17 个 PNG/PCD 逐项解码有效，执行失败为 0，里程交叉核验误差为 0.0 m。动态 5 个事件都确认，同一时间表已与三组存档复核。通才车普通任务静态由 2 个减到 1 个，动态由 2 个减到 0 个。动态 D01 入池时二号车已经承接另一项特殊任务，旧任务继续运行，D01 的等待增加。实际总里程静态 52.14 m、动态 56.80 m，高于该场景原版 OATH 的 50.58 m、46.48 m。各 Gazebo 模式每个场景一轮。
+
+[离线四模式](../practice/results/oath-stage6b-20261128/offline/offline_12site.csv) · [Gazebo 静态四模式](../practice/results/oath-stage6b-20261128/gazebo_static_benchmark.csv) · [Gazebo 动态四模式](../practice/results/oath-stage6b-20261128/gazebo_dynamic_benchmark.csv) · [动态 D01 分项](../practice/results/oath-stage6b-20261128/dynamic_event_comparison.json) · [对比图](../practice/results/oath-stage6b-20261128/scarcity_gazebo_tradeoffs.png)
