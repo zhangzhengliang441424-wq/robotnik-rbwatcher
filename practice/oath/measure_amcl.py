@@ -93,7 +93,8 @@ def run_trial(args):
     output = args.out.resolve()
     probe_path = Path('/practice') / (output / 'localization.csv').relative_to(PRACTICE)
     output.mkdir(parents=True, exist_ok=False)
-    profile = ['truth_map_tf:=false', 'long_routes:=true']
+    profile = (['truth_map_tf:=true', 'long_routes:=true', 'rviz:=false'] if args.demo
+               else ['truth_map_tf:=false', 'long_routes:=true'])
     (output / 'trial.json').write_text(json.dumps(dict(
         mode='oath', sites=str(args.sites.resolve()), map=str(args.map.resolve()),
         profile=profile, max_batch=1, timeout_wall_s=args.timeout,
@@ -105,7 +106,7 @@ def run_trial(args):
     try:
         ready, attempt = start_fleet_and_wait(profile)
         (output / 'platform-ready.txt').write_text(ready)
-        print(f'Both AMCL/Nav2 stacks ready (cold start {attempt}).', flush=True)
+        print(f'两台车导航已就绪（启动次数 {attempt}）。', flush=True)
         config = '''source /practice/fleet_ws/install/setup.bash
 ros2 node list
 for robot in robot robot_2; do
@@ -114,7 +115,10 @@ done
 '''
         status = checked(['podman', 'exec', 'rb-fleet', 'bash', '-lc', config],
                          output / 'localization-config.txt', timeout=40)
-        if status.count('Boolean value is: True') != 2 or '_map_truth' in status:
+        if args.demo and (status.count('Boolean value is: False') != 2
+                          or not all(f'/{name}_map_truth' in status for name in ROBOTS)):
+            raise RuntimeError('Expected Gazebo map TF publishers for the classroom demo')
+        if not args.demo and (status.count('Boolean value is: True') != 2 or '_map_truth' in status):
             raise RuntimeError('Expected AMCL TF broadcasts and zero truth TF publishers')
         with (output / 'pose-probe.log').open('w') as log:
             probe = subprocess.Popen(
@@ -139,12 +143,24 @@ done
                 run_dir = next(iter(candidates))
             if run_dir and (run_dir / 'status.json').exists() and (output / 'localization.csv').exists():
                 with (output / 'localization.csv').open() as stream:
-                    observed = {row['robot'] for row in csv.DictReader(stream) if row.get('amcl_sim_s')}
+                    observed = {row['robot'] for row in csv.DictReader(stream) if args.demo or row.get('amcl_sim_s')}
                 if observed == {'robot', 'robot_2'}:
                     break
             sleep(1)
         else:
             raise TimeoutError('AMCL samples or OATH status did not arrive')
+        if args.demo:
+            import yaml
+            layout = yaml.safe_load((PRACTICE / 'oath_review/oath_viz.rviz').read_text())
+            layout['Visualization Manager']['Views']['Current'].update(X=0., Y=-1., Scale=36.)
+            (output / 'demo.rviz').write_text(yaml.safe_dump(layout, sort_keys=False))
+            for label, command in (
+                    ('markers', 'exec python3 /practice/oath_review/oath_rviz_viz.py'),
+                    ('rviz', 'exec rviz2 -t "OATH 双车巡检" -d "$1" --ros-args -p use_sim_time:=true')):
+                checked(['podman', 'exec', '-d', 'rb-fleet', 'bash', '-lc',
+                         'source /practice/fleet_ws/install/setup.bash; ' + command,
+                         'demo', str(probe_path.parent / 'demo.rviz')], output / f'{label}.log')
+            print('地图窗口「OATH 双车巡检」显示任务点和两台车的路线。', flush=True)
         raw = checked(['bash', 'robotnik.sh', 'oathctl', 'start'], output / 'operator-start.txt')
         if 'success=True' not in raw:
             raise RuntimeError('OATH start request was rejected')
@@ -159,7 +175,10 @@ done
             state = json.loads((run_dir / 'status.json').read_text())
             counts = state['metrics']['task_counts']
             if monotonic() >= next_log:
-                print(f"round={state['round']} sim={state['metrics']['sim_seconds']:.1f}s {counts}", flush=True)
+                if args.demo:
+                    print(f"巡检进度 {counts.get('completed', 0)} / {len(state['tasks'])}", flush=True)
+                else:
+                    print(f"round={state['round']} sim={state['metrics']['sim_seconds']:.1f}s {counts}", flush=True)
                 next_log = monotonic() + 18
             if set(counts) <= TERMINAL and all(not r['active'] and not r['queue']
                                                for r in state['robots'].values()):
@@ -211,19 +230,23 @@ done
         if event['event'] == 'succeeded':
             source = PRACTICE / Path(event['evidence']).relative_to('/practice')
             shutil.copy2(source, samples / (event['task'] + source.suffix))
-    summary = summarize_mode('oath_amcl', run_dir)
+    summary = summarize_mode('oath_demo_truth' if args.demo else 'oath_amcl', run_dir)
     elapsed = None if outcome == 'terminal' else summary['makespan_sim_s']
     summary.update(outcome=outcome, error=error, failed_tasks=failed, blocked_task_ids=blocked,
                    snapped_dispatches=sum(e['event'] == 'graph_snap' for e in events),
                    localization=summarize_localization(output, events, elapsed) if has_poses else {})
     summary['passed'] = outcome == 'terminal' and summary['completed_tasks'] == summary['total_tasks']
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
-    print(json.dumps(summary, indent=2), flush=True)
+    if args.demo:
+        print(f"本轮完成 {summary['completed_tasks']} / {summary['total_tasks']} 个任务。", flush=True)
+    else:
+        print(json.dumps(summary, indent=2), flush=True)
     return summary
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--demo', action='store_true', help='Open the live OATH inspection map')
     parser.add_argument('--sites', type=Path, required=True)
     parser.add_argument('--map', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
