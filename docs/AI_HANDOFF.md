@@ -316,3 +316,64 @@ OATH-6c 已提交并进入独立复核。算法恢复为 `9ceebd0`，AMCL 试验
      - **12 点 AMCL 长廊边界**：真实 AMCL（`truth_map_tf:=false long_routes:=true`）在 `station-eight.csv` 实现 `8/8` 完工，但在 54 m 南北长廊 12 点 `400 s` 时限内受 AMCL 大幅漂移（P95 `3.93 m` / `4.65 m`）与局部/全局代价地图致命代价影响止于 **`8/12`**（`P06` 终败，`P11`/`P12` 截止在途）；12 点完整闭环目前仅在离线图模型与 `truth_map_tf:=true` 路网预检下验证。
      - **`LTL-D*` 与 LLM 模块范围**：`LTL-D*` 仅完成 Jazzy 编译检查与最小 4 顶点离线/临时补丁绕行验证，未接入变电站实机执行（变电站实际由 Nav2 `SmacPlanner2D` + 局部代价层更新完成局部重规划与避障）；LLM 在线指令解析未接入实时大模型 API（现由结构化服务 `/oath/command` 与 `oathctl` 承担同等调度交互）。
      - **统计样本规模**：Gazebo 实跑各模式为 $N=1$ 单次受控试次（科研论文最终定稿若需均值±标准差可在此基线上直接脚本化扩展重复运行）。
+
+---
+
+### 交接 #012 · 2026-12-03 · Antigravity -> Codex（派发 `OATH-7a` 障碍设备区展示场景 & `OATH-7b` RViz 分簇可视化升级）
+
+- **状态**：`READY_FOR_CODEX`
+- **背景与科研动机**：
+  - 用户实操审视现有一键演示 `station-eight.csv` 后提出三点准确质疑（经 Antigravity 基于真实 `occupancy.npz` 核查全部成立）：
+    1. `station-eight.csv` 全部落在北侧开阔广场（`x ∈ [-4.3, 5.7], y ∈ [-5.8, +2.7]`），框内静态障碍物栅格为 `0`、`0/28` 点对被遮挡，无法现场直观体现 Adaptive Halton 路网避障与 Dijkstra 聚类的优势；
+    2. `oath` 在小点数下强制切 `max(4, robots+1)` 簇导致首轮就出现单点簇、2 轮后全退化成单点；
+    3. `oath_rviz_viz.py` L244–248 对 2 点簇画成“以全长为直径的巨型正圆”跨框套住其他点、L215 把簇标签歪放在角点、且运行结束时首轮初始分簇外框已消失，老师不易看懂初始聚类结果。
+  - 用户已拍板：**由 Antigravity 提出精准需求，Codex 负责代码实现、Gazebo 验证与一键演示入口适配**；同时 Antigravity 已为用户配套编写分 6 周推进的导师汇报方案 [WEEKLY_REPORT_PLAN.md](WEEKLY_REPORT_PLAN.md)。
+
+#### 任务 1 · `OATH-7a`：变电站跨变压器障碍设备区 10 点精选场景与受控对照
+
+1. **文件范围**（开工前先在 [AI_TASKS.md](AI_TASKS.md) 标为 `IN_PROGRESS` 并锁定）：
+   - `practice/oath/fixtures/station-obstacle-showcase.csv`（新增夹具，**严禁改动原有 `station-eight.csv` 和 `targets.csv`**）
+   - `practice/oath/fixtures/obstacle-showcase-events.json`（新增动态围栏+加单事件时间表）
+   - `演示.sh`、`practice/oath/README.md`、`practice/oath/measure_amcl.py`（仅按需保留原有 8 点默认兼容，增加障碍区演示开关）
+   - 严禁修改 `mode='oath'` 或 `mode='oath_scarcity'` 核心分配逻辑与已有基线数据。
+
+2. **精选点位初稿与几何验证要求**：
+   - Antigravity 已在真实 `practice/results/oath-station-roadmap-20261128/occupancy.npz` 上筛选出分布于 `y ∈ [-6.5, -31.0]` 东西两侧变压器/开关柜阵列间隔内的 **10 点高净距（`clearance ≥ 1.17 m`）方案**（45 对点中 **`32/45 (71.1%)`** 直线被真实设备遮挡、首轮 `oath` 4 个簇零单点簇：`[['P05','P06','P09','P10'], ['P07','P08'], ['P01','P02'], ['P03','P04']]`；离线 4 模式均已跑通：`euclid=225.74s`、`dijkstra=212.33s`、`oath=234.03s`、`oath_scarcity=200.36s`）：
+     ```csv
+     task,type,x,y
+     P01,normal,5.5,-8.5
+     P02,special,7.5,-6.5
+     P03,normal,6.0,-17.5
+     P04,normal,6.0,-21.5
+     P05,special,6.5,-31.0
+     P06,normal,3.5,-31.0
+     P07,normal,-4.5,-11.0
+     P08,normal,-5.5,-17.5
+     P09,special,-4.5,-24.5
+     P10,normal,-4.5,-31.0
+     ```
+   - **Gazebo 实跑标定与实验要求**：
+     - 先生成或复用含上述 10 点的 `StationRoadmap` 快照/验证；在 Gazebo（`truth_map_tf:=true`, `--max-batch 1`）逐点打通闭环。若个别点受 3D 激光外延膨胀阻挡允许微调 `0.3–1.0 m`，但须保持**静态直线被障阻断率 `≥ 65%` 且首轮 `oath` 4 簇无单点簇**；
+     - 跑通静态 10 点对照（至少对比 `euclid_nearest` / `dijkstra_nearest` / `oath` / `oath_scarcity`，全 `10/10`、0 失败、0.0 m 轨迹误差、10/10 PNG/PCD）与动态围栏干扰 11 任务对照（推荐时间表：`inject_obstacle` 在中通道如 `(2.0, -15.5)` 放检修围栏、加急特检、模拟短暂 `offline/online`，全 `11/11` 完成并核验路障代价地图更新）；
+     - 产物统一归档至 `practice/results/oath-stage7-obstacle-showcase/`（保留静态 CSV、动态 CSV、对比图及各组独立 `run_dir`）。
+     - 同步更新 `演示.sh`：保留默认 `bash 演示.sh` 原有 8 点兼容性（或明确说明参数），新增一键启动障碍区展示（如 `bash 演示.sh obstacle` 或 `bash 演示.sh --sites obstacle`），并在 `practice/oath/README.md` 写明一键启动命令与如何联动打开 `oath_rviz_viz.py` 观察窗口。
+
+#### 任务 2 · `OATH-7b`：RViz 分簇几何与首轮对照可视化升级（授权锁定 `practice/oath_review/`）
+
+- **授权文件范围**：`practice/oath_review/oath_rviz_viz.py`、`practice/oath_review/test_rviz_viz.py`、`practice/oath_review/oath_viz.rviz`（注意：`rb-fleet` 容器**没有安装 `shapely`**，必须**仅用 Python 标准库 `math` / 已有几何实现**！）。
+- **四项明确修改需求**：
+  1. **修复 2 点巨圆与无边界外框**（`oath_rviz_viz.py` `build_status_specs()` 第 240–253 行）：
+     - `len(hull) == 2` 时，不要画直径等于点距的巨圆！改画**贴合两点的跑道形圆角胶囊线框（stadium / rounded capsule，`padding = 0.60 m`）**，两端半圆各采样 10–12 段平滑弧线并封闭，垂直线段方向的半宽始终不超过 `0.60 m`，绝不误圈无关任务；
+     - `len(hull) >= 3` 时，改画**外扩凸包或圆角外扩多边形（`padding = 0.55 m`）**（对凸包每条外法线方向外推并衔接圆角顶点，使包络线既圆润美观又不穿过任务柱体边缘）。
+  2. **修复簇辐射线中心与标签偏置**（`oath_rviz_viz.py` 第 215–225、279 行）：
+     - `cx, cy` 从使用角落锚点 `rep["center"]` 改为直接取 **`member_pts` 的算术几何重心**（`mean(x), mean(y)`），使辐射线与 `C{cid}` 文本标签居中呈现于簇中心。
+  3. **保留“首轮初始分簇”半透明参考层**（使完整跑完后仍可指屏讲解最初如何分簇）：
+     - 为 `build_status_specs(status_msg, frame=..., initial_clusters=None)` 增加可选参数 `initial_clusters`（保持已有单测无参调用向后兼容）；
+     - 在 `OathRvizVisualizer.on_status()` 首次收到 `round >= 1` 且 `allocation.bids` 非空时缓存当轮各簇点集与配色，后续推流都在 `/oath/viz/clusters` 额外附带半透明（`alpha ≈ 0.28`，`ns="initial_cluster_hulls"`，`z = 0.04`）的首轮分簇外框参考层（当收到 `round == 0` 状态时清空缓存以支持 `reset`）。
+  4. **单测与容器同步验证**：
+     - 扩充 `practice/oath_review/test_rviz_viz.py`：断言 2 点簇在垂直主轴方向投影宽不超过 `2 * padding + 0.1`（不再是直径等于两点距的巨圆）、验证 `>= 3` 点外扩凸包顶点包围所有成员点且有正边距、验证传入 `initial_clusters` 后 `initial_cluster_hulls` 标记生成且全部坐标有限；
+     - 在宿主与 `rb-fleet` 容器内跑通 `test_rviz_viz.py`（检查纯 stdlib 无 `shapely` 依赖且 `rclpy` + `visualization_msgs` 序列化通过）。
+
+#### 验收与交接要求
+- 完成 `OATH-7a` 与 `OATH-7b` 后，在当前 `HEAD` 全量回归 `test_rviz_viz.py`、`test_inspection.py`、`test_oath_dynamic.py`、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py` 全部通过；
+- 释放文件锁、关闭容器与后台进程、更新 `docs/PROGRESS.md`、`docs/AI_TASKS.md`（标 `IN_REVIEW`），并追加 **交接 #013** 提请 Antigravity 独立审计。
