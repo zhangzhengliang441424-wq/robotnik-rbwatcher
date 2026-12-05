@@ -16,8 +16,8 @@ Publishes layered visualization_msgs/MarkerArray topics:
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from math import cos, pi, sin
+from dataclasses import dataclass, field, replace
+from math import atan2, ceil, cos, pi, sin
 import json
 from typing import Any
 
@@ -32,14 +32,14 @@ VIZ_TOPICS = {
 }
 
 CLUSTER_PALETTE = [
-    (0.18, 0.72, 0.95, 0.85),
-    (0.95, 0.62, 0.14, 0.85),
-    (0.66, 0.45, 0.96, 0.85),
-    (0.20, 0.84, 0.62, 0.85),
-    (0.96, 0.40, 0.65, 0.85),
-    (0.85, 0.82, 0.20, 0.85),
-    (0.38, 0.60, 0.98, 0.85),
-    (0.92, 0.48, 0.34, 0.85),
+    (0.05, 0.90, 1.00, 0.95),
+    (1.00, 0.65, 0.05, 0.95),
+    (0.85, 0.35, 1.00, 0.95),
+    (0.25, 0.95, 0.45, 0.95),
+    (1.00, 0.25, 0.58, 0.95),
+    (1.00, 0.92, 0.15, 0.95),
+    (0.35, 0.65, 1.00, 0.95),
+    (1.00, 0.40, 0.25, 0.95),
 ]
 
 TASK_STATE_COLORS = {
@@ -139,8 +139,8 @@ def build_roadmap_specs(roadmap_msg: dict[str, Any]) -> list[MarkerSpec]:
                     marker_id=1,
                     marker_type="LINE_LIST",
                     frame_id=frame,
-                    scale_xyz=(0.02, 0.0, 0.0),
-                    color_rgba=(0.45, 0.58, 0.72, 0.30),
+                    scale_xyz=(0.03, 0.0, 0.0),
+                    color_rgba=(0.40, 0.62, 0.85, 0.38),
                     points=edge_pts,
                 )
             )
@@ -148,7 +148,27 @@ def build_roadmap_specs(roadmap_msg: dict[str, Any]) -> list[MarkerSpec]:
     return specs
 
 
-def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map") -> dict[str, list[MarkerSpec]]:
+def cluster_outline(points, z: float = 0.10):
+    hull = _convex_hull_2d(points)
+    if len(hull) == 1:
+        return _circle_ring(*hull[0], 0.65, z=z)
+    radius = 0.60 if len(hull) == 2 else 0.55
+    ring = []
+    for index, (x, y) in enumerate(hull):
+        px, py = hull[index - 1]
+        nx, ny = hull[(index + 1) % len(hull)]
+        # A CCW hull has outward normals to the right of each edge.
+        start = atan2(y - py, x - px) - pi / 2
+        stop = atan2(ny - y, nx - x) - pi / 2
+        sweep = (stop - start) % (2 * pi)
+        steps = max(1, ceil(sweep / (pi / 12)))
+        for step in range(steps + 1):
+            angle = start + sweep * step / steps
+            ring.append((x + radius * cos(angle), y + radius * sin(angle), z))
+    return ring + ring[:1]
+
+
+def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", initial_clusters=None) -> dict[str, list[MarkerSpec]]:
     """Build layered MarkerSpecs for obstacles, clusters, tasks, robots, assignments, and HUD."""
     tasks: dict[str, dict[str, Any]] = status_msg.get("tasks", {})
     robots: dict[str, dict[str, Any]] = status_msg.get("robots", {})
@@ -212,17 +232,20 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map") -> 
         color = CLUSTER_PALETTE[cid % len(CLUSTER_PALETTE)]
         rep = cbids[0]
         member_ids = rep.get("tasks", [])
-        cx, cy = float(rep["center"][0]), float(rep["center"][1])
         member_pts = [
             (float(tasks[tid]["pickup"][0]), float(tasks[tid]["pickup"][1]))
             for tid in member_ids
             if tid in tasks
         ]
+        if not member_pts:
+            continue
+        cx = sum(x for x, _ in member_pts) / len(member_pts)
+        cy = sum(y for _, y in member_pts) / len(member_pts)
         # Spokes from cluster center to member tasks
         spokes: list[tuple[float, float, float]] = []
         for mx, my in member_pts:
-            spokes.append((cx, cy, 0.08))
-            spokes.append((mx, my, 0.08))
+            spokes.append((cx, cy, 0.09))
+            spokes.append((mx, my, 0.09))
         if spokes:
             layers["clusters"].append(
                 MarkerSpec(
@@ -230,26 +253,30 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map") -> 
                     marker_id=mid,
                     marker_type="LINE_LIST",
                     frame_id=frame,
-                    scale_xyz=(0.05, 0.0, 0.0),
+                    scale_xyz=(0.09, 0.0, 0.0),
                     color_rgba=color,
                     points=spokes,
                 )
             )
             mid += 1
 
+        # Task-level colored cluster halos so membership reads clearly from afar
+        for mx, my in member_pts:
+            layers["clusters"].append(
+                MarkerSpec(
+                    ns="cluster_task_rings",
+                    marker_id=mid,
+                    marker_type="LINE_STRIP",
+                    frame_id=frame,
+                    scale_xyz=(0.10, 0.0, 0.0),
+                    color_rgba=color,
+                    points=_circle_ring(mx, my, 0.58, z=0.09),
+                )
+            )
+            mid += 1
+
         # Cluster perimeter ring/hull
-        hull = _convex_hull_2d(member_pts)
-        if len(hull) == 1:
-            ring_pts = _circle_ring(hull[0][0], hull[0][1], 0.65, z=0.07)
-        elif len(hull) == 2:
-            mx = 0.5 * (hull[0][0] + hull[1][0])
-            my = 0.5 * (hull[0][1] + hull[1][1])
-            rad = 0.5 * ((hull[0][0] - hull[1][0]) ** 2 + (hull[0][1] - hull[1][1]) ** 2) ** 0.5 + 0.55
-            ring_pts = _circle_ring(mx, my, rad, z=0.07)
-        elif len(hull) >= 3:
-            ring_pts = [(p[0], p[1], 0.07) for p in [*hull, hull[0]]]
-        else:
-            ring_pts = _circle_ring(cx, cy, 0.65, z=0.07)
+        ring_pts = cluster_outline(member_pts, z=0.10)
 
         layers["clusters"].append(
             MarkerSpec(
@@ -257,7 +284,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map") -> 
                 marker_id=mid,
                 marker_type="LINE_STRIP",
                 frame_id=frame,
-                scale_xyz=(0.05, 0.0, 0.0),
+                scale_xyz=(0.18, 0.0, 0.0),
                 color_rgba=color,
                 points=ring_pts,
             )
@@ -276,13 +303,29 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map") -> 
                 marker_id=mid,
                 marker_type="TEXT_VIEW_FACING",
                 frame_id=frame,
-                pose_xyz=(cx, cy, 0.85),
-                scale_xyz=(0.0, 0.0, 0.24),
+                pose_xyz=(cx, cy, 0.95),
+                scale_xyz=(0.0, 0.0, 0.42),
                 color_rgba=color,
                 text=f"C{cid} {member_ids} psi=[{psi_str}]\n" + " | ".join(bid_parts),
             )
         )
         mid += 1
+
+    current_round = int(status_msg.get("round", 0) or 0)
+    for spec in initial_clusters or []:
+        if spec.ns == "cluster_hulls":
+            layers["clusters"].append(replace(
+                spec, ns="initial_cluster_hulls", frame_id=frame,
+                scale_xyz=(0.11, 0.0, 0.0),
+                color_rgba=(*spec.color_rgba[:3], 0.55),
+                points=[(x, y, 0.04) for x, y, _ in spec.points]))
+        elif spec.ns == "cluster_labels" and current_round > 1:
+            layers["clusters"].append(replace(
+                spec, ns="initial_cluster_labels", frame_id=frame,
+                pose_xyz=(spec.pose_xyz[0], spec.pose_xyz[1], 0.55),
+                scale_xyz=(0.0, 0.0, 0.38),
+                color_rgba=(*spec.color_rgba[:3], 0.65),
+                text=f"[R1] {spec.text.splitlines()[0]}"))
 
     # 3. Tasks (kind shape + state color + high-priority halo ring)
     t_mid = 0
@@ -328,7 +371,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map") -> 
                 marker_type="TEXT_VIEW_FACING",
                 frame_id=frame,
                 pose_xyz=(tx, ty, 0.65),
-                scale_xyz=(0.0, 0.0, 0.25),
+                scale_xyz=(0.0, 0.0, 0.34),
                 color_rgba=(1.0, 1.0, 1.0, 0.96),
                 text=f"{tid} [{kind_tag}|{priority}|{state}{owner_tag}]",
             )
@@ -382,11 +425,12 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map") -> 
                 marker_id=r_mid,
                 marker_type="TEXT_VIEW_FACING",
                 frame_id=frame,
-                pose_xyz=(rx, ry, 1.30),
-                scale_xyz=(0.0, 0.0, 0.28),
+                # Screen-facing text stays above the vehicle in the north-up demo view.
+                pose_xyz=(rx, ry + 1.30, 1.30),
+                scale_xyz=(0.0, 0.0, 0.38),
                 color_rgba=r_color,
                 text=(
-                    f"{rid} [{status_tag}] cap={list(cap)} v={speed:.2f}m/s\n"
+                    f"{rid} [{status_tag}]\ncap={list(cap)} v={speed:.2f}m/s\n"
                     f"active={active_tid} queue={queue}\n{bid_note}"
                 ),
             )
@@ -443,7 +487,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map") -> 
             marker_type="TEXT_VIEW_FACING",
             frame_id=frame,
             pose_xyz=(hud_x, hud_y, 2.2),
-            scale_xyz=(0.0, 0.0, 0.36),
+            scale_xyz=(0.0, 0.0, 0.55),
             color_rgba=(0.95, 0.98, 1.0, 0.98),
             text=(
                 f"OATH HUD | mode={status_msg.get('mode')} round={status_msg.get('round')} "
@@ -532,6 +576,7 @@ def run_ros_node() -> None:
                 durability=DurabilityPolicy.TRANSIENT_LOCAL,
                 reliability=ReliabilityPolicy.RELIABLE,
             )
+            self.initial_clusters = []
             self.viz_pubs = {
                 name: self.create_publisher(MarkerArray, topic, pub_qos)
                 for name, topic in VIZ_TOPICS.items()
@@ -549,7 +594,14 @@ def run_ros_node() -> None:
 
         def on_status(self, msg: String) -> None:
             payload = json.loads(msg.data)
-            layers = build_status_specs(payload, frame=self.frame_id)
+            if payload.get("round", 0) == 0:
+                self.initial_clusters = []
+            elif not self.initial_clusters and (payload.get("allocation") or {}).get("bids"):
+                current = build_status_specs(payload, frame=self.frame_id)
+                self.initial_clusters = [
+                    m for m in current["clusters"] if m.ns in ("cluster_hulls", "cluster_labels")
+                ]
+            layers = build_status_specs(payload, self.frame_id, self.initial_clusters)
             stamp = self.get_clock().now().to_msg()
             for name, specs in layers.items():
                 self.viz_pubs[name].publish(_specs_to_marker_array(specs, self.frame_id, stamp))

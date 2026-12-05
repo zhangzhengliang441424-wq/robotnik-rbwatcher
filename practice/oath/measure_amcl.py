@@ -16,6 +16,7 @@ PRACTICE = REPO / 'practice'
 sys.path.insert(0, str(PRACTICE / 'oath_review'))
 from run_gazebo_mode import run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group
 from summarize_gazebo_bench import summarize_mode
+from inspection import ALLOCATION_MODES
 
 TERMINAL = {'completed', 'failed', 'blocked', 'impossible'}
 ROBOTS = ('robot', 'robot_2')
@@ -96,7 +97,7 @@ def run_trial(args):
     profile = (['truth_map_tf:=true', 'long_routes:=true', 'rviz:=false'] if args.demo
                else ['truth_map_tf:=false', 'long_routes:=true'])
     (output / 'trial.json').write_text(json.dumps(dict(
-        mode='oath', sites=str(args.sites.resolve()), map=str(args.map.resolve()),
+        mode=args.mode, sites=str(args.sites.resolve()), map=str(args.map.resolve()),
         profile=profile, max_batch=1, timeout_wall_s=args.timeout,
         nav_timeout_sim_s=args.nav_timeout), indent=2) + '\n')
     before = set((PRACTICE / 'results').glob('oath-live-*'))
@@ -128,7 +129,7 @@ done
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         env = os.environ | {'OATH_SITES': str(args.sites.resolve()), 'OATH_MAP': str(args.map.resolve())}
         with (output / 'bridge.log').open('w') as log:
-            bridge = subprocess.Popen(['bash', 'robotnik.sh', 'oath', '--mode', 'oath',
+            bridge = subprocess.Popen(['bash', 'robotnik.sh', 'oath', '--mode', args.mode,
                                        '--max-batch', '1', '--nav-timeout', str(args.nav_timeout)],
                                       cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT,
                                       start_new_session=True)
@@ -152,7 +153,11 @@ done
         if args.demo:
             import yaml
             layout = yaml.safe_load((PRACTICE / 'oath_review/oath_viz.rviz').read_text())
-            layout['Visualization Manager']['Views']['Current'].update(X=0., Y=-1., Scale=36.)
+            view = layout['Visualization Manager']['Views']['Current']
+            if args.sites.name == 'station-obstacle-showcase.csv':
+                view.update(X=1., Y=-15., Scale=14.)
+            else:
+                view.update(X=0., Y=-1., Scale=36.)
             (output / 'demo.rviz').write_text(yaml.safe_dump(layout, sort_keys=False))
             for label, command in (
                     ('markers', 'exec python3 /practice/oath_review/oath_rviz_viz.py'),
@@ -160,6 +165,8 @@ done
                 checked(['podman', 'exec', '-d', 'rb-fleet', 'bash', '-lc',
                          'source /practice/fleet_ws/install/setup.bash; ' + command,
                          'demo', str(probe_path.parent / 'demo.rviz')], output / f'{label}.log')
+            # Allow the RViz marker observer to receive Round-1 clusters before mission start.
+            sleep(1.5)
             print('地图窗口「OATH 双车巡检」显示任务点和两台车的路线。', flush=True)
         raw = checked(['bash', 'robotnik.sh', 'oathctl', 'start'], output / 'operator-start.txt')
         if 'success=True' not in raw:
@@ -230,7 +237,8 @@ done
         if event['event'] == 'succeeded':
             source = PRACTICE / Path(event['evidence']).relative_to('/practice')
             shutil.copy2(source, samples / (event['task'] + source.suffix))
-    summary = summarize_mode('oath_demo_truth' if args.demo else 'oath_amcl', run_dir)
+    label = f'{args.mode}_demo_truth' if args.demo and args.mode != 'oath' else ('oath_demo_truth' if args.demo else f'{args.mode}_amcl' if args.mode != 'oath' else 'oath_amcl')
+    summary = summarize_mode(label, run_dir)
     elapsed = None if outcome == 'terminal' else summary['makespan_sim_s']
     summary.update(outcome=outcome, error=error, failed_tasks=failed, blocked_task_ids=blocked,
                    snapped_dispatches=sum(e['event'] == 'graph_snap' for e in events),
@@ -247,6 +255,7 @@ done
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--demo', action='store_true', help='Open the live OATH inspection map')
+    parser.add_argument('--mode', choices=ALLOCATION_MODES, default='oath')
     parser.add_argument('--sites', type=Path, required=True)
     parser.add_argument('--map', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)

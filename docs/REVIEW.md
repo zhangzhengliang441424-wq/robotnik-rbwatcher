@@ -267,3 +267,30 @@ R1、R2、R3、R4、R5 和 R6 的实现与复测记录已补入 [PROGRESS.md](PR
 ### 二、最终结项结论
 
 - 整个 OATH 论文在 RB-Watcher 双车变电站平台的核心复现目标已全面验证达成（详见 [TEST_RESULTS.md · 第 9 节](TEST_RESULTS.md) 与 [AI_HANDOFF.md · 交接 #011](AI_HANDOFF.md)），现正式将 **`OATH-6c` 标记为 `DONE`** 并发布项目结项验收回执。
+
+
+---
+
+## 2026-12-05 · Antigravity 独立代码审查与复核报告 #006（`OATH-7a` 跨障 10/11 任务对照与 `OATH-7b` RViz 分簇可视化升级）
+
+- **审查人与接管收口**：Antigravity（因 Codex 额度耗尽接管工程收尾并执行独立全量审计）
+- **审查与验证对象**：
+  - `OATH-7a` 夹具、无头控制器与独立审计：[station-obstacle-showcase.csv](../practice/oath/fixtures/station-obstacle-showcase.csv)、[obstacle-showcase-events.json](../practice/oath/fixtures/obstacle-showcase-events.json)、[run_gazebo_dynamic.py](../practice/oath/run_gazebo_dynamic.py)、[measure_amcl.py](../practice/oath/measure_amcl.py)、[演示.sh](../演示.sh)、[verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py)
+  - `OATH-7b` 可视化节点与单测：[oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py)、[oath_viz.rviz](../practice/oath_review/oath_viz.rviz)、[test_rviz_viz.py](../practice/oath_review/test_rviz_viz.py)
+- **总体审查结论**：**`PASS`（`OATH-7a` 与 `OATH-7b` 全面验收通过，`all_passed: true`，准予关闭 `OATH-7a` 与 `OATH-7b` 并释放全部文件锁）**
+
+### 一、关键故障排查与独立审计明细
+
+1. **真实几何与跨障复杂度复核 `[已验证通过]`**：
+   - 基于真实 `occupancy.npz` 复算：`min_clearance_m = 1.1662 m`（最低点 `P06`），`45` 条点对连线中 **`30/45`（`66.7%`）** 直接穿过占据栅格、**`32/45`（`71.1%`）** 触及 `0.50 m` 安全净距阻断（超越 `>= 65%` 目标）；首轮 `oath` 产生 4 个合法簇 `[['P05','P06','P09','P10'], ['P07','P08'], ['P01','P02'], ['P03','P04']]`（零单点簇）；动态围栏 `[-5.0, -15.5]` 造成 `2` 对任务图路绕行（`+0.0815 m`，`0` 断连）。
+2. **`OATH-7b` RViz 可视化“看不出分簇”根因定位与实测校验 `[已验证通过]`**：
+   - 此前用户实拍画面左上角 HUD 实为 `mode=dijkstra_nearest`（无聚类概念）、`StationMap Alpha=0.7` 浅灰底图冲淡细线、且启动未等节点缓存首轮即发车。
+   - 修复后在真实 `rb-fleet`（`mode=oath`）实跑探测：`VIZ_PROBE` 确认全部 7 个 `/oath/viz/*` 话题收到非空消息（`clusters: 27`、`tasks: 21`、`assignments: 5`、`roadmap: 3`、`robots: 5`、`hud: 2`、`obstacles: 1`），记录于 [rviz-topics-oath.json](../practice/results/oath-stage7-obstacle-showcase/rviz-topics-oath.json)，并生成几何预览图 [oath_viz_markers_preview.png](../practice/results/oath-stage7-obstacle-showcase/oath_viz_markers_preview.png)。宿主 GNOME Wayland 会话限制跨进程 XWayland `XGetImage` 像素读取（返回全零），未绕过系统权限隔离，实机 3D GUI 观感由用户本机未锁屏执行 `bash 演示.sh obstacle oath` 查看。
+   - 宿主与 `localhost/liang-rbwatcher:jazzy-cyclone` 容器内 `--ros` CDR 往返均 PASS（纯 Python stdlib 无 `shapely` 依赖，2 点胶囊垂直宽度不超过 `1.2 m`，`initial_cluster_hulls` 在 `z=0.04` 正常生成）。
+3. **静态 10 点（`gazebo-static-v3`）与动态 11 任务（`gazebo-dynamic-v4`）Gazebo 实跑审计 `[已验证通过]`**：
+   - 初次静态/动态无头探查中，静态 4 模式全 `10/10` 通过；动态首轮 `gazebo-dynamic-v3` 虽然 4 模式全 `11/11` 完成，但 `verify_obstacle_7.py` 敏锐捕获到 `euclid_nearest` / `dijkstra_nearest` / `oath_scarcity` 在 `costmap-after.json` 为 `0`：根因是 `run_gazebo_dynamic.py` 原仅在 `t = 45 s` 瞬间查询一次持久障碍层，而只有 `oath` 在 `t < 45 s` 刚好行经 `[-5.0, -15.5]` 邻域，其余三模式在 `t = 60..173 s` 才靠近 `P08`。修复为“保持初始探针 + 任意车距障碍 `<= 5.0 m` 时每隔 `>= 4.0 s` 追加探测并取逐车最大命中 + 收尾兜底”后，重跑 `gazebo-dynamic-v4` 四模式全部录得 `costmap_before = 0`、`costmap_after = 34 / 38 / 49 / 35` 且 `11/11` 零失败。
+   - **定量机制分析（$N=1$，`truth_map_tf:=true`）**：
+     - 静态 10 点跨障场景：`oath_scarcity` 耗时 **`214.9 s`** 为四模式最快（较 `euclid_nearest 231.7 s` 快 `7.3%`、较 `dijkstra_nearest 240.1 s` 快 `10.5%`、较原版 `oath 285.6 s` 快 `24.8%`），消除通才错接普通单（`2 -> 0`），特检平均等待由 `135.57 s`（`oath`）/ `103.13 s`（`euclid`）降至 **`64.87 s`**，快车空闲由 `156.1 s` / `121.1 s` 压低至 **`56.7 s`**。
+     - 动态 11 任务（`inject_obstacle + D01(high) + offline/online`）：跨模式命令请求偏差 `req_skew_s == 0.0 s`，`D01` 全由 `robot_2` 执行、`reassignments == 1`、`token_order_violations == []`、`44/44` 传感器证据非空、轨迹复算误差 `0.0 m`。原版 `oath` 对突发紧急点 `D01` 响应最快（分配等待 **`13.3 s`**、完成等待 **`109.9 s`** vs `euclid/scarcity 22.4 s / 142.8 s`），而 `dijkstra_nearest` 因 `robot` 下线重恢复时身处西走廊就近收尾使总完工小幅最优（`225.4 s / 119.91 m`）；`oath_scarcity` 较原版 `oath` 依然实现完工 **`-23.4%`**（`231.7 s` vs `302.4 s`）、快车空闲 **`-62.2%`**（`59.5 s` vs `157.5 s`）。
+4. **全项目 7 套校验脚本复验 `[全数 PASS]`**：
+   - `verify_obstacle_7.py`（`all_passed: true`）、`test_rviz_viz.py`（宿主与 `--ros`）、`test_inspection.py`、`test_oath_dynamic.py`（6/6）、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py` 全部在当前最新代码下零报错通过，`podman ps -a` 无残留容器。

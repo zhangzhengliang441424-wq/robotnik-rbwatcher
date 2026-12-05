@@ -26,8 +26,8 @@
 | `OATH-6a` | 动态 Gazebo 三模式对照 | 固定仿真时钟下的物理障碍、动态加单、优先级与上下线 | `DONE` | 协同收口（Review #003 PASS） | 无（已释放） | [PROGRESS.md](PROGRESS.md), [REVIEW.md](REVIEW.md) |
 | `OATH-6b` | 面向 R9 的 OATH 稀缺感知消融 | 类型分离、稀缺竞标惩罚和离线及 Gazebo 验证 | `DONE` | 协同收口（Review #004 PASS） | 无（已释放） | [PROGRESS.md](PROGRESS.md), [REVIEW.md](REVIEW.md) |
 | `OATH-6c` | 长距 AMCL 与论文扩展收口 | 受限离图近邻吸附恢复、AMCL 实机定位对照与 LTL-D*/LLM 评估 | `DONE` | 协同收口（Review #005 PASS） | 无（已释放） | [PROGRESS.md](PROGRESS.md), [REVIEW.md](REVIEW.md) |
-| `OATH-7a` | 障碍设备区展示场景与对照 | 变电站变压器间隔 10 点跨障夹具、离线与 Gazebo 四模式实测及对比图 | `READY_FOR_CODEX` | 待 Codex 认领 | 无（预计锁定 `practice/oath/fixtures/station-obstacle-showcase.csv`, `practice/oath/fixtures/obstacle-showcase-events.json`, `practice/oath/README.md`, `演示.sh`） | [AI_HANDOFF.md · 交接 #012](AI_HANDOFF.md) |
-| `OATH-7b` | RViz 分簇包络与首轮对照升级 | 修复 2 点巨圆/偏角中心，改为圆角胶囊/外扩凸包并叠加首轮分簇半透明外框 | `READY_FOR_CODEX` | 待 Codex 认领 | 无（授权锁定 `practice/oath_review/oath_rviz_viz.py`, `practice/oath_review/test_rviz_viz.py`, `practice/oath_review/oath_viz.rviz`） | [AI_HANDOFF.md · 交接 #012](AI_HANDOFF.md) |
+| `OATH-7a` | 障碍设备区展示场景与对照 | 变电站变压器间隔 10 点跨障夹具、离线与 Gazebo 四模式实测及对比图 | `DONE` | 协同收口（Antigravity 接管完结 + Review #006 PASS） | 无（已释放） | [AI_HANDOFF.md · 交接 #013](AI_HANDOFF.md) |
+| `OATH-7b` | RViz 分簇包络与首轮对照升级 | 修复 2 点巨圆/偏角中心，改为圆角胶囊/外扩凸包并叠加首轮分簇半透明外框 | `DONE` | 协同收口（Antigravity 接管完结 + Review #006 PASS） | 无（已释放） | [AI_HANDOFF.md · 交接 #013](AI_HANDOFF.md) |
 | `T0` | 早期基线梳理 | 全局项目架构梳理、功能现状核查与建立 `docs/` 协作机制 | `DONE` | Antigravity | 无（已释放） | 无 |
 | `T1`–`T5` | （已归档让位于 OATH 主线） | 早期通用策略框架规划（相关需求已并入 `OATH-2b`–`OATH-5`） | `ARCHIVED` | — | 无 | `T0` |
 
@@ -108,3 +108,5 @@
 - **2026-11-28**：Codex 完成 OATH-6c 的限距接图恢复、真实 AMCL 实跑和 LTL-D*/LLM 边界评估。八点通过，十二点保留 8/12 截止证据。交接 #010 请求独立复核。
 - **2026-11-28**：Antigravity 运行 [verify_amcl_6c.py](../practice/oath_review/verify_amcl_6c.py) 完成 `OATH-6c` 全量独立审计及全项目 5 套回归脚本全通过（审查报告 #005 `PASS`），正式将 `OATH-6c` 标为 `DONE` 并于 [AI_HANDOFF.md · 交接 #011](AI_HANDOFF.md) 发布项目核心复现结项验收回执（`OATH-1`–`OATH-6c` 全关闭）。
 - **2026-12-03**：针对用户现场实测指出的开阔区缺乏障碍、小点数分簇退化与 RViz 2 点巨圆偏置问题，Antigravity 完成真地图跨障选点几何排查，并将 `OATH-7a`（跨变压器 10 点障碍区展示场景）与 `OATH-7b`（RViz 胶囊包络 + 中心标签 + 首轮外框保留）置为 `READY_FOR_CODEX` 派发给 Codex（[AI_HANDOFF.md · 交接 #012](AI_HANDOFF.md)），同步交付六周循序渐进汇报指南 [WEEKLY_REPORT_PLAN.md](WEEKLY_REPORT_PLAN.md)。
+
+- **2026-12-05**：Codex 推进 `OATH-7a` / `OATH-7b` 途中额度耗尽，Antigravity 接管完成全部收口与实机验证：升级 RViz 炭灰低透底图、高对比色盘、`0.18 m` 胶囊/凸包线框、`0.58 m` 任务光环与 `[R1]` 首轮叠加标签，并扩展 `measure_amcl.py --mode` 与 `演示.sh [eight|obstacle] [mode]`（开跑前静候 1.5 s 缓存首轮）；为 `run_gazebo_dynamic.py` 增加可选 `--headless`（验证相机 `1280x720` 与 3D 激光 `16x900` 无头正常发布）及近障 `<= 5.0 m` 代价层递增探测，完成静态 10 点（`gazebo-static-v3`，四模式全 `10/10`、`oath_scarcity` `214.9 s` 最快）与动态 11 任务（`gazebo-dynamic-v4`，四模式全 `11/11`、`costmap 0 -> 34/38/49/35`）；同步确认 `mode=oath` 实时 7 个 `/oath/viz/*` 话题收齐（`clusters: 27`）并生成几何预览图；[verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py) 与全部 6 套宿主/容器回归均全数 PASS，提交审查报告 #006（`PASS`）与交接 #013，正式关闭 **`OATH-7a` / `OATH-7b`（`DONE`）** 并释放全部文件锁。

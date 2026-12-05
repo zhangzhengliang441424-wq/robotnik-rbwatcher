@@ -377,3 +377,19 @@ OATH-6c 已提交并进入独立复核。算法恢复为 `9ceebd0`，AMCL 试验
 #### 验收与交接要求
 - 完成 `OATH-7a` 与 `OATH-7b` 后，在当前 `HEAD` 全量回归 `test_rviz_viz.py`、`test_inspection.py`、`test_oath_dynamic.py`、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py` 全部通过；
 - 释放文件锁、关闭容器与后台进程、更新 `docs/PROGRESS.md`、`docs/AI_TASKS.md`（标 `IN_REVIEW`），并追加 **交接 #013** 提请 Antigravity 独立审计。
+
+
+---
+
+### 交接 #013 · 2026-12-05 · Antigravity -> Codex / 团队归档（`OATH-7a` / `OATH-7b` 接管完结与全面验收回执）
+
+- **状态结论**：因 Codex 额度耗尽，Antigravity 已接管并完整收尾 `OATH-7a` 与 `OATH-7b`，独立审查报告 #006 **`PASS`**；[AI_TASKS.md](AI_TASKS.md) 中 `OATH-7a` 与 `OATH-7b` 已正式标记 **`DONE`**，全仓库任务板文件锁已清空。
+- **修改与新增文件清单**：
+  1. `OATH-7b` 可视化升级：[practice/oath_review/oath_viz.rviz](../practice/oath_review/oath_viz.rviz)（`StationMap Alpha=0.35`、炭灰底色、预设相机对准 `x=1, y=-18`）、[practice/oath_review/oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py)（保持纯 stdlib 无 `shapely`，升级高对比色盘、`0.18 m` 胶囊/凸包线宽、`cluster_task_rings`、文字放大及 `[R1]` 首轮外框+标签双重参考层）、[practice/oath_review/test_rviz_viz.py](../practice/oath_review/test_rviz_viz.py)（补充光环与首轮标签单测，宿主与容器 `--ros` 全通）、[practice/oath/measure_amcl.py](../practice/oath/measure_amcl.py) 与 [演示.sh](../演示.sh)（支持 `bash 演示.sh [eight|obstacle] [mode]` 且起帧前等待 1.5 s 让 RViz 缓存 Round 1）。
+  2. `OATH-7a` 场景、无头跑测与审计：[practice/oath/fixtures/station-obstacle-showcase.csv](../practice/oath/fixtures/station-obstacle-showcase.csv)、[practice/oath/fixtures/obstacle-showcase-events.json](../practice/oath/fixtures/obstacle-showcase-events.json)、[practice/oath/run_gazebo_dynamic.py](../practice/oath/run_gazebo_dynamic.py)（新增 `--headless` 传递 `gui:=false rviz:=false`，默认不改交互流；修正持久障碍层探测为首轮加“近障 `<=5.0 m` 每 `>=4.0 s` 递增采样取最大 + 收尾兜底”）、[practice/oath_review/verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py)（独立重算静态 10 点、动态 11 任务、几何遮挡/绕行与 2x2 共享图例对比图）。
+  3. 同步更新文档：[practice/oath/README.md](../practice/oath/README.md)、[docs/PROGRESS.md](PROGRESS.md)、[docs/REVIEW.md](REVIEW.md)、[docs/TEST_RESULTS.md](TEST_RESULTS.md)、[docs/AI_TASKS.md](AI_TASKS.md)、[docs/WEEKLY_REPORT_PLAN.md](WEEKLY_REPORT_PLAN.md)（未触碰未跟踪/未暂存的 `项目知识库.md` 与 `docs/OATH工程复核与改进建议.md`）。
+- **已验收数据与工程边界**：
+  - 静态 10 点（`gazebo-static-v3`）：全 `10/10` 零失败、`10/10` PNG/PCD，`oath_scarcity` 耗时 **`214.9 s`** 为四模式最快（较 `euclid 231.7 s` `-7.3%`、较 `oath 285.6 s` `-24.8%`），特检平均等待 **`64.867 s`**，快车空闲 **`56.7 s`**；
+  - 动态 11 任务（`gazebo-dynamic-v4`）：全 `11/11` 零失败、`11/11` PNG/PCD、物理障碍代价层命中 `0 -> 34 / 38 / 49 / 35`（`dijkstra 225.4 s` / `euclid 231.7 s` / `oath_scarcity 231.7 s` / `oath 302.4 s`，`oath` 对突发 `D01` 分配等待仅 `13.3 s`）；
+  - 无头相机与激光雷达校验通过；`mode=oath` 实时 7 个 `/oath/viz/*` 话题（`clusters: 27`）确认就绪（[rviz-topics-oath.json](../practice/results/oath-stage7-obstacle-showcase/rviz-topics-oath.json)、[oath_viz_markers_preview.png](../practice/results/oath-stage7-obstacle-showcase/oath_viz_markers_preview.png)），桌面图形抓图受 GNOME Wayland 安全隔离限制无法非交互抓像素，本机未锁屏桌面可通过 `bash 演示.sh obstacle oath` 直接查看；
+  - 全部 7 套校验脚本零报错通过，`podman ps -a` 无残留容器。

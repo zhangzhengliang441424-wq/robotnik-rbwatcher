@@ -165,3 +165,20 @@ long="practice/results/oath-station-roadmap-20261128"
 `attempt_positions.csv` 用时间戳最接近执行终态的 Gazebo 位姿计算实际到点误差与 TF 偏差。试验时限内未全数完成时保留任务状态、轨迹、执行日志及已完成的采样文件，命令返回非零。
 
 起点接图逻辑位于 [core.py](core.py) 的 `Roadmap.robot_distance()` 和 [station_roadmap.py](station_roadmap.py) 的 `StationRoadmap.recovery_visible()`。在 [inspection.py](inspection.py) 的 `InspectionFleet.snapshot()` 可查看接图状态。运行后在 `events.jsonl` 搜索 `graph_snap`，可看到实际用恢复起点出价并取得任务的记录。
+
+### 障碍设备区十点演示
+
+在工程根目录运行 `bash 演示.sh obstacle [mode]`（默认 `oath`，可选 `euclid_nearest`、`dijkstra_nearest`、`oath`、`oath_scarcity`；默认八点入口仍为 `bash 演示.sh`）。该入口使用 Gazebo 真值定位（`truth_map_tf:=true`），先等待 1.5 秒待 RViz 分簇观察节点就绪后再启动任务，使首轮分簇外框与当前分簇同时可见并居中对准变压器走廊。
+
+无桌面或批量对照场景可在 `run_gazebo_dynamic.py` 追加 `--headless`（向平台追加 `gui:=false rviz:=false`；默认交互模式仍保持仅 `truth_map_tf:=true`）。十点静态与十一任务动态四模式对照（`gazebo-static-v3` 与 `gazebo-dynamic-v4`）及独立审计均已通过，每组输出目录需保持新名称：
+
+```bash
+py="$(realpath ../references/oath-env)/bin/python"
+sites=practice/oath/fixtures/station-obstacle-showcase.csv
+map=practice/results/oath-station-roadmap-20261128/occupancy.npz
+out=practice/results/oath-stage7-obstacle-showcase
+args=(--headless --sites "$sites" --map "$map" --timeout 600 --mode euclid_nearest --mode dijkstra_nearest --mode oath --mode oath_scarcity)
+"$py" -u practice/oath/run_gazebo_dynamic.py "${args[@]}" --static --out "$out/gazebo-static-v3"
+"$py" -u practice/oath/run_gazebo_dynamic.py "${args[@]}" --timeline practice/oath/fixtures/obstacle-showcase-events.json --out "$out/gazebo-dynamic-v4"
+"$py" practice/oath_review/verify_obstacle_7.py --static-subdir gazebo-static-v3 --dynamic-subdir gazebo-dynamic-v4
+```

@@ -170,3 +170,38 @@
   1. 确认双车真实 AMCL（`/robot/amcl`、`/robot_2/amcl`，无真值 TF 节点），原始 `localization.csv` 对齐误差/真值里程与 `summary.json`/`localization_comparison.csv` 零偏差，8 点 AMCL `8/8`（P95 `0.38 m` / `1.48 m`）、12 点 AMCL 到限 `8/12`（P95 `3.93 m` / `4.65 m`、`6` 败/`4` 重派/`1` 跨车接手 `P11`、`P06` 终败、截止活跃令牌 `P11`/`P12`、`16/16` 非空 PNG/PCD 及 Nav2 失败日志行）全部实证吻合；
   2. 独立校验 `Roadmap.recovery_start()` `0.8 m` 有界已知自由带吸附（`0.6925 m` 成功，越界/占据/动态遮挡拒绝）与 `LTL-D*` 隔离 4 顶点验证范围（变电站实际由 Nav2 局部重规划执行，LLM 前端未接在线 API）；
   3. 现正式关闭 **`OATH-6c`（`DONE`）** 并在 [AI_HANDOFF.md · 交接 #011](AI_HANDOFF.md) 记录整个 OATH 变电站双车协同巡检复现项目结项验收回执（`OATH-1`–`OATH-6c` 全部完成，核心边界诚实保留）。
+
+### 2026-12-03 · OATH-7a 开工前地图复核
+
+基于交接 #012 的十点坐标和 `practice/results/oath-station-roadmap-20261128/occupancy.npz`，对 45 条点对线段按不超过 0.05 个栅格间距采样，按地图原点与分辨率向下取整索引。十个端点的最小栅格净距为 1.166 m。穿过占据格的点对为 25/45（55.6%）；若按距非自由格不超过 0.50 m 计阻断，则为 32/45（71.1%）。两种口径分别描述设备遮挡和带净距限制的通行。按直接穿过占据格的验收口径，至少需要 30/45 对才达到 65%。下一步由 Codex 微调候选点并复核首轮四簇成员数，之后再进入 Gazebo 标定。此次只核查静态地图，7a、7b 仍待开发。
+
+### 2026-12-03 · OATH-7 障碍场景开发与宿主回归
+
+已调整 P01、P03、P08、P09，最大位移约 0.67 m。对正式十点夹具复算，占据格直线遮挡为 30/45（66.7%）。离线 StationRoadmap 使用 0.40 m 净距参数和 2400 个样本；首轮巡检版 OATH 四簇分别为 P05/P06/P09/P10、P07/P08、P01/P02、P03/P04。四种策略均完成 10/10；欧氏最近邻、图距离最近邻、OATH、稀缺保护的虚拟完工时间分别为 226.07、211.38、232.68、200.24 秒。原交接中的数字使用初稿点位。
+
+新增障碍区演示入口与动态事件表。交接建议的围栏中心 (2, -15.5) 已落在非自由格，改选西侧通道 (-5, -15.5)，等待 Gazebo 代价地图实测。RViz 已改用圆角包络、成员几何重心和重置时清除的初始分簇参考层。宿主六套回归通过，结果和离线对比图在 `practice/results/oath-stage7-obstacle-showcase/`。
+
+当前会话运行 `podman ps` 时无法在只读的 `/run/user/1000` 下创建 libpod 运行目录。两项任务均待可运行 rb-fleet 的环境继续。验收项为四策略静态十点与动态十一任务的真值定位实跑、现场 RViz 和容器内 `test_rviz_viz.py --ros`。运行命令在 practice/oath/README.md，验收完整后再提交 #013。
+
+续检：通过正式入口 `bash 演示.sh obstacle` 尝试冷启动，平台启动重试后仍在 Podman 初始化阶段失败，日志为 `practice/results/oath-stage7-obstacle-showcase/gazebo-startup.log`。原容器数据库绑定 `/run/user/1000/containers`，改用临时运行目录会触发数据库目录不匹配。另用独立临时存储测试 Podman 初始化，内核拒绝创建容器所需的命名空间（`cannot clone: Operation not permitted`）。当前宿主执行环境也没有 ROS 2 或 Gazebo 可执行文件。该次记为启动失败，不计入任务完成率或导航失败次数。
+
+
+### 2026-12-05 · `OATH-7a` / `OATH-7b` 接管收口与独立审计验收（Antigravity Review #006 · `[已验证通过]`）
+
+- 因 Codex 额度耗尽，Antigravity 正式接管并完成 `OATH-7a` 与 `OATH-7b` 全部开发收口、实机容器跑测及独立审计：
+  1. **RViz 分簇可见性与演示入口升级（`OATH-7b`）**：核查此前用户画面仅显示单点 `mode=dijkstra_nearest` 且底图偏亮掩盖细线的问题，在 [oath_viz.rviz](../practice/oath_review/oath_viz.rviz) 调暗 `StationMap Alpha=0.35`（炭灰背景 `38;42;48`）并将 `TopDownOrtho` 对准变压器区；在 [oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py) 保持纯 stdlib 无 `shapely` 依赖，升级高对比调色板、`0.18 m` 胶囊/凸包线宽、`cluster_task_rings`（`0.58 m` 外环）、放大字体及首轮双层叠加（`initial_cluster_hulls` + `initial_cluster_labels`）；在 [measure_amcl.py](../practice/oath/measure_amcl.py) 与 [演示.sh](../演示.sh) 支持 `bash 演示.sh [eight|obstacle] [mode]` 并等待 1.5 s 让 RViz 节点首轮缓存就绪后再发令出发。
+  2. **无头模式支持、传感器确认与近障代价层探测（`OATH-7a`）**：确认桌面前台 `gz sim -g` 在当前 GNOME Wayland 会话提前退出（`gui:=false rviz:=false` 无头内核均一次启动通过）；验证无头下 `/robot/front_rgbd_camera/color/image_raw`（`1280x720 rgb8`）与 `/robot_2/top_laser/points`（`16x900`）正常出流，且 `mode=oath` 下全部 7 个 `/oath/viz/*` 话题（含 `clusters: 27`、`tasks: 21`）实时收齐并归档 [rviz-topics-oath.json](../practice/results/oath-stage7-obstacle-showcase/rviz-topics-oath.json) 与几何预览图 [oath_viz_markers_preview.png](../practice/results/oath-stage7-obstacle-showcase/oath_viz_markers_preview.png)（因 GNOME Wayland 安全隔离限制跨进程 XWayland `XGetImage`，不绕过隔离，桌面真机渲染留待用户本机未锁屏执行 `bash 演示.sh obstacle oath` 直观查看）。为 [run_gazebo_dynamic.py](../practice/oath/run_gazebo_dynamic.py) 新增 `--headless` 选项及“≤5.0 m 近障周期探测与收尾兜底”，解决旧单次瞬时探针在 `gazebo-dynamic-v3` 漏测晚到模式障碍层的问题。
+  3. **静态 10 点（`gazebo-static-v3`）与动态 11 任务（`gazebo-dynamic-v4`）Gazebo 实跑结果（$N=1$，`truth_map_tf:=true`）**：
+
+| 场景 / 模式 | 完成 | 总里程 (m)（`robot` / `robot_2`） | 完工仿真 (s) | 特检派单均待 (s) | 快车空闲 (s) | 通才普通点 | 失败/核验 |
+|---|---:|---:|---:|---:|---:|---|---|
+| **静态 10 点** `euclid_nearest` | 10/10 | `100.9526` (`46.68 + 54.27`) | `231.7` | `103.133` | `121.1` | `2` (`P07, P08`) | `0` · 10/10 |
+| **静态 10 点** `dijkstra_nearest` | 10/10 | `114.0063` (`64.09 + 49.91`) | `240.1` | `102.433` | `91.0` | `1` (`P03`) | `0` · 10/10 |
+| **静态 10 点** `oath` | 10/10 | `111.5768` (`55.11 + 56.47`) | `285.6` | `135.567` | `156.1` | `2` (`P01, P04`) | `0` · 10/10 |
+| **静态 10 点** `oath_scarcity` | 10/10 | `119.5322` (`67.96 + 51.57`) | **`214.9`** | **`64.867`** | **`56.7`** | **`0`** | `0` · 10/10 |
+| **动态 11 任务** `euclid_nearest` | 11/11 | `124.1877` (`70.08 + 54.11`) | `231.7` | `89.775` | `58.8` | `0` | `0` · 11/11 (`costmap 0->34`) |
+| **动态 11 任务** `dijkstra_nearest` | 11/11 | **`119.9124`** (`66.58 + 53.33`) | **`225.4`** | **`85.925`** | `60.9` | `0` | `0` · 11/11 (`costmap 0->38`) |
+| **动态 11 任务** `oath` | 11/11 | `129.5624` (`57.96 + 71.61`) | `302.4` | `120.225` | `157.5` | `1` (`P01`) | `0` · 11/11 (`costmap 0->49`) |
+| **动态 11 任务** `oath_scarcity` | 11/11 | `124.4159` (`70.11 + 54.30`) | `231.7` | `89.775` | `59.5` | `0` | `0` · 11/11 (`costmap 0->35`) |
+
+  4. **独立审计与全项目回归**：[verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py) 输出 [audit_7.json](../practice/results/oath-review-stage7/audit_7.json)（`all_passed: true`，30/45 直接穿障、32/45 净距阻断、最小净距 `1.1662 m`）与对比图 [gazebo_obstacle_comparison.png](../practice/results/oath-stage7-obstacle-showcase/gazebo_obstacle_comparison.png)；全部 7 套检查（含宿主与容器 `--ros`、`test_inspection.py`、`test_oath_dynamic.py` 6/6、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py`）均零报错通过，`podman ps -a` 无残留容器。

@@ -244,3 +244,35 @@ python3 -u practice/oath_review/run_gazebo_mode.py --mode euclid_nearest --timeo
 2. **12 点长廊 AMCL 超时边界（`8/12`）**：400 s 墙钟到限止步（已完 `P02, P03, P04, P05, P07, P08, P09, P10`；终败 `P06` 3 次 `"Goal was in lethal cost"`；截止活跃 `robot -> P11`, `robot_2 -> P12`；`P01` 曾 `"Start occupied"` 退回 `pending`）；其中 `P11` 在 `robot_2` 首次 `"Goal was in lethal cost"` 后改派由 `robot` 跨车接手（**实机录得 `peer_reassignments = 1`**），`P03` 在 `Resulting plan has 0 poses in it.` 中止后重试成功。
 3. **受限 `0.8 m` 起点恢复单测 & `LTL-D*` 隔离试验**：`verify_amcl_6c.py` 独立验证已知空闲带 `0.6925 m`（`<= 0.8 m`）合法吸附、超半径与占据格拒绝、跨线加障失效（`passed: true`）；`LTL-D*` 已确认在 Jazzy 容器编译 `ltl2ba` 与 4 顶点最小绕行通过，**变电站全图未集成 `LTL-D*`、未启用在线 LLM API**。
 4. **全项目结项回归复验**：`test_inspection.py` + `test_oath_dynamic.py`（6/6 PASS）+ `verify_dynamic_6a.py` + `verify_scarcity_6b.py` + `verify_amcl_6c.py` **5 套脚本全数零报错通过**。
+
+
+---
+
+## 10. `OATH-7` 跨变压器障碍区（10 点静态 / 11 任务动态）与 RViz 分簇升级独立复核结果 `[已验证]`
+
+- **验证日期与方法**：2026-12-05；场景夹具 [station-obstacle-showcase.csv](../practice/oath/fixtures/station-obstacle-showcase.csv)（`P01–P10` 分布在变电站变压器阵列间隔，`30/45 = 66.7%` 直接穿障、`32/45 = 71.1%` 净距阻断、最小净距 `1.1662 m`）与 [obstacle-showcase-events.json](../practice/oath/fixtures/obstacle-showcase-events.json)（`t=15.4 s` `inject_obstacle [-5.0,-15.5]`、`t=20.3 s` `add_task D01`、`t=22.4 s` 提优 `high`、`t=35.0–43.4 s` `robot` 掉线重连）。Gazebo 实验均在 `truth_map_tf:=true`、`--headless`（`gui:=false rviz:=false`）、$N=1$ 单轮受控条件下完成，由 [verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py) 独立重算并落盘 [audit_7.json](../practice/results/oath-review-stage7/audit_7.json) 与对比图 [gazebo_obstacle_comparison.png](../practice/results/oath-stage7-obstacle-showcase/gazebo_obstacle_comparison.png)。
+
+### 10.1 离线 10 点静态基线 & Gazebo 静/动态四模式全量指标
+
+| 实验组别 / 模式 | 完成 | 总里程 (m)（`robot` / `robot_2`） | 完工 (s) | 特检派单均待 (s) | 特检完工均待 (s) | 快车空闲 (s) | 通才普通点 | 失败/障碍命中/核验 |
+|---|---:|---:|---:|---:|---:|---|---|---|
+| **离线 10 点** `euclid_nearest` | 10/10 | `98.8913` (`46.17 + 52.72`) | `220.90` | `98.40` | `143.37` | `118.57` | — | `0` · — |
+| **离线 10 点** `dijkstra_nearest` | 10/10 | `110.8837` (`61.33 + 49.55`) | `206.22` | `82.52` | `133.58` | `71.56` | — | `0` · — |
+| **离线 10 点** `oath` | 10/10 | `108.9080` (`54.53 + 54.38`) | `227.52` | `112.14` | `152.29` | `108.46` | — | `0` · — |
+| **离线 10 点** `oath_scarcity` | 10/10 | `114.8312` (`67.56 + 47.27`) | **`195.07`** | **`61.12`** | **`126.15`** | **`45.94`** | — | `0` · — |
+| **Gazebo 静态** `euclid_nearest` | 10/10 | **`100.9526`** (`46.68 + 54.27`) | `231.7` | `103.133` | `149.800` | `121.1` | `2` (`P07 P08`) | `0` · `10/10` 非空 |
+| **Gazebo 静态** `dijkstra_nearest` | 10/10 | `114.0063` (`64.09 + 49.91`) | `240.1` | `102.433` | `154.700` | `91.0` | `1` (`P03`) | `0` · `10/10` 非空 |
+| **Gazebo 静态** `oath` | 10/10 | `111.5768` (`55.11 + 56.47`) | `285.6` | `135.567` | `190.867` | `156.1` | `2` (`P01 P04`) | `0` · `10/10` 非空 |
+| **Gazebo 静态** `oath_scarcity` | 10/10 | `119.5322` (`67.96 + 51.57`) | **`214.9`** | **`64.867`** | **`137.900`** | **`56.7`** | **`0`** | `0` · `10/10` 非空 |
+| **Gazebo 动态** `euclid_nearest` | 11/11 | `124.1877` (`70.08 + 54.11`) | `231.7` | `89.775` | `149.100` | `58.8` | `0` | `0` · `0->34` · `11/11` |
+| **Gazebo 动态** `dijkstra_nearest` | 11/11 | **`119.9124`** (`66.58 + 53.33`) | **`225.4`** | **`85.925`** | **`143.675`** | `60.9` | `0` | `0` · `0->38` · `11/11` |
+| **Gazebo 动态** `oath` | 11/11 | `129.5624` (`57.96 + 71.61`) | `302.4` | `120.225` | `189.175` | `157.5` | `1` (`P01`) | `0` · `0->49` · `11/11` |
+| **Gazebo 动态** `oath_scarcity` | 11/11 | `124.4159` (`70.11 + 54.30`) | `231.7` | `89.775` | `149.100` | `59.5` | `0` | `0` · `0->35` · `11/11` |
+
+- 注：`gazebo-static-v3`、`gazebo-dynamic-v4` 全部一次启动成功（`start_attempts = 1`），`traj_cross_check_max_diff_m = 0.0 m`，静态 `40/40` 与动态 `44/44` 采样证据（`.png`/`.pcd`）全部解码非空；动态 4 组事件同步 `req_skew_s = 0.0 s`，`D01` 均由 `robot_2` 完成（`oath` 派单等待 **`13.3 s`** / 完成 **`109.9 s`** 最快）。
+
+### 10.2 实时传感器、RViz 7 话题与全套回归验收明细
+
+1. **无头真机传感器验证**：在 `truth_map_tf:=true gui:=false rviz:=false` 下确认 `/robot/front_rgbd_camera/color/image_raw`（`1280x720 rgb8`）与 `/robot_2/top_laser/points`（`16x900 PointCloud2`）均正常发布非空数据。
+2. **RViz 7 图层实时验证与几何预览**：在 `mode=oath` 下启动 [oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py) 与 [oath_viz.rviz](../practice/oath_review/oath_viz.rviz)，实时探测确认全部 7 个 `/oath/viz/*` 话题收齐（`clusters: 27`、`tasks: 21`、`roadmap: 3`、`assignments: 5`、`robots: 5`、`hud: 2`、`obstacles: 1`），记录于 [rviz-topics-oath.json](../practice/results/oath-stage7-obstacle-showcase/rviz-topics-oath.json)，并生成实时 Round-1 几何结构渲染图 [oath_viz_markers_preview.png](../practice/results/oath-stage7-obstacle-showcase/oath_viz_markers_preview.png)（4 簇清晰隔离无单点簇；GNOME Wayland 禁止非交互跨窗口 `XGetImage` 抓图）。
+3. **全项目 7 套验证脚本全通过**：[verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py)、[test_rviz_viz.py](../practice/oath_review/test_rviz_viz.py)（宿主与容器 `--ros`）、[test_inspection.py](../practice/oath/test_inspection.py)、[test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)（6/6）、[verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py)、[verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py)、[verify_amcl_6c.py](../practice/oath_review/verify_amcl_6c.py) 在当前代码下全数通过，`podman ps -a` 无残留容器。

@@ -22,7 +22,7 @@ Visualization Manager:
         Reliability Policy: Reliable
         History Policy: Keep Last
         Depth: 1
-      Alpha: 0.7
+      Alpha: 0.35
       Color Scheme: map
     - Class: rviz_default_plugins/RobotModel
       Name: RB-Watcher-A (robot)
@@ -140,6 +140,7 @@ Visualization Manager:
     Current:
       Class: rviz_default_plugins/TopDownOrtho
       Target Frame: robot_map
-      Scale: 18.0
-      X: 1.5
-      Y: -22.0
+      Angle: 0.0
+      Scale: 16.0
+      X: 1.0
+      Y: -18.0

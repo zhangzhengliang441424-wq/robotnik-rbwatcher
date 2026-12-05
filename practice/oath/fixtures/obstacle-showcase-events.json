@@ -1,0 +1,50 @@
+[
+  {
+    "at": 15,
+    "operation": "inject_obstacle",
+    "payload": {
+      "xy": [
+        -5.0,
+        -15.5
+      ],
+      "size": [
+        0.6,
+        0.6
+      ]
+    }
+  },
+  {
+    "at": 20,
+    "operation": "add_task",
+    "payload": {
+      "id": "D01",
+      "type": "special",
+      "xy": [
+        -5.0,
+        -25.5
+      ]
+    }
+  },
+  {
+    "at": 22,
+    "operation": "set_priority",
+    "payload": {
+      "id": "D01",
+      "priority": "high"
+    }
+  },
+  {
+    "at": 35,
+    "operation": "offline",
+    "payload": {
+      "robot": "robot"
+    }
+  },
+  {
+    "at": 43,
+    "operation": "online",
+    "payload": {
+      "robot": "robot"
+    }
+  }
+]

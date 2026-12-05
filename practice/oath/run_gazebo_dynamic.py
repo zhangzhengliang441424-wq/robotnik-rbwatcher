@@ -2,6 +2,7 @@
 import argparse
 import csv
 import json
+from math import hypot
 import os
 from pathlib import Path
 import subprocess
@@ -91,7 +92,8 @@ def observe_costmaps(folder, xy, phase):
 
 
 def run_mode(mode, timeline, options):
-    ready, attempts = start_fleet_and_wait(['truth_map_tf:=true'])
+    profile = ['truth_map_tf:=true', *(['gui:=false', 'rviz:=false'] if options.headless else [])]
+    ready, attempts = start_fleet_and_wait(profile)
     before = set(RESULTS_DIR.glob('oath-live-*'))
     trace = options.out / f'{mode}-bridge.log'
     env = dict(os.environ, OATH_SITES=str(options.sites.resolve()), OATH_MAP=str(options.map.resolve()))
@@ -120,6 +122,7 @@ def run_mode(mode, timeline, options):
         deadline = monotonic() + options.timeout
         last_note = -30
         after_cost = None
+        last_costmap_probe = -1e9
         while monotonic() < deadline:
             snap = state(folder)
             sim = snap['metrics']['sim_seconds']
@@ -134,6 +137,17 @@ def run_mode(mode, timeline, options):
                     print(f'[{mode}] {event["operation"]} at {sim:.1f}s', flush=True)
             if obstacle and after_cost is None and sim >= timeline[-1]['at'] + 2:
                 after_cost = observe_costmaps(folder, obstacle, 'after')
+                last_costmap_probe = sim
+            elif (obstacle and after_cost is not None and sum(after_cost.values()) == 0
+                  and sim - last_costmap_probe >= 4.0
+                  and snap.get('robots')
+                  and min(hypot(r['xy'][0] - obstacle[0], r['xy'][1] - obstacle[1])
+                          for r in snap['robots'].values()) <= 5.0):
+                probe_now = observe_costmaps(folder, obstacle, 'after')
+                after_cost = {k: max(after_cost.get(k, 0), probe_now.get(k, 0))
+                              for k in ('robot', 'robot_2')}
+                (folder / 'costmap-after.json').write_text(json.dumps(after_cost) + '\n')
+                last_costmap_probe = sim
             if sim - last_note >= 30:
                 print(f'[{mode}] {sim:.1f}s {snap["metrics"]["task_counts"]}', flush=True)
                 last_note = sim
@@ -144,6 +158,12 @@ def run_mode(mode, timeline, options):
             sleep(.4)
         else:
             raise TimeoutError(f'[{mode}] {options.timeout}s timeout, inspect {folder}')
+        if obstacle and (after_cost is None or sum(after_cost.values()) == 0):
+            probe_now = observe_costmaps(folder, obstacle, 'after')
+            base = after_cost or {}
+            after_cost = {k: max(base.get(k, 0), probe_now.get(k, 0))
+                          for k in ('robot', 'robot_2')}
+            (folder / 'costmap-after.json').write_text(json.dumps(after_cost) + '\n')
         ctl(operators, 'pause')
         ctl(operators, 'release')
         terminal = state(folder)['tasks']
@@ -180,6 +200,7 @@ def main():
     scenario.add_argument('--static', action='store_true', help='Run without timed interventions')
     parser.add_argument('--mode', choices=ALLOCATION_MODES, action='append')
     parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--headless', action='store_true')
     options = parser.parse_args()
     options.out = options.out.resolve()
     options.out.mkdir(parents=True, exist_ok=False)
