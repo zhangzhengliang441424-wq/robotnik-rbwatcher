@@ -25,6 +25,7 @@ for p in (str(REVIEW_DIR), str(OATH_DIR)):
         sys.path.insert(0, p)
 
 from analyze_live_run import audit_run  # noqa: E402
+from check_live import check_sample
 from core import Robot, Task  # noqa: E402
 from inspection import ALLOCATION_MODES, InspectionFleet  # noqa: E402
 from station_roadmap import StationRoadmap  # noqa: E402
@@ -32,11 +33,11 @@ from summarize_gazebo_bench import summarize_mode  # noqa: E402
 from verify_dynamic_6a import check_csv_match  # noqa: E402
 
 DEFAULT_STAGE7_DIR = REPO_ROOT / "practice" / "results" / "oath-stage7-obstacle-showcase"
-DEFAULT_ROADMAP_DIR = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-20261128"
+DEFAULT_ROADMAP_DIR = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-aligned"
 DEFAULT_SITES = OATH_DIR / "fixtures" / "station-obstacle-showcase.csv"
 DEFAULT_TIMELINE = OATH_DIR / "fixtures" / "obstacle-showcase-events.json"
 DEFAULT_UPSTREAM = REPO_ROOT.parent / "references" / "OATH_Planner"
-DEFAULT_OUT = REPO_ROOT / "practice" / "results" / "oath-review-stage7" / "audit_7.json"
+DEFAULT_OUT = DEFAULT_ROADMAP_DIR / "regression" / "audit_8_aligned.json"
 
 MODE_LABELS = {
     "euclid_nearest": "Euclid Nearest",
@@ -54,6 +55,9 @@ def audit_geometry_and_detours(
         occ = snap["occupancy"].copy()
         res = float(snap["resolution"])
         origin = snap["origin"].copy()
+        np.testing.assert_allclose(origin, [-10.371, -66.367, 0.0], rtol=0, atol=1e-8)
+        if str(snap["frame"]) != "robot_map" or occ.shape != (1549, 789):
+            raise ValueError("Unexpected fleet map frame or dimensions")
 
     clear = distance_transform_edt(np.pad(occ == 0, 1))[1:-1, 1:-1] * res
     with sites_csv.open(newline="", encoding="utf-8") as stream:
@@ -68,7 +72,7 @@ def audit_geometry_and_detours(
             y = a[1] + t * (b[1] - a[1])
             c = int(np.floor((x - origin[0]) / res))
             r = int(np.floor((y - origin[1]) / res))
-            if occ[r, c] != 0:
+            if occ[r, c] > 0:
                 return True
         return False
 
@@ -126,6 +130,7 @@ def audit_geometry_and_detours(
 
     passed = (
         min(clearances.values()) >= 1.1
+        and len(round1_oath_clusters) == 4
         and occ_blocked >= 30
         and min(len(g) for g in round1_oath_clusters) >= 2
         and len(disconnected) == 0
@@ -147,11 +152,12 @@ def audit_geometry_and_detours(
     }
 
 
-def audit_run_events(run_dir: Path, expected_tasks: int, dynamic: bool, obstacle_xy: list[float] | None) -> dict[str, Any]:
+def audit_run_events(run_dir: Path, sites: dict, timeline: list) -> dict[str, Any]:
     status = json.loads((run_dir / "status.json").read_text(encoding="utf-8"))
     events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     t0 = next(float(e["sim_s"]) for e in events if e.get("event") == "allocation")
 
+    actual_sites = {tid: (info["kind"], info["pickup"]) for tid, info in status["tasks"].items()}
     execs: dict[str, list[tuple[int, str]]] = {}
     succeeded: list[dict[str, Any]] = []
     seqs: dict[str, list[dict[str, Any]]] = {"robot": [], "robot_2": []}
@@ -160,6 +166,8 @@ def audit_run_events(run_dir: Path, expected_tasks: int, dynamic: bool, obstacle
         if kind == "executing":
             execs.setdefault(ev["task"], []).append((idx, ev["token"]))
         elif kind == "succeeded":
+            artifact = REPO_ROOT / "practice" / Path(ev["evidence"]).relative_to("/practice")
+            check_sample(artifact, status["tasks"][ev["task"]]["kind"])
             succeeded.append(ev)
             seqs.setdefault(ev["robot"], []).append(
                 {
@@ -184,9 +192,23 @@ def audit_run_events(run_dir: Path, expected_tasks: int, dynamic: bool, obstacle
         or (status["tasks"][e["task"]]["kind"] == 1 and e["evidence"].endswith(".png"))
         for e in succeeded
     )
+    # Ground truth comes directly from Gazebo dynamic_pose/info via amcl_pose_probe.py.
+    p05 = next((e for e in succeeded if e["task"] == "P05"), None)
+    world_xy = None
+    near_cabinet = False
+    if p05:
+        with (run_dir / "gazebo-poses.csv").open() as stream:
+            pose = min((r for r in csv.DictReader(stream) if r["robot"] == p05["robot"]),
+                       key=lambda r: abs(float(r["sim_s"]) - p05["sim_s"]), default=None)
+        if pose and abs(float(pose["sim_s"]) - p05["sim_s"]) <= 0.20:
+            x, y = float(pose["truth_x"]) - 19.0, float(pose["truth_y"]) + 6.0
+            world_xy = [x, y]
+            near_cabinet = 4.28 <= x <= 7.28 and -31.08 <= y <= -28.58
     gen_ord = [item["task"] for item in seqs.get("robot_2", []) if item["kind"] == 1]
 
     out: dict[str, Any] = {
+        "p05_world_xy": world_xy,
+        "p05_south_of_cabinet": near_cabinet,
         "succeeded_count": len(succeeded),
         "unique_succeeded_count": len({e["task"] for e in succeeded}),
         "token_order_violations": token_violations,
@@ -196,7 +218,7 @@ def audit_run_events(run_dir: Path, expected_tasks: int, dynamic: bool, obstacle
         "generalist_ordinary_ids": gen_ord,
     }
 
-    if dynamic:
+    if timeline:
         scheduled = json.loads((run_dir / "scheduled-events.json").read_text(encoding="utf-8"))
         cost_before = json.loads((run_dir / "costmap-before.json").read_text(encoding="utf-8"))
         cost_after = json.loads((run_dir / "costmap-after.json").read_text(encoding="utf-8"))
@@ -221,20 +243,25 @@ def audit_run_events(run_dir: Path, expected_tasks: int, dynamic: bool, obstacle
                                if d01_added and d01_done else None),
             obstacle_verified=(sum(cost_before.values()) == 0 and sum(cost_after.values()) > 0),
         )
-        inv_ok = out["obstacle_verified"] and out["d01_executed_by"] == "robot_2"
+        applied = [{k: event[k] for k in ("at", "operation", "payload")} for event in scheduled]
+        fence = next(event["payload"] for event in timeline if event["operation"] == "inject_obstacle")
+        actual_fences = [{k: obs[k] for k in ("xy", "size")} for obs in status["obstacles"]]
+        inv_ok = (out["obstacle_verified"] and out["d01_executed_by"] == "robot_2"
+                  and applied == timeline and actual_fences == [fence])
     else:
         inv_ok = True
 
     out["invariants_ok"] = (
-        len(succeeded) == len({e["task"] for e in succeeded}) == expected_tasks
+        actual_sites == sites and len(succeeded) == len({e["task"] for e in succeeded}) == len(sites)
         and len(token_violations) == 0
+        and near_cabinet
         and cap_ok
         and inv_ok
     )
     return out
 
 
-def audit_gazebo_table(csv_path: Path, expected_tasks: int, dynamic: bool, obstacle_xy: list[float] | None) -> dict[str, Any]:
+def audit_gazebo_table(csv_path: Path, sites: dict, timeline: list) -> dict[str, Any]:
     with csv_path.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     modes_out = {}
@@ -242,19 +269,20 @@ def audit_gazebo_table(csv_path: Path, expected_tasks: int, dynamic: bool, obsta
         mode = row["mode"]
         run_dir = (REPO_ROOT / row["run_dir"]).resolve()
         csv_check = check_csv_match(mode, run_dir, row)
-        ev_check = audit_run_events(run_dir, expected_tasks, dynamic, obstacle_xy)
+        ev_check = audit_run_events(run_dir, sites, timeline)
         ok = (
-            csv_check["matches_csv"]
+            csv_check["recomputed"]["recorded_mode"] == mode
+            and csv_check["matches_csv"]
             and csv_check["traj_cross_check_ok"]
             and csv_check["all_evidence_verified"]
-            and csv_check["recomputed"]["completed_tasks"] == expected_tasks
+            and csv_check["recomputed"]["completed_tasks"] == len(sites)
             and csv_check["recomputed"]["execution_failures"] == 0
             and ev_check["invariants_ok"]
         )
         modes_out[mode] = {"passed": ok, **csv_check, **ev_check}
 
     skew = {}
-    if dynamic and modes_out:
+    if timeline and modes_out:
         ops = [e["operation"] for e in next(iter(modes_out.values()))["scheduled_events"]]
         for idx, op in enumerate(ops):
             reqs = [modes_out[m]["scheduled_events"][idx]["requested_at"] for m in modes_out]
@@ -302,7 +330,7 @@ def make_comparison_figure(static_res: dict[str, Any], dynamic_res: dict[str, An
                             xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", fontsize=8)
     handles, leg_labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, leg_labels, loc="upper center", bbox_to_anchor=(0.5, 0.945), ncol=2, frameon=True, fontsize=9.5)
-    fig.suptitle("OATH-7 Substation Obstacle-Bay Showcase (10 Static / 11 Dynamic Tasks, N=1 Gazebo Truth-TF)",
+    fig.suptitle("OATH-8 Aligned Substation Obstacle-Bay Showcase (10 Static / 11 Dynamic Tasks, N=1 Gazebo Truth-TF)",
                  fontsize=12.5, fontweight="bold")
     fig.tight_layout(rect=[0, 0.02, 1, 0.91])
     out_png.parent.mkdir(parents=True, exist_ok=True)
@@ -317,18 +345,26 @@ def main() -> None:
     parser.add_argument("--sites", type=Path, default=DEFAULT_SITES)
     parser.add_argument("--timeline", type=Path, default=DEFAULT_TIMELINE)
     parser.add_argument("--upstream", type=Path, default=DEFAULT_UPSTREAM)
-    parser.add_argument("--static-subdir", default="gazebo-static-v3")
-    parser.add_argument("--dynamic-subdir", default="gazebo-dynamic-v4")
+    parser.add_argument("--static-subdir", default="gazebo-static-aligned")
+    parser.add_argument("--dynamic-subdir", default="gazebo-dynamic-aligned")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
 
     geom = audit_geometry_and_detours(args.roadmap_dir, args.sites, args.timeline, args.upstream)
-    static_gz = audit_gazebo_table(args.stage7_dir / args.static_subdir / "gazebo_static_benchmark.csv", 10, False, None)
+    with args.sites.open(newline="") as stream:
+        sites = {r["task"]: (2 if r["type"] == "special" else 1, [float(r["x"]), float(r["y"])])
+                 for r in csv.DictReader(stream)}
+    timeline = json.loads(args.timeline.read_text())
+    added = next(e["payload"] for e in timeline if e["operation"] == "add_task")
+    dynamic_sites = {**sites, added["id"]: (2 if added["type"] == "special" else 1, added["xy"])}
+    if len(sites) != 10 or len(dynamic_sites) != 11:
+        raise ValueError("Expected ten static sites and one additional dynamic task")
+    static_gz = audit_gazebo_table(args.stage7_dir / args.static_subdir / "gazebo_static_benchmark.csv", sites, [])
     dynamic_gz = audit_gazebo_table(
         args.stage7_dir / args.dynamic_subdir / "gazebo_dynamic_benchmark.csv",
-        11, True, geom["dynamic_obstacle_xy"],
+        dynamic_sites, timeline,
     )
-    fig_path = args.stage7_dir / "gazebo_obstacle_comparison.png"
+    fig_path = args.stage7_dir / args.dynamic_subdir / "gazebo_obstacle_comparison.png"
     make_comparison_figure(static_gz, dynamic_gz, fig_path)
 
     all_passed = geom["passed"] and static_gz["passed"] and dynamic_gz["passed"]

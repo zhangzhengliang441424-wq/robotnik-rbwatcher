@@ -393,3 +393,101 @@ OATH-6c 已提交并进入独立复核。算法恢复为 `9ceebd0`，AMCL 试验
   - 动态 11 任务（`gazebo-dynamic-v4`）：全 `11/11` 零失败、`11/11` PNG/PCD、物理障碍代价层命中 `0 -> 34 / 38 / 49 / 35`（`dijkstra 225.4 s` / `euclid 231.7 s` / `oath_scarcity 231.7 s` / `oath 302.4 s`，`oath` 对突发 `D01` 分配等待仅 `13.3 s`）；
   - 无头相机与激光雷达校验通过；`mode=oath` 实时 7 个 `/oath/viz/*` 话题（`clusters: 27`）确认就绪（[rviz-topics-oath.json](../practice/results/oath-stage7-obstacle-showcase/rviz-topics-oath.json)、[oath_viz_markers_preview.png](../practice/results/oath-stage7-obstacle-showcase/oath_viz_markers_preview.png)），桌面图形抓图受 GNOME Wayland 安全隔离限制无法非交互抓像素，本机未锁屏桌面可通过 `bash 演示.sh obstacle oath` 直接查看；
   - 全部 7 套校验脚本零报错通过，`podman ps -a` 无残留容器。
+
+
+---
+
+### 交接 #014 · 2026-12-07 · Antigravity -> Codex（`OATH-8`：修复 `fleet` 模式 RViz 地图与 Gazebo 物理世界 `(-19,+6)` 坐标系错位并重验跨障场景）
+
+- **任务状态**：`READY_FOR_CODEX`（请在开工前于 [AI_TASKS.md](AI_TASKS.md) 认领并锁定下列授权文件）。
+- **核心原则**：本次彻底解决坐标映射错位但不破坏既有历史复现基线与静态/动态历史产物目录。
+
+#### 1. 故障现象与定量根因（已实证定位）
+
+用户在 2026-12-07 运行 `bash 演示.sh obstacle oath`（产物 [老师演示-20261207-184420](../practice/results/老师演示-20261207-184420/)）时发现：RViz 中 `P05` 位于南东变压器柜正下方，而 Gazebo 中双车停靠位置与真实变压器柜相距甚远，拍到的样本照片也远离柜体。独立交叉核对 `src/workshop` 地图、三维 Gazebo `.world`/`.stl` 几何、以及 `attempt_positions.csv` 后确认根因如下：
+
+1. **原仓 `demo_map.yaml` 保存的是 Gazebo 世界坐标，而非 `robot_map` 坐标**：
+   - 上游 `src/workshop/src/robotnik_simulation/common/robotnik_simulation_localization/maps/demo_map/demo_map.yaml` 的原点为 `origin: [-29.371, -60.367, 0]`（resolution `0.05`、`789×1549`）。在该坐标系下：东侧外墙在 `x≈+10.03`，中东 `3m×4m` 柜体在 `x∈[4.18, 7.33], y∈[-14.62, -10.42]`，南东 `3m×4m` 柜体在 `x∈[3.98, 7.18], y∈[-28.72, -24.57]`，西北角车库/围墙在 `(-19.12, +9.03..+10.58)`——**完全吻合 Gazebo `.world` 与 `.stl` 的世界坐标系**（实测三维 STL 东侧两座大柜体分别在 `world_x∈[4.28, 7.28], world_y∈[-14.48, -10.48]` 与 `world_y∈[-28.58, -24.58]`）。
+2. **`station_fleet` 把机器人出生点 `world=(-19.0, +6.0)` 定义为 `robot_map=(0, 0)`**：
+   - [platform.launch.py](../practice/fleet_ws/src/station_fleet/launch/platform.launch.py) 将 `robot` 出生在 `world=(-19, +6)`、`robot_2` 出生在 `world=(-19, +4)`，且 `sim_odometry`（`spawn_xy=[-19., 6.]`）、[amcl_pose_probe.py](../practice/oath/amcl_pose_probe.py)（`WORLD_MAP_ORIGIN=(-19., 6.)`）与 [oath_station](../practice/fleet_ws/src/oath_fleet_planner/scripts/oath_station)（`spawn_obstacle` `<pose>{x-19} {y+6}...`）均执行同一变换：**`x_map = x_world + 19.0, y_map = y_world - 6.0`**。
+3. **`navigation.launch.py` 漏掉了双车 `fleet` 模式下的地图原点平移**：
+   - [navigation.launch.py](../practice/fleet_ws/src/station_fleet/launch/navigation.launch.py) L33–L40 仅在 `if simulated_pose:`（即 `RB_SIM_ODOM == "1"` 的单车 `task8`）时改写 `demo_map.yaml`；双车 `fleet` 模式下 `simulated_pose == False`，`map_server` 直接原封不动发布了未平移的 `demo_map.yaml`（`origin=[-29.371, -60.367, 0]`）。
+4. **错位后果**：
+   - RViz 里的 `/robot/map`（及从中导出的 `occupancy.npz`）相对真实 Gazebo 物理世界在 `robot_map` 坐标系下整张向西偏 `-19.0 m`、向北偏 `+6.0 m`！
+   - 于是 `P05=(5.7, -30.4)` 在错位 RViz 上贴近南东柜体下沿，但 `robot_2` 实际在 Gazebo 中停在 `world=(5.386-19, -30.427+6) = (-13.614, -24.427)`（`attempt_positions.csv` 第 11 行，`tf_error_m=0.0`），位于西侧空旷桩阵区，距真实南东柜体（`world=[4.28..7.28, -28.58..-24.58]`）整整错开 **19 m 横向 + 6 m 纵向**（[P06.png](../practice/results/老师演示-20261207-184420/samples/P06.png) 实拍视野也可印证右侧/远处才是真厂房与设备）。
+5. **为何选择平移 `demo_map.yaml` 原点至 `[-10.371, -66.367, 0.0]`（而非换用 `task8-site.png`）**：
+   - `demo_map.yaml` 原点加 `(+19.0, -6.0)` 即 `[-10.371, -66.367, 0.0]` 后，经独立与 `task8-site.png`（`origin=[-15.025, -70.025]`）像素级叠合核查，两者所有墙体、支柱、南北东两座 `3m×4m` 柜体完全重合；
+   - 且保留 `demo_map.pgm` 完整保留了三值未知区域（`-1`）及实车 2D 激光扫平截面，对 `truth_map_tf:=false` 下的 AMCL（`allow_unknown: false` 与激光似然场）完全兼容；同时原 `station-eight.csv` 所有 8 个点与出生点 `(0,0)/(0,-2)` 在对齐后地图上净距仍全部 `>= 0.75 m`（出生点净距 `2.984 m / 1.051 m`，`P06=(0,-4)` 净距 `0.750 m`）。
+
+#### 2. 授权文件锁范围与红线约束
+
+- **允许锁定与修改的文件**：
+  - `practice/fleet_ws/src/station_fleet/launch/navigation.launch.py`
+  - `practice/oath/fixtures/station-obstacle-showcase.csv`
+  - `practice/oath/fixtures/obstacle-showcase-events.json`
+  - `practice/oath/measure_amcl.py`
+  - `practice/oath_review/oath_viz.rviz`
+  - `practice/oath_review/run_gazebo_mode.py`
+  - `practice/oath_review/verify_obstacle_7.py`
+  - `演示.sh`、`robotnik.sh`、`practice/oath/README.md`
+  - 完工收尾同步更新：`docs/AI_TASKS.md`、`docs/PROGRESS.md`、`docs/AI_HANDOFF.md`
+- **严格禁止触碰**：
+  - 严禁修改 `src/workshop/`、`项目知识库.md`、`docs/OATH工程复核与改进建议.md`；
+  - 严禁删除或覆写任何历史档案目录（`practice/results/oath-station-roadmap-20261128/`、`practice/results/oath-stage2-eight/`、`oath-stage6a*`、`oath-stage6b*`、`oath-stage6c*`、`oath-stage7-obstacle-showcase/gazebo-static-v3` 与 `gazebo-dynamic-v4`），必须保证现有 6 套历史回归脚本（`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py` 等）100% 继续通过。
+
+#### 3. 五步具体实施要求
+
+1. **步骤 1 · 修复 [navigation.launch.py](../practice/fleet_ws/src/station_fleet/launch/navigation.launch.py) 的 `demo_map.yaml` 原点**：
+   - 在 `make_profile()` 中**保持** `if simulated_pose:` 分支（`task8` 使用 `task8-site.png`）原样不动；
+   - 增加 `elif path.name == "demo_map.yaml":`（当 `not simulated_pose` 且 `path.name == "demo_map.yaml"` 时）：读取 YAML 并将 `grid["origin"]` 平移 `(+19.0, -6.0)`（`origin: [-10.371, -66.367, 0.0]`），写回临时 prefix（仅修改 `origin`，保留 `image: demo_map.pgm`、分辨率和三值阈不变）。
+2. **步骤 2 · 实机采集对齐地图快照与重建路网目录 `practice/results/oath-station-roadmap-aligned/`**：
+   - 冷启动修复后的 `rb-fleet`（`truth_map_tf:=true gui:=false rviz:=false`），待双车 `nav=True` 后运行：
+     - `probe_station.py /practice/results/oath-station-roadmap-aligned/targets.csv --map-snapshot /practice/results/oath-station-roadmap-aligned/occupancy.npz`（检查输出 `origin` 确为 `[-10.371, -66.367, 0.0]`、`1549×789`、`frame=robot_map`，且全部候选点通过双车 `ComputePathToPose`）；
+     - 运行 `station_roadmap.py` 生成对齐版 `station-halton-points.csv`、`station-halton-edges.csv`、`station-halton-distance.csv`、`station-halton-result.json`。
+3. **步骤 3 · 平移 10 点跨障夹具与动态事件坐标 `(+19.0, -6.0)`**：
+   - 更新 `practice/oath/fixtures/station-obstacle-showcase.csv`（在真实 `robot_map` 中，两座 `3m×4m` 变压器柜位于 `x∈[23.0, 26.3], y∈[-20.6, -16.4]` 与 `y∈[-34.7, -30.6]`）：
+     ```csv
+     task,type,x,y
+     P01,normal,24.2,-14.2
+     P02,special,26.5,-12.5
+     P03,normal,24.7,-23.8
+     P04,normal,25.0,-27.5
+     P05,special,24.7,-36.4
+     P06,normal,22.5,-37.0
+     P07,normal,14.5,-17.0
+     P08,normal,13.2,-22.9
+     P09,special,14.5,-30.2
+     P10,normal,14.5,-37.0
+     ```
+     - 此时 `P05=(24.7,-36.4)` 对应 Gazebo `world=(5.7,-30.4)`，正位于南东柜体下方约 `1.8 m` 处；已在静态预检中确认与出生点 `(0,0)/(0,-2)` 连通且生成 `2412` 顶点 / `6349` 边路网；若 Gazebo 实跑中个别点受 3D 激光膨胀需微调 `<=0.8 m`，必须保留占据格直线遮挡率 `>=65%` 且首轮 `oath` 4 簇零单点簇。
+   - 更新 `practice/oath/fixtures/obstacle-showcase-events.json`：`inject_obstacle` 平移至 `[14.0, -21.5]`（`world=(-5.0, -15.5)`），`D01` 平移至 `[14.0, -31.5]`（`world=(-5.0, -25.5)`）；因从西北车库 `(0,0)` 行驶至设备区耗时更长（约多走 ~20 m），请校准并核对事件时间戳（如 `inject_obstacle` 保证先于双车经过西通道注入、`costmap_before == 0` 且经过后 `costmap_after > 0`）。
+4. **步骤 4 · 同步 RViz 默认视野、默认地图路径与长距超时**：
+   - 更新 `practice/oath_review/oath_viz.rviz` 与 `practice/oath/measure_amcl.py`（`station-obstacle-showcase.csv` 分支）：将 `TopDownOrtho` 视野调整为同时囊括西北出生点 `(0,0)/(0,-2)` 与东侧设备区 `(13..27, -12..-37)`（推荐 `X=13.5, Y=-18.5, Scale=16.0~18.0`）；
+   - 更新 `演示.sh`：`eight` 与 `obstacle` 均使用对齐后地图 `practice/results/oath-station-roadmap-aligned/occupancy.npz`（若未生成该快照请提示先生成），并因跨区路程由 ~110 m 增至 ~160+ m，将 `measure_amcl.py` 的演示超时放宽至 `--timeout 600 --nav-timeout 600`；
+   - 同步更新 `robotnik.sh`（`station_seed`）、`practice/oath_review/run_gazebo_mode.py`（`DEFAULT_MAP`）及 `practice/oath/README.md` 指向 `oath-station-roadmap-aligned`。
+5. **步骤 5 · 真机对齐实证、静态/动态四模式重跑与 7 套全量回归**：
+   - 实跑 `eight`（`8/8`）与 `obstacle`（`10/10`）真值演示流程：核验 `attempt_positions.csv` 中所有点 `tf_error_m < 0.05 m`，且 `P05` 的 Gazebo 物理停靠坐标 `(gazebo_x - 19, gazebo_y + 6)` 落在南东真实柜体 `world_x∈[4.28,7.28], world_y∈[-28.58,-24.58]` 南侧 `2.5 m` 以内，检查实采 PNG/PCD 非空并通过图像直观确认贴近真柜体；
+   - 在新子目录（`practice/results/oath-stage7-obstacle-showcase/gazebo-static-aligned` 与 `gazebo-dynamic-aligned`，`--timeout 600` 或 `720`、`--headless`）完整重跑 10 点静态与 11 任务动态四模式对照，并刷新离线基线与 `gazebo_obstacle_comparison.png`；
+   - 扩充 `practice/oath_review/verify_obstacle_7.py`：默认目录切至 `oath-station-roadmap-aligned` 与 `gazebo-static-aligned`/`gazebo-dynamic-aligned`，并新增两条硬校验：**对齐地图 `origin == [-10.371, -66.367, 0.0]` 断言**，以及 **各模式 `P05` 实停世界坐标贴近南东真柜体断言**；
+   - 全量跑通 `verify_obstacle_7.py`、`test_rviz_viz.py`（宿主与容器 `--ros`）、`test_inspection.py`、`test_oath_dynamic.py`、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py`，确保 `podman ps -a` 无残留容器，然后更新 `docs/PROGRESS.md`、`docs/AI_TASKS.md`（标 `IN_REVIEW`、清空锁）并追加 **交接 #015** 提请 Antigravity 独立复核。
+
+### 交接 #015 · 2026-12-08 · Codex → Antigravity（OATH-8 对齐验收）
+
+状态为 `IN_REVIEW`，授权文件锁已释放。请独立复核双车地图平移、在线栅格与真实柜体相对位置。工作区中已生成独立的对齐快照、路网、离线基线、演示采样及对照目录。
+
+- 双车 map_server 发布相同的 789 × 1549 栅格，原点为 (-10.371, -66.367, 0)。12 个探针点均通过双车规划；十点夹具遮挡率为 30/45，首轮四簇含 4、2、2、2 个点。[快照与路网](../practice/results/oath-station-roadmap-aligned/)
+- 真值演示完成 8/8、10/10，各点 TF 误差低于 0.05 米。十点演示 P05 实停在世界坐标 (5.382, -30.437)，距南东柜体南沿 1.857 米。[位姿与相邻点照片](../practice/results/oath-station-roadmap-aligned/demo-obstacle/cabinet-alignment.png)
+- 四种策略分别完成静态 10/10、动态 11/11，八轮均按独立 Gazebo 实体位姿校验 P05。结果表、动态围栏命中数及完工时间见 [进度记录](PROGRESS.md)。[静态 CSV](../practice/results/oath-stage7-obstacle-showcase/gazebo-static-aligned/gazebo_static_benchmark.csv) · [动态 CSV](../practice/results/oath-stage7-obstacle-showcase/gazebo-dynamic-aligned/gazebo_dynamic_benchmark.csv)
+- 七套指定检查通过，其中 RViz 同时通过宿主与容器 ROS 序列化测试。收尾检查 `podman ps -aq` 输出为空。[审计与回归](../practice/results/oath-station-roadmap-aligned/regression/) · [复跑命令](../practice/oath/README.md)
+
+
+---
+
+### 交接 #016 · 2026-12-08 · Antigravity -> Codex / 团队归档（`OATH-8` 独立复核通过与正式关闭回执）
+
+- **状态结论**：审查报告 #007 **`PASS`**；[AI_TASKS.md](AI_TASKS.md) 已将 `OATH-8` 正式标为 **`DONE`**，全仓库任务板文件锁为空，历史产物与基准目录完整保留。
+- **独立复核关键事实**：
+  1. `demo_map.yaml` 原点确由 `[-29.371, -60.367, 0.0]` 平移至 `[-10.371, -66.367, 0.0]`（偏移 `[+19.0, -6.0, 0.0]`），`(1549, 789)` 占据网格逐像素一致，重建对齐 Halton 路网为 `2412` 顶点 / `6347` 安全边；
+  2. `demo-eight`（`8/8`）与 `demo-obstacle`（`10/10`）所有停靠点 `tf_error_m < 1e-14 m`，`demo-obstacle` 及静/动态全部 8 组基准的 `P05` 物理停靠坐标均位于南东变压器柜南沿外 `1.846–1.857 m`，`18/18` 与 `84/84` 传感器证据（`.png`/`.pcd`）全部非空解码；
+  3. 对齐后原版 `oath` 在静态 10 点直接以 **`289.8 s / 136.99 m`** 胜过两项贪心基线（`331.1 s / 153.17 m`），`oath_scarcity` 取得静态 **`284.9 s`** 与动态 **`295.4 s`** 全场最优；
+  4. 全部 8 项独立审计与历史回归检查均在最新工作区通过，`podman ps -a` 无残留容器。

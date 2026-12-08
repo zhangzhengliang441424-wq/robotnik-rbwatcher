@@ -2,10 +2,15 @@
 set -eu
 cd -- "$(dirname -- "$0")"
 case "${1:-eight}" in
-    eight) sites=station-eight.csv; map_dir=oath-stage2-eight ;;
-    obstacle) sites=station-obstacle-showcase.csv; map_dir=oath-station-roadmap-20261128 ;;
+    eight) sites=station-eight.csv ;;
+    obstacle) sites=station-obstacle-showcase.csv ;;
     *) echo "用法：bash 演示.sh [eight|obstacle] [oath|oath_scarcity|dijkstra_nearest|euclid_nearest]" >&2; exit 2 ;;
 esac
+map=practice/results/oath-station-roadmap-aligned/occupancy.npz
+if [[ ! -f "$map" ]]; then
+    echo "请先按 practice/oath/README.md 生成对齐地图快照 $map" >&2
+    exit 1
+fi
 mode="${2:-oath}"
 case "$mode" in
     oath|oath_scarcity|dijkstra_nearest|euclid_nearest) ;;
@@ -20,7 +25,7 @@ echo "正在启动变电站。请保持终端打开，等地图出现，两台�
 v="$(realpath ../references/oath-env)/bin/python"
 rc=0
 "$v" -u practice/oath/measure_amcl.py --demo --mode "$mode" --sites "practice/oath/fixtures/$sites" \
-    --map "practice/results/$map_dir/occupancy.npz" --out "$out" || rc=$?
+    --map "$map" --timeout 600 --nav-timeout 600 --out "$out" || rc=$?
 if [[ -d "$out/samples" ]]; then
     echo "本轮照片和激光点云保存在 $PWD/$out/samples"
     xdg-open "$out/samples" >/dev/null 2>&1 &

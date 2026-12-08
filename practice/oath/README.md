@@ -39,19 +39,20 @@ mkdir "$dest"
 ## 变电站接入前的点位校验
 
 ```bash
-bash robotnik.sh start fleet
+mkdir -p practice/results/oath-station-roadmap-aligned
+bash robotnik.sh start fleet truth_map_tf:=true gui:=false rviz:=false
 bash robotnik.sh status fleet
-podman exec rb-fleet bash -lc 'source /practice/fleet_ws/install/setup.bash; python3 /practice/oath/probe_station.py /practice/results/oath-station-sites.csv'
+podman exec rb-fleet bash -lc 'source /practice/fleet_ws/install/setup.bash; python3 /practice/oath/probe_station.py /practice/results/oath-station-roadmap-aligned/targets.csv --map-snapshot /practice/results/oath-station-roadmap-aligned/occupancy.npz'
 ```
 
 两车 `nav=True` 时运行点位校验。输出路径须是新文件。脚本从实际占据栅格提取站内候选点，对每个点调用两台 Nav2 全局规划器。结果包含 8 个普通和 4 个特殊候选点。路径长度为规划距离，接入后需要使用导航结果和实际轨迹验证巡检到点与行驶距离。
 
-第二阶段地图预检可增加 `--map-snapshot /practice/results/station-occupancy.npz` 保存实际地图。回到宿主项目根目录，就可以从同一张地图和点位 CSV 生成无碰撞 Halton 路网。
+快照来自两台在线地图服务。fleet 中的世界点换算为 robot_map 时，坐标加上 (19, −6) 米。回到宿主项目根目录，就可以从同一张地图和点位 CSV 生成无碰撞 Halton 路网。
 
 ```bash
 ref="$(realpath ../references/OATH_Planner)"
 v="$(realpath ../references/oath-env)/bin/python"
-"$v" practice/oath/station_roadmap.py practice/results/station-occupancy.npz practice/results/oath-station-sites.csv "$ref" practice/results/station-roadmap-local
+"$v" practice/oath/station_roadmap.py practice/results/oath-station-roadmap-aligned/occupancy.npz practice/results/oath-station-roadmap-aligned/targets.csv "$ref" practice/results/oath-station-roadmap-aligned
 ```
 
 ## 在 Gazebo 运行 OATH 双车巡检
@@ -87,7 +88,7 @@ bash robotnik.sh oathctl release
 
 障碍坐标使用 `robot_map`，障碍会同时出现在 Gazebo 和 OATH 图中。带实体障碍的实验通过停止并重新启动双车场景重置。路径断连的任务显示 `blocked`，缺乏技能的任务显示 `impossible`。失败任务最多尝试 3 次，收到 Nav2 终态后才释放执行令牌。
 
-ROS 2 里 `/oath/command` 为控制服务，`/oath/status` 和 `/oath/roadmap` 是供可视化消费的最新 JSON 快照。数据在 `practice/results/oath-live-*/`，感知证据在 `practice/results/session-fleet-*/oath-evidence/`。默认取自 `practice/results/oath-station-roadmap-20261128/` 的地图快照及点位。也可以用 `OATH_MAP` 和 `OATH_SITES` 指定预检生成的其他地图与 CSV。
+ROS 2 里 `/oath/command` 为控制服务，`/oath/status` 和 `/oath/roadmap` 是供可视化消费的最新 JSON 快照。数据在 `practice/results/oath-live-*/`，感知证据在 `practice/results/session-fleet-*/oath-evidence/`。默认取自 `practice/results/oath-station-roadmap-aligned/` 的地图快照及点位。也可以用 `OATH_MAP` 和 `OATH_SITES` 指定预检生成的其他地图与 CSV。
 
 离线 MAPD 可用 `run.py --max-batch 1` 独立控制每批锁单数。实验的载货峰值约束仍由车辆容量决定。实际巡检路径采用无送货节点的开放序列 MILP，在宿主虚拟环境用 SciPy HiGHS 求解，Gazebo 容器继续使用原来的 ROS 和 Nav2。
 
@@ -151,10 +152,10 @@ v="$(realpath ../references/oath-env)/bin/python"
 out="practice/results/oath-amcl-$(date +%Y%m%d-%H%M%S)"
 "$v" -u practice/oath/measure_amcl.py \
   --sites practice/oath/fixtures/station-eight.csv \
-  --map practice/results/oath-stage2-eight/occupancy.npz \
+  --map practice/results/oath-station-roadmap-aligned/occupancy.npz \
   --out "$out/eight"
 
-long="practice/results/oath-station-roadmap-20261128"
+long="practice/results/oath-station-roadmap-aligned"
 "$v" -u practice/oath/measure_amcl.py \
   --sites "$long/targets.csv" --map "$long/occupancy.npz" \
   --out "$out/twelve" --timeout 600
@@ -170,15 +171,16 @@ long="practice/results/oath-station-roadmap-20261128"
 
 在工程根目录运行 `bash 演示.sh obstacle [mode]`（默认 `oath`，可选 `euclid_nearest`、`dijkstra_nearest`、`oath`、`oath_scarcity`；默认八点入口仍为 `bash 演示.sh`）。该入口使用 Gazebo 真值定位（`truth_map_tf:=true`），先等待 1.5 秒待 RViz 分簇观察节点就绪后再启动任务，使首轮分簇外框与当前分簇同时可见并居中对准变压器走廊。
 
-无桌面或批量对照场景可在 `run_gazebo_dynamic.py` 追加 `--headless`（向平台追加 `gui:=false rviz:=false`；默认交互模式仍保持仅 `truth_map_tf:=true`）。十点静态与十一任务动态四模式对照（`gazebo-static-v3` 与 `gazebo-dynamic-v4`）及独立审计均已通过，每组输出目录需保持新名称：
+无桌面或批量对照场景可在 `run_gazebo_dynamic.py` 追加 `--headless`（向平台追加 `gui:=false rviz:=false`；默认交互模式仍保持仅 `truth_map_tf:=true`）。十点静态与十一任务动态四模式对照（`gazebo-static-aligned` 与 `gazebo-dynamic-aligned`）与独立审计按以下命令运行，每组输出目录需保持新名称：
 
 ```bash
 py="$(realpath ../references/oath-env)/bin/python"
 sites=practice/oath/fixtures/station-obstacle-showcase.csv
-map=practice/results/oath-station-roadmap-20261128/occupancy.npz
+map=practice/results/oath-station-roadmap-aligned/occupancy.npz
 out=practice/results/oath-stage7-obstacle-showcase
+export OATH_RECORD_TRUTH=1  # 各轮保存 Gazebo 实体位姿，供 P05 停靠审计
 args=(--headless --sites "$sites" --map "$map" --timeout 600 --mode euclid_nearest --mode dijkstra_nearest --mode oath --mode oath_scarcity)
-"$py" -u practice/oath/run_gazebo_dynamic.py "${args[@]}" --static --out "$out/gazebo-static-v3"
-"$py" -u practice/oath/run_gazebo_dynamic.py "${args[@]}" --timeline practice/oath/fixtures/obstacle-showcase-events.json --out "$out/gazebo-dynamic-v4"
-"$py" practice/oath_review/verify_obstacle_7.py --static-subdir gazebo-static-v3 --dynamic-subdir gazebo-dynamic-v4
+"$py" -u practice/oath/run_gazebo_dynamic.py "${args[@]}" --static --out "$out/gazebo-static-aligned"
+"$py" -u practice/oath/run_gazebo_dynamic.py "${args[@]}" --timeline practice/oath/fixtures/obstacle-showcase-events.json --out "$out/gazebo-dynamic-aligned"
+"$py" practice/oath_review/verify_obstacle_7.py --static-subdir gazebo-static-aligned --dynamic-subdir gazebo-dynamic-aligned
 ```

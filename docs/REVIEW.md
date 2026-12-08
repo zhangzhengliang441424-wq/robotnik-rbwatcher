@@ -294,3 +294,26 @@ R1、R2、R3、R4、R5 和 R6 的实现与复测记录已补入 [PROGRESS.md](PR
      - 动态 11 任务（`inject_obstacle + D01(high) + offline/online`）：跨模式命令请求偏差 `req_skew_s == 0.0 s`，`D01` 全由 `robot_2` 执行、`reassignments == 1`、`token_order_violations == []`、`44/44` 传感器证据非空、轨迹复算误差 `0.0 m`。原版 `oath` 对突发紧急点 `D01` 响应最快（分配等待 **`13.3 s`**、完成等待 **`109.9 s`** vs `euclid/scarcity 22.4 s / 142.8 s`），而 `dijkstra_nearest` 因 `robot` 下线重恢复时身处西走廊就近收尾使总完工小幅最优（`225.4 s / 119.91 m`）；`oath_scarcity` 较原版 `oath` 依然实现完工 **`-23.4%`**（`231.7 s` vs `302.4 s`）、快车空闲 **`-62.2%`**（`59.5 s` vs `157.5 s`）。
 4. **全项目 7 套校验脚本复验 `[全数 PASS]`**：
    - `verify_obstacle_7.py`（`all_passed: true`）、`test_rviz_viz.py`（宿主与 `--ros`）、`test_inspection.py`、`test_oath_dynamic.py`（6/6）、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py` 全部在当前最新代码下零报错通过，`podman ps -a` 无残留容器。
+
+---
+
+## 2026-12-08 · Antigravity 独立代码审查与复核报告 #007（`OATH-8` 双车地图坐标系 `(+19,-6)` 对齐、实体柜体停靠校验与跨障四模式重标定）
+
+- **审查人**：Antigravity（独立审查与测试工程师）
+- **审查对象**：Codex `OATH-8` 工作区修改（[navigation.launch.py](../practice/fleet_ws/src/station_fleet/launch/navigation.launch.py)、[station-obstacle-showcase.csv](../practice/oath/fixtures/station-obstacle-showcase.csv)、[obstacle-showcase-events.json](../practice/oath/fixtures/obstacle-showcase-events.json)、[measure_amcl.py](../practice/oath/measure_amcl.py)、[oath_viz.rviz](../practice/oath_review/oath_viz.rviz)、[run_gazebo_mode.py](../practice/oath_review/run_gazebo_mode.py)、[verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py)、[robotnik.sh](../robotnik.sh)、[演示.sh](../演示.sh)、[practice/oath/README.md](../practice/oath/README.md)）
+- **总体审查结论**：**`PASS`（`OATH-8` 坐标系对齐、实体柜体停靠校验、静态/动态四模式全量复验与历史基线隔离全部通过，准予关闭 `OATH-8`）**
+
+### 一、逐项独立复核结论
+
+1. **双车地图原点 `(+19.0, -6.0)` 对齐补丁 `[已验证通过]`**：
+   - 核查 [navigation.launch.py](../practice/fleet_ws/src/station_fleet/launch/navigation.launch.py) diff：`make_profile()` 保持 `if simulated_pose:`（`task8`）分支原样不动，新增 `elif path.name == "demo_map.yaml":` 对 `origin` 仅施加 `[x + 19.0, y - 6.0, yaw]` 平移。
+   - 独立比对 [oath-station-roadmap-20261128/occupancy.npz](../practice/results/oath-station-roadmap-20261128/occupancy.npz) 与 [oath-station-roadmap-aligned/occupancy.npz](../practice/results/oath-station-roadmap-aligned/occupancy.npz)：原点由 `[-29.371, -60.367, 0.0]` 精确平移至 `[-10.371, -66.367, 0.0]`（偏移量 `[+19.0, -6.0, 0.0]`），栅格形状 `(1549, 789)` 与逐像素占据数组 `np.array_equal == True` 完全一致；重构 12 点 Halton 路网为 `2412` 顶点 / `6347` 安全边（[station-halton-result.json](../practice/results/oath-station-roadmap-aligned/station-halton-result.json)）。
+   - `src/workshop/` 保持 0 修改，历史目录 `oath-station-roadmap-20261128`、`oath-stage2-eight`、`oath-stage6a*`、`oath-stage6b*`、`oath-stage6c*`、`gazebo-static-v3`、`gazebo-dynamic-v4`、`项目知识库.md` 与 `docs/OATH工程复核与改进建议.md` 均完整未损。
+2. **实机演示、Gazebo 实体停靠与传感器取证校验 `[已验证通过]`**：
+   - `demo-eight`（`8/8`）与 `demo-obstacle`（`10/10`）所有点 TF 与 Gazebo 真值误差 `tf_error_m < 1e-14 m`；`demo-obstacle` 中 `P05` 物理停靠在世界坐标 `(5.382, -30.437)`，位于南东变压器柜（`world_x ∈ [4.28, 7.28]`, `world_y ∈ [-28.58, -24.58]`）南侧 **`1.857 m`**，相邻 `P06` 实拍图可见变电站立柱与变压器柜架构（[cabinet-alignment.png](../practice/results/oath-station-roadmap-aligned/demo-obstacle/cabinet-alignment.png)）。
+   - 全 8 轮对齐对照基准（`gazebo-static-aligned` + `gazebo-dynamic-aligned`）中 `P05` 物理停靠坐标均为 `world_x ∈ [5.380, 5.388], world_y ∈ [-30.437, -30.426]`（距南东柜体南沿 **`1.846–1.857 m`**），全部 `18/18` 演示样本与 `84/84` 基准采样（`.png` / `.pcd`）均通过 `check_sample()` 非空解码核验。
+3. **对齐后 10 点静态与 11 任务动态四模式机制复核（$N=1$，`truth_map_tf:=true`）`[已验证通过]`**：
+   - [verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py) 全新独立审计返回 `all_passed: true`：几何 `30/45 (66.7%)` 直接穿障、`32/45 (71.1%)` 净距阻断、最小净距 `1.1662 m`、首轮 `oath` 4 簇 `[['P05','P06','P09','P10'], ['P07','P08'], ['P01','P02'], ['P03','P04']]` 零单点簇、西通道围栏 `[14.0, -21.5]` 造成 `2` 对绕行（`+0.0815 m`，0 断连）。
+   - **对齐后核心算法反差更加显著**：由于出生点回到真实西北车库 `(0,0)/(0,-2)`（相对设备区新增 ~`20 m` 车库走廊接近路程），贪心基线（`euclid_nearest` 与 `dijkstra_nearest`）均把西北区的 `P07`/`P08` 拆分给两车，并将东北角 `P02` 遗留给慢车 `robot_2`（`0.25 m/s`）在末尾折返向北倒跑 ~`24 m`，导致静态耗时 **`331.1 s` / `153.17 m`**、动态 **`343.0 s`**；而**原版 `oath`** 通过首轮分簇把 `[P07, P08]` 与 `[P01, P02]` 整合成组消除折返，静态 10 点直接以 **`289.8 s / 136.99 m`** 全面胜出两项贪心基线（完工提速 **`-12.5%`**、总里程缩短 **`-10.6%`**）；在此之上 **`oath_scarcity`** 进一步拿静态 **`284.9 s / 135.93 m`**（`-14.0%`，特检等待由 `173.37 s` 降至 `119.93 s`）与动态 11 任务 **`295.4 s`**（较贪心快 **`-13.9%`**、较原版 `oath` 快 **`-22.9%`**、快车空闲降至 **`67.9 s`**）。
+4. **全套 8 项独立检查与容器状态 `[全数 PASS]`**：
+   - 同步跑通 `verify_obstacle_7.py`（`all_passed: true`）、`test_rviz_viz.py`（宿主与 `--ros` 容器）、`test_inspection.py`（`20261128` 与 `aligned` 两套路网均 PASS）、`test_oath_dynamic.py`（`6/6 PASS`）、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py`，且 `podman ps -a` 无任何残留容器。

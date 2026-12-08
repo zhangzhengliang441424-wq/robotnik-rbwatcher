@@ -276,3 +276,29 @@ python3 -u practice/oath_review/run_gazebo_mode.py --mode euclid_nearest --timeo
 1. **无头真机传感器验证**：在 `truth_map_tf:=true gui:=false rviz:=false` 下确认 `/robot/front_rgbd_camera/color/image_raw`（`1280x720 rgb8`）与 `/robot_2/top_laser/points`（`16x900 PointCloud2`）均正常发布非空数据。
 2. **RViz 7 图层实时验证与几何预览**：在 `mode=oath` 下启动 [oath_rviz_viz.py](../practice/oath_review/oath_rviz_viz.py) 与 [oath_viz.rviz](../practice/oath_review/oath_viz.rviz)，实时探测确认全部 7 个 `/oath/viz/*` 话题收齐（`clusters: 27`、`tasks: 21`、`roadmap: 3`、`assignments: 5`、`robots: 5`、`hud: 2`、`obstacles: 1`），记录于 [rviz-topics-oath.json](../practice/results/oath-stage7-obstacle-showcase/rviz-topics-oath.json)，并生成实时 Round-1 几何结构渲染图 [oath_viz_markers_preview.png](../practice/results/oath-stage7-obstacle-showcase/oath_viz_markers_preview.png)（4 簇清晰隔离无单点簇；GNOME Wayland 禁止非交互跨窗口 `XGetImage` 抓图）。
 3. **全项目 7 套验证脚本全通过**：[verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py)、[test_rviz_viz.py](../practice/oath_review/test_rviz_viz.py)（宿主与容器 `--ros`）、[test_inspection.py](../practice/oath/test_inspection.py)、[test_oath_dynamic.py](../practice/oath_review/test_oath_dynamic.py)（6/6）、[verify_dynamic_6a.py](../practice/oath_review/verify_dynamic_6a.py)、[verify_scarcity_6b.py](../practice/oath_review/verify_scarcity_6b.py)、[verify_amcl_6c.py](../practice/oath_review/verify_amcl_6c.py) 在当前代码下全数通过，`podman ps -a` 无残留容器。
+
+
+---
+
+## 11. `OATH-8` 地图坐标系对齐（`origin=[-10.371,-66.367,0]`）实机停靠与跨障四模式复验结果 `[已验证]`
+
+- **验证日期与修补内容**：2026-12-08；[navigation.launch.py](../practice/fleet_ws/src/station_fleet/launch/navigation.launch.py) 在双车 `fleet` 模式（`not simulated_pose`）对 `demo_map.yaml` 原点平移 `(+19.0, -6.0)` 至 `[-10.371, -66.367, 0.0]`（逐像素占据网格 `np.array_equal == True`），对应 10 点夹具 [station-obstacle-showcase.csv](../practice/oath/fixtures/station-obstacle-showcase.csv) 与事件表 [obstacle-showcase-events.json](../practice/oath/fixtures/obstacle-showcase-events.json) 同步平移至真实 `robot_map` 坐标。对齐版对比图见 [gazebo_obstacle_comparison.png](../practice/results/oath-stage7-obstacle-showcase/gazebo-dynamic-aligned/gazebo_obstacle_comparison.png)、物理贴柜图见 [cabinet-alignment.png](../practice/results/oath-station-roadmap-aligned/demo-obstacle/cabinet-alignment.png)。
+
+### 11.1 对齐后 10 点离线基线 & Gazebo 静态 10 点 / 动态 11 任务四模式对照（`N=1`，`truth_map_tf:=true`）
+
+| 实验组别 / 模式 | 完成 | 总里程 (m)（`robot` / `robot_2`） | 完工 (s) | 特检派单均待 (s) | 特检完工均待 (s) | 快车空闲 (s) | 通才普通点 | `P05` 距南东柜南沿 / 围栏命中 / 存证 |
+|---|---:|---:|---:|---:|---:|---|---|---|
+| **离线 10 点（对齐）** `euclid_nearest` | 10/10 | `147.0948` (`71.68 + 75.41`) | `309.65` | `153.41` | `219.51` | `154.28` | `1` (`P08`) | `0` 失败 · — |
+| **离线 10 点（对齐）** `dijkstra_nearest` | 10/10 | `147.0948` (`71.68 + 75.41`) | `309.65` | `153.41` | `219.51` | `154.28` | `1` (`P08`) | `0` 失败 · — |
+| **离线 10 点（对齐）** `oath` | 10/10 | `136.8618` (`67.55 + 69.31`) | `285.26` | `160.44` | `216.33` | `138.16` | `1` (`P01`) | `0` 失败 · — |
+| **离线 10 点（对齐）** `oath_scarcity` | 10/10 | **`134.9338`** (`67.55 + 67.39`) | **`277.55`** | **`120.09`** | **`207.08`** | **`130.45`** | `1` (`P01`) | `0` 失败 · — |
+| **Gazebo 静态** `euclid_nearest` | 10/10 | `153.1661` (`72.46 + 80.71`) | `331.1` | `173.367` | `241.267` | `168.0` | `1` (`P08`) | `1.856 m` · — · `10/10` |
+| **Gazebo 静态** `dijkstra_nearest` | 10/10 | `153.1588` (`72.48 + 80.68`) | `331.1` | `173.367` | `241.267` | `165.9` | `1` (`P08`) | `1.856 m` · — · `10/10` |
+| **Gazebo 静态** `oath` | 10/10 | `136.9866` (`67.18 + 69.81`) | `289.8` (**-12.5%**) | `158.900` | `217.233` | `138.6` | `1` (`P01`) | `1.846 m` · — · `10/10` |
+| **Gazebo 静态** `oath_scarcity` | 10/10 | **`135.9267`** (`67.31 + 68.62`) | **`284.9`** (**-14.0%**) | **`119.933`** | **`212.100`** | **`133.7`** | `1` (`P01`) | `1.857 m` · — · `10/10` |
+| **Gazebo 动态** `euclid_nearest` | 11/11 | `155.7301` (`73.17 + 82.56`) | `343.0` | `173.250` | `227.500` | `163.1` | `1` (`P08`) | `1.852 m` · `0->35` · `11/11` |
+| **Gazebo 动态** `dijkstra_nearest` | 11/11 | **`155.2589`** (`72.69 + 82.57`) | `343.0` | `173.250` | `227.500` | `168.0` | `1` (`P08`) | `1.851 m` · `0->36` · `11/11` |
+| **Gazebo 动态** `oath` | 11/11 | `162.5772` (`70.30 + 92.28`) | `382.9` | `199.500` | `267.400` | `217.0` | `1` (`P01`) | `1.850 m` · `0->25` · `11/11` |
+| **Gazebo 动态** `oath_scarcity` | 11/11 | `169.1935` (`98.68 + 70.51`) | **`295.4`** (**-13.9%**) | **`141.225`** | **`217.000`** | **`67.9`** | **`0`** | `1.857 m` · `0->27` · `11/11` |
+
+- **真值演示核验**：`demo-eight`（`8/8`）与 `demo-obstacle`（`10/10`，`P05` 实停世界坐标 `(5.382, -30.437)`，距南东柜体 `1.857 m`）全部 `tf_error_m < 1e-14 m`、18/18 采样非空可解码；全套 8 项独立审计与历史回归校验（含 `20261128` 与 `aligned` 两套路网 `test_inspection.py`）均零报错通过。

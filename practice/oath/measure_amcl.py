@@ -155,7 +155,7 @@ done
             layout = yaml.safe_load((PRACTICE / 'oath_review/oath_viz.rviz').read_text())
             view = layout['Visualization Manager']['Views']['Current']
             if args.sites.name == 'station-obstacle-showcase.csv':
-                view.update(X=1., Y=-15., Scale=14.)
+                view.update(X=13.5, Y=-18.5, Scale=16.)
             else:
                 view.update(X=0., Y=-1., Scale=36.)
             (output / 'demo.rviz').write_text(yaml.safe_dump(layout, sort_keys=False))

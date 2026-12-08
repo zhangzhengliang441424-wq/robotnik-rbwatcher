@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 RESULTS_DIR = REPO_ROOT / "practice" / "results"
 DEFAULT_ENV_PY = Path("/home/liang/文档/ChatGPT/作业：找项目/references/oath-env/bin/python3")
 DEFAULT_SITES = REPO_ROOT / "practice" / "oath" / "fixtures" / "station-eight.csv"
-DEFAULT_MAP = REPO_ROOT / "practice" / "results" / "oath-stage2-eight" / "occupancy.npz"
+DEFAULT_MAP = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-aligned" / "occupancy.npz"
 DEFAULT_CHECK_LIVE = REPO_ROOT / "practice" / "oath" / "check_live.py"
 DEFAULT_AUDIT = REPO_ROOT / "practice" / "oath_review" / "analyze_live_run.py"
 

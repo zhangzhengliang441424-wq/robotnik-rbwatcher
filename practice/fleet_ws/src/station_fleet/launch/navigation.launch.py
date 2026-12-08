@@ -38,6 +38,11 @@ def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=
                     grid.update(image=str(Path(share("station_fleet")) / "config/task8-site.png"),
                                 resolution=0.05, origin=[-15.025, -70.025, 0.0])
                     content = yaml.safe_dump(grid)
+            elif path.name == "demo_map.yaml":
+                grid = yaml.safe_load(content)
+                x, y, yaw = grid["origin"]
+                grid["origin"] = [x + 19.0, y - 6.0, yaw]
+                content = yaml.safe_dump(grid)
             if path.name in ("nav2_task.launch.py", "nav2_mission.launch.py"):
                 # Start the manager after the Jazzy node service endpoints have been discovered.
                 manager = ("lifecycle_manager_navigation" if path.name == "nav2_task.launch.py"

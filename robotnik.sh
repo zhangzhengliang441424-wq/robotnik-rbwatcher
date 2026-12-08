@@ -531,7 +531,7 @@ case ${1:-help} in
     oath)
         engine
         start_sim platform fleet
-        station_seed="$root/practice/results/oath-station-roadmap-20261128"
+        station_seed="$root/practice/results/oath-station-roadmap-aligned"
         station_map="${OATH_MAP:-$station_seed/occupancy.npz}"
         station_sites="${OATH_SITES:-$station_seed/targets.csv}"
         station_ref="${OATH_UPSTREAM:-$root/../references/OATH_Planner}"
@@ -568,8 +568,21 @@ case ${1:-help} in
         trap cleanup_oath EXIT
         "$runner" exec rb-fleet bash -lc '
             source /practice/fleet_ws/install/setup.bash
-            exec ros2 launch oath_fleet_planner station.launch.py "socket:=$1"
-        ' oath "/practice/$station_socket/planner.sock" ;;
+            if [[ "$3" == 1 ]]; then
+                # live.py creates the run directory while initializing the planner.
+                for ((attempt=0; attempt<300; attempt++)); do
+                    [[ -d "$2" ]] && break
+                    sleep .1
+                done
+                [[ -d "$2" ]] || exit 1
+                python3 /practice/oath/amcl_pose_probe.py "$2/gazebo-poses.csv" &
+                pose_pid=$!
+                trap "kill $pose_pid 2>/dev/null || true; wait $pose_pid 2>/dev/null || true" EXIT
+                ros2 launch oath_fleet_planner station.launch.py "socket:=$1"
+            else
+                exec ros2 launch oath_fleet_planner station.launch.py "socket:=$1"
+            fi
+        ' oath "/practice/$station_socket/planner.sock" "/practice/results/$(basename "$station_out")" "${OATH_RECORD_TRUTH:-0}" ;;
     oathctl)
         engine
         [[ $# -ge 2 ]] || { echo "用法: bash robotnik.sh oathctl 操作 [JSON]" >&2; exit 2; }

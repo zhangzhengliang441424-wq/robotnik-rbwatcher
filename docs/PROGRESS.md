@@ -205,3 +205,25 @@
 | **动态 11 任务** `oath_scarcity` | 11/11 | `124.4159` (`70.11 + 54.30`) | `231.7` | `89.775` | `59.5` | `0` | `0` · 11/11 (`costmap 0->35`) |
 
   4. **独立审计与全项目回归**：[verify_obstacle_7.py](../practice/oath_review/verify_obstacle_7.py) 输出 [audit_7.json](../practice/results/oath-review-stage7/audit_7.json)（`all_passed: true`，30/45 直接穿障、32/45 净距阻断、最小净距 `1.1662 m`）与对比图 [gazebo_obstacle_comparison.png](../practice/results/oath-stage7-obstacle-showcase/gazebo_obstacle_comparison.png)；全部 7 套检查（含宿主与容器 `--ros`、`test_inspection.py`、`test_oath_dynamic.py` 6/6、`verify_dynamic_6a.py`、`verify_scarcity_6b.py`、`verify_amcl_6c.py`）均零报错通过，`podman ps -a` 无残留容器。
+
+### OATH-8 · fleet 地图对齐与现场标定（2026-12-07）
+
+双车 map_server 的临时地图配置已按出生点平移。新旧快照的占据数组逐格相同，原点从 (-29.371, -60.367) 移至 (-10.371, -66.367)。双车地图均为 robot_map 下的 789 × 1549 栅格。12 个采集点均获两台 Nav2 规划器接受，据此生成 2412 顶点、6347 条安全边的路网。[采集日志](../practice/results/oath-station-roadmap-aligned/probe.log) · [路网结果](../practice/results/oath-station-roadmap-aligned/station-halton-result.json)
+
+真值定位演示分别完成 8/8 和 10/10，全部 18 份采样可解码，各点 TF 与实体位置误差均小于 0.05 m。十点演示 P05 实停世界坐标为 (5.382, -30.437)，位于南东柜体南侧 1.857 m。P05 采集点云，相邻普通点 P06 的照片可见站内立柱、支架及设备侧面。柜体距离按 Gazebo 同步位姿及模型边界计算。[八点停靠明细](../practice/results/oath-station-roadmap-aligned/demo-eight/attempt_positions.csv) · [十点停靠明细](../practice/results/oath-station-roadmap-aligned/demo-obstacle/attempt_positions.csv) · [P06 实拍](../practice/results/oath-station-roadmap-aligned/demo-obstacle/samples/P06.png)
+
+2026-12-08 完成对齐后静态与动态对照。每个策略、每个场景各运行一次。全部 84 项任务执行成功，PNG 与 PCD 均逐份解码，执行失败为零。动态事件沿用 15、20、22、35、43 秒时间表，各轮均观测到围栏代价层更新。12 月 7 日被中断的一轮保留为诊断档案，正式动态结果为四轮完整冷启动。
+
+| 策略 | 静态 10 点完工（仿真秒） | 动态 11 任务完工（仿真秒） | 围栏命中（前 → 后） | P05 距南沿，静态 / 动态（米） |
+|---|---:|---:|---:|---:|
+| euclid_nearest | 331.1 | 343.0 | 0 → 35 | 1.856 / 1.852 |
+| dijkstra_nearest | 331.1 | 343.0 | 0 → 36 | 1.856 / 1.851 |
+| oath | 289.8 | 382.9 | 0 → 25 | 1.846 / 1.850 |
+| oath_scarcity | 284.9 | 295.4 | 0 → 27 | 1.857 / 1.857 |
+
+[实体位姿与独立审计](../practice/results/oath-station-roadmap-aligned/regression/audit_8_aligned.json) · [对齐版四策略对比图](../practice/results/oath-stage7-obstacle-showcase/gazebo-dynamic-aligned/gazebo_obstacle_comparison.png) · [十点离线基线](../practice/results/oath-station-roadmap-aligned/offline/offline_static.csv)
+
+
+### `OATH-8` 独立审计复核回执（Antigravity Review #007 · `[已验证通过]`）
+
+- 2026-12-08：Antigravity 对交接 #015 提交内容完成逐项代码 diff、二进制栅格逐像素比对、实停坐标计算、18/18 与 84/84 采样文件解码核验，并全量重跑 `verify_obstacle_7.py`（`all_passed: true`）、`test_rviz_viz.py`（宿主及 `--ros` 容器）、`test_inspection.py`（`20261128` 与 `aligned` 双路网）、`test_oath_dynamic.py`（6/6）、`verify_dynamic_6a.py`、`verify_scarcity_6b.py` 与 `verify_amcl_6c.py`，**全部零报错通过且 `podman ps -a` 为空**（详见 [REVIEW.md · 报告 #007](REVIEW.md) 与 [TEST_RESULTS.md · 第 11 节](TEST_RESULTS.md)），现正式将 **`OATH-8` 标记为 `DONE`**。
