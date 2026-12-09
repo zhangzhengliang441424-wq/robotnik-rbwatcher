@@ -1,0 +1,66 @@
+diff --git a/simple_person_detector/detector_node.py b/simple_person_detector/detector_node.py
+index f060a7d..7f43bd2 100755
+--- a/simple_person_detector/detector_node.py
++++ b/simple_person_detector/detector_node.py
+@@ -55,6 +55,8 @@ class PersonDetectorNode(Node):
+         self.declare_parameter('scale', 1.05)
+         self.declare_parameter('downscale_factor', 1.0)
+         self.declare_parameter('detection_interval', 0.3)
++        self.declare_parameter('hit_threshold', 0.0)
++        self.declare_parameter('edge_margin', 0)
+ 
+         self.input_topic: str = self.get_parameter('input_topic').value
+         self.win_stride: Tuple[int, int] = self._tuple_param('win_stride', (8, 8))
+@@ -62,6 +64,10 @@ class PersonDetectorNode(Node):
+         self.scale: float = float(self.get_parameter('scale').value)
+         self.downscale_factor: float = max(float(self.get_parameter('downscale_factor').value), 0.1)
+         self.detection_interval: float = max(float(self.get_parameter('detection_interval').value), 0.0)
++        self.declare_parameter('require_worker_colors', False)
++        self.require_worker_colors = self.get_parameter('require_worker_colors').value
++        self.hit_threshold = float(self.get_parameter('hit_threshold').value)
++        self.edge_margin = max(int(self.get_parameter('edge_margin').value), 0)
+ 
+         # HOG detector
+         self.hog = cv2.HOGDescriptor()
+@@ -115,7 +121,8 @@ class PersonDetectorNode(Node):
+                 scale_back = cv_image.shape[1] / processed.shape[1]
+ 
+             rects, _ = self.hog.detectMultiScale(
+-                processed, winStride=self.win_stride, padding=self.padding, scale=self.scale
++                processed, hitThreshold=self.hit_threshold, winStride=self.win_stride,
++                padding=self.padding, scale=self.scale
+             )
+             scaled_rects: List[Tuple[int, int, int, int]] = []
+             for (x, y, w, h) in rects:
+@@ -124,6 +131,19 @@ class PersonDetectorNode(Node):
+                     y = int(y * scale_back)
+                     w = int(w * scale_back)
+                     h = int(h * scale_back)
++                if self.edge_margin:
++                    height, width = cv_image.shape[:2]
++                    edge = self.edge_margin
++                    if x < edge or y < edge or x + w > width - edge or y + h > height - edge:
++                        continue
++                if self.require_worker_colors:
++                    # The workshop worker wears a green shirt above blue trousers.
++                    region = cv_image[y:y+h, x:x+w]
++                    hsv = cv2.cvtColor(region, cv2.COLOR_BGR2HSV)
++                    shirt = cv2.inRange(hsv[:h*2//3], (32, 55, 20), (90, 255, 255))
++                    pants = cv2.inRange(hsv[h//3:], (92, 55, 20), (140, 255, 255))
++                    if min(cv2.countNonZero(shirt), cv2.countNonZero(pants)) < 0.014 * w * h:
++                        continue
+                 scaled_rects.append((x, y, w, h))
+ 
+             self.last_rects = scaled_rects
+@@ -171,8 +191,8 @@ def main(args=None) -> None:
+         pass
+     finally:
+         node.destroy_node()
+-        rclpy.shutdown()
++        rclpy.try_shutdown()
+ 
+ 
+ if __name__ == '__main__':
+-    main()
+\ No newline at end of file
++    main()

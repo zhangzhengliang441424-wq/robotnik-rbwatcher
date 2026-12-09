@@ -1,0 +1,12 @@
+diff --git a/src/behavior_tree_action_server.cpp b/src/behavior_tree_action_server.cpp
+index 2969ccb..2342a86 100644
+--- a/src/behavior_tree_action_server.cpp
++++ b/src/behavior_tree_action_server.cpp
+@@ -247,6 +247,7 @@ void BehaviorTreeActionServer::setInitialBlackboardValues(
+ 
+   for (size_t i = 0; i < waypoints.size(); ++i) {
+     const auto & p = waypoints[i];
++    blackboard->set("waypoint_" + std::to_string(i), p);
+     RCLCPP_INFO(this->get_logger(),
+       "Initial TargetWaypoint[%zu]: frame=%s pos=(%.3f, %.3f, %.3f) orient=(%.3f, %.3f, %.3f, %.3f)",
+       i,
