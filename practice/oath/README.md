@@ -1,5 +1,7 @@
 # OATH 独立复现
 
+> 想从零搭建巡检实验，先读 [分步指南](../../docs/EXPERIMENT_GUIDE.md)。要把新的论文方法接到同一套车队，读 [算法接口](../../docs/ALGORITHM_GUIDE.md)。无人机和共用场景见 [PX4 指南](../../docs/PX4.md)。本页保留取送货原型、原三模式命令与课堂演示。
+
 第一阶段复现任务分配。入口为 `run.py`。它基于同级参考仓库执行作者的 Halton、Dijkstra、聚类、CWA 和 MILP，并提供带实际载荷约束的论文模型实现。两种模式均以离散事件推进虚拟车辆。实验运行、接口和源码差异详见 [架构](../../docs/ARCHITECTURE.md) 和 [实验记录](../../docs/PROGRESS.md)。
 
 ## 给老师现场演示
@@ -16,7 +18,17 @@ bash 演示.sh
 
 ## 重跑
 
-在项目根目录执行。当前机器的参考仓库和 Python 虚拟环境已经就绪。换机器时，克隆下列固定提交，再在独立虚拟环境安装 [依赖锁](requirements.lock)。Gurobi 使用本机合法的受限非生产许可证，求解器无许可证时会报错。
+这段使用作者完整代码和 [独立依赖锁](requirements.lock)，与在线巡检的轻量环境分开。若还没有同级参考目录，在项目根目录执行以下准备命令。已有目录时先核对提交和虚拟环境，无需重复克隆。
+
+```bash
+mkdir -p ../references
+git clone https://github.com/NancyLi02/OATH_Planner.git ../references/OATH_Planner
+git -C ../references/OATH_Planner checkout --detach e92537df9adab63200cdb9e55116c73e2df90c23
+python3 -m venv ../references/oath-env
+../references/oath-env/bin/python -m pip install -r practice/oath/requirements.lock
+```
+
+Gurobi 使用本机合法的受限非生产许可证，求解器无许可证时会报错。
 
 ```bash
 ref="$(realpath ../references/OATH_Planner)"
@@ -111,6 +123,8 @@ podman exec -d rb-fleet bash -lc 'source /practice/fleet_ws/install/setup.bash; 
 ```
 
 ## 三模式动态 Gazebo 对照
+
+已运行 `bash robotnik.sh oath-setup` 的用户可直接用 `.run/oath-env/bin/python` 作为下面的 `v`。无窗口环境在命令后追加 `--headless --timeout 1200`。新版批跑只清理本轮创建的容器。已有 `rb-fleet` 时请先确认手上的实验是否可以结束。
 
 以下命令逐组启动新场景，以相同的 Gazebo 真值地图变换、地图快照、八点任务、速度、初始位姿和批次上限运行。每组到达终态后保存日志并关闭场景。请在已有双车任务结束后运行。
 
