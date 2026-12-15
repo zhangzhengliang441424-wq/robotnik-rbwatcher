@@ -9,8 +9,9 @@ from uuid import uuid4
 
 from air.plan import FlightPlan
 from allocation_api import cost_table
+from batch_plan import BACKENDS
 from demo import Replay
-from inspection import ALLOCATION_MODES, BASELINE_MODES
+from inspection import ALLOCATION_MODES
 from live import session_args, validate
 from model_air import ModelAircraft
 from prepare_station import CACHE, ROOT
@@ -241,21 +242,23 @@ def parser_for_lab():
             p.set_defaults(out=None, mode='oath', nav_timeout=420., decision_timeout=5.)
         else:
             session_args(p, required=False)
-            p.add_argument('--backend', choices=['model', 'sitl', 'gazebo'], default='model',
+            p.add_argument('--backend', choices=BACKENDS, default='model',
                            help='选择执行环境。plan 只读取对应配置，不启动仿真')
         if cmd == 'run':
             p.add_argument('--step', action='store_true', help='每次任务变化后暂停，仅离线模型')
     batch = sub.add_parser('batch', help='批量对照，可组合多个场景、算法和种子')
-    batch.add_argument('cases', nargs='+')
-    batch.add_argument('--modes', nargs='+', choices=ALLOCATION_MODES, default=list(BASELINE_MODES))
+    batch.add_argument('cases', nargs='*', help='一个或多个场景名，也可改用 --config')
+    batch.add_argument('--config', type=Path, help='批次 YAML。命令行指定的种子、算法、后端和派单上限优先')
+    batch.add_argument('--dry-run', action='store_true', help='预览轮数与实验条件，不启动执行器')
+    batch.add_argument('--modes', nargs='+', choices=ALLOCATION_MODES)
     batch.add_argument('--allocator', action='append', default=[], help='可多次添加独立算法')
-    batch.add_argument('--seeds', nargs='+', type=int, default=[42])
+    batch.add_argument('--seeds', nargs='+', type=int)
     batch.add_argument('--max-batch', type=int, help='覆盖每轮每车任务上限，默认读取各场景 YAML')
     batch.add_argument('--program')
     batch.add_argument('--out', type=Path)
     batch.add_argument('--upstream', type=Path)
     batch.add_argument('--decision-timeout', type=float, default=5.)
-    batch.add_argument('--backend', choices=['model', 'sitl', 'gazebo'], default='model')
+    batch.add_argument('--backend', choices=BACKENDS)
     replay = sub.add_parser('trace', help='按派单顺序只读回看已保存的实验')
     replay.add_argument('folder', type=Path)
     replay.add_argument('--step', action='store_true', help='逐次查看任务变化')
@@ -276,6 +279,7 @@ def main():
         print('场景', ', '.join(p.stem for p in sorted(EXPERIMENTS.glob('*.yaml'))))
         print('内置分配算法', ', '.join(ALLOCATION_MODES))
         print('独立分配算法示例', MATCHING)
+        print('三算法批次示例', EXPERIMENTS / 'batches/three.yaml')
     elif args.command == 'inspect':
         inspect_case(args)
     elif args.command == 'plan':

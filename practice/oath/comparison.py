@@ -7,10 +7,9 @@ from hashlib import sha256
 from pathlib import Path
 from statistics import mean, stdev
 
+from batch_plan import BatchPlan
 from check_live import audit
-from program import resolve
 from reporting import render
-from scenario import Scenario
 
 
 def fingerprint(data):
@@ -118,30 +117,30 @@ def describe(row):
 
 def batch(args, execute, default_output):
     """Run the Cartesian product, checkpoint after each trial and return failure if any row fails."""
+    plan = BatchPlan.load(args)
+    if args.dry_run:
+        plan.preview()
+        return
     folder = (args.out or default_output).resolve()
-    methods = [(mode, None) for mode in args.modes]
-    methods.extend(('external', path) for path in args.allocator)
-    identities = [resolve(p)[0] if p else m for m, p in methods]
-    scenarios = [Scenario.load(name) for name in args.cases]
-    for values in (identities, args.seeds, [s.name for s in scenarios]):
-        if len(values) != len(set(values)):
-            raise ValueError('批次中存在重复的算法、种子或场景名')
-    if args.backend == 'sitl' and any(s.flight is None for s in scenarios):
-        raise ValueError('PX4 软件在环只适用于空地场景')
     folder.mkdir(parents=True, exist_ok=False)
+    (folder / 'batch.json').write_text(json.dumps(plan.describe(), indent=2, ensure_ascii=False) + '\n')
     print('批量实验', folder, flush=True)
     rows = []
-    for scenario in scenarios:
-        for seed in args.seeds:
-            for (mode, allocator), identity in zip(methods, identities):
+    for scenario in plan.cases:
+        for seed in plan.seeds:
+            for mode, allocator, identity in plan.methods:
                 path = folder / f'{scenario.name}-{seed}-{identity[:16]}'
                 trial = Namespace(command='run', case=scenario.file, seed=seed, out=path,
-                                  program=args.program, upstream=args.upstream, backend=args.backend,
+                                  program=args.program, upstream=args.upstream, backend=plan.backend,
                                   allocator=allocator, mode=mode if not allocator else 'oath',
                                   step=False, decision_timeout=args.decision_timeout, nav_timeout=420.,
-                                  max_batch=getattr(args, 'max_batch', None))
+                                  max_batch=plan.max_batch)
                 try:
-                    row = measure(execute(trial, quiet=True))
+                    result = execute(trial, quiet=True)
+                    row = measure(result)
+                    config = json.loads((result / 'run.json').read_text())
+                    if row['algorithm'] != identity or config.get('program_sha256') != plan.program_digest:
+                        raise ValueError('运行期间算法或任务程序发生变化，请固定版本后重试')
                     if allocator:
                         row['module'] = Path(allocator).stem if len(str(allocator)) != 64 else '已安装算法'
                     print(describe(row), flush=True)

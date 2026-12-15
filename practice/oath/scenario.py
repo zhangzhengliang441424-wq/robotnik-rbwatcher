@@ -20,7 +20,10 @@ class StrictLoader(yaml.SafeLoader):
 
 
 def document(path, required, optional=()):
-    data = yaml.load(path.read_text(), Loader=StrictLoader)
+    try:
+        data = yaml.load(path.read_text(), Loader=StrictLoader)
+    except yaml.YAMLError as exc:
+        raise ValueError(f'Invalid YAML in {path}: {exc}') from exc
     if not isinstance(data, dict) or not required <= set(data) <= required.union(optional):
         raise ValueError(f'{path} must include {sorted(required)}, optional {sorted(optional)}')
     return data

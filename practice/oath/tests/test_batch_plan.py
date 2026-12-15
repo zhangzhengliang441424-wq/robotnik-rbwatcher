@@ -1,0 +1,60 @@
+"""Batch declarations are data. A preview has no file, program or flight side effects."""
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
+
+from batch_plan import BatchPlan
+from comparison import batch
+from lab import parser_for_lab
+from scenario import EXPERIMENTS
+
+EXAMPLE = EXPERIMENTS / 'batches/three.yaml'
+
+
+class BatchPlanTests(unittest.TestCase):
+    def args(self, *args):
+        return parser_for_lab().parse_args(['batch', *map(str, args)])
+
+    def test_file_and_old_flags_describe_the_same_12_trials(self):
+        plan = BatchPlan.load(self.args('--config', EXAMPLE))
+        original = BatchPlan.load(self.args('ground', 'air-ground', '--seeds', 42, 43))
+        self.assertEqual(plan, original)
+        self.assertEqual(plan.describe()['trials'], 12)
+        self.assertEqual(BatchPlan.load(self.args('ground')).seeds, (42,))
+
+    def test_preview_overrides_file_and_never_imports_plugin(self):
+        with TemporaryDirectory() as path:
+            allocator = Path(path) / 'mock.py'
+            allocator.write_text("raise RuntimeError('do not import')\ndef allocate(snapshot): return {}")
+            args = self.args('--config', EXAMPLE, '--backend', 'gazebo', '--seeds', 59,
+                             '--modes', 'oath', '--max-batch', 2, '--allocator', allocator, '--dry-run')
+            plan = BatchPlan.load(args)
+            self.assertEqual((plan.seeds, plan.backend, plan.max_batch), ((59,), 'gazebo', 2))
+            self.assertEqual(plan.describe()['trials'], 4)
+            execute, out, stream = Mock(), Path(path) / 'never', StringIO()
+            with redirect_stdout(stream):
+                batch(args, execute, out)
+            self.assertIn('共 4 轮', stream.getvalue())
+            self.assertIn('mock', stream.getvalue())
+            execute.assert_not_called()
+            self.assertFalse(out.exists())
+            with self.assertRaisesRegex(ValueError, 'decide'):
+                BatchPlan.load(self.args('ground', '--program', allocator))
+
+    def test_reject_mixed_or_ambiguous_inputs(self):
+        for args in [(), ('ground', '--config', EXAMPLE), ('ground', 'ground'),
+                     ('ground', '--seeds', 0, 0), ('ground', '--seeds', -1),
+                     ('ground', '--backend', 'sitl'), ('ground', '--max-batch', 0)]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                BatchPlan.load(self.args(*args))
+
+    def test_reject_invalid_or_executable_config(self):
+        with TemporaryDirectory() as folder:
+            file = Path(folder) / 'trial.yaml'
+            for extra in ('seeds: [7]', 'program: module.py', 'backend: field', 'max_batch: true'):
+                file.write_text('version: 1\ncases: [ground]\nmodes: [oath]\nseeds: [42]\n' + extra)
+                with self.subTest(extra=extra), self.assertRaises(ValueError):
+                    BatchPlan.load(self.args('--config', file))

@@ -16,15 +16,20 @@ PACKET = 128 * 1024
 API_VERSION = 1
 
 
-def source_bytes(path):
+def source_bytes(path, entry=None):
     code = path.read_bytes()
     if len(code) > 1_000_000:
         raise ValueError('Program exceeds 1 MB')
-    tree = ast.parse(code)
-    if not any(isinstance(node, ast.FunctionDef) and node.name in ('decide', 'allocate')
-               for node in tree.body):
+    try:
+        tree = ast.parse(code, filename=str(path))
+        compile(tree, str(path), 'exec')
+    except SyntaxError as exc:
+        raise ValueError(f'{path.name} line {exc.lineno}: {exc.msg}') from exc
+    functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+    if entry and entry not in functions:
+        raise ValueError(f'{path.name} requires a top-level function {entry}(snapshot)')
+    if not functions.intersection(('decide', 'allocate')):
         raise ValueError('Define a top-level function decide(snapshot) or allocate(snapshot)')
-    compile(tree, str(path), 'exec')
     return code
 
 
@@ -44,14 +49,14 @@ def install(path, root=PROGRAMS):
     return digest
 
 
-def resolve(program, root=PROGRAMS):
+def resolve(program, root=PROGRAMS, *, entry=None):
     key = str(program)
     if re.fullmatch('[0-9a-f]{64}', key):
-        code = source_bytes(root / f'{key}.py')
+        code = source_bytes(root / f'{key}.py', entry)
         if sha256(code).hexdigest() != key:
             raise ValueError('Installed program hash mismatch')
         return key, code
-    code = source_bytes(Path(program))
+    code = source_bytes(Path(program), entry)
     return sha256(code).hexdigest(), code
 
 
@@ -82,7 +87,7 @@ class LocalModule:
     filename = 'algorithm'
 
     def __init__(self, program, directory, timeout=3.):
-        self.digest, code = resolve(program)
+        self.digest, code = resolve(program, entry=self.entry)
         path = directory / f'{self.filename}.py'
         with path.open('xb') as stream:
             stream.write(code)
