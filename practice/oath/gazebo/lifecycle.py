@@ -71,6 +71,12 @@ class FleetWorld:
         if identifier:
             # A different session might have acquired the name in the meantime.
             subprocess.run([self.engine, 'stop', identifier], check=True, timeout=90, capture_output=True)
+            # --rm can still be deleting a large writable layer after stop has returned.
+            deadline = monotonic() + 120
+            while owner(self.engine, self.token) == identifier:
+                if monotonic() >= deadline:
+                    raise TimeoutError('仿真已停止，但容器名称仍被本次实验占用。请检查容器引擎')
+                sleep(.5)
         self.token = None
 
     def start_and_wait(self, profile_args, ready_timeout=180):

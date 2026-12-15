@@ -50,11 +50,13 @@ class WorkshopTests(unittest.TestCase):
     def test_cleanup_uses_immutable_id_once(self):
         world = FleetWorld('docker')
         world.token = 'mine'
-        with patch('gazebo.lifecycle.owner', return_value='a' * 64), \
+        with patch('gazebo.lifecycle.owner', side_effect=['a' * 64, 'a' * 64, None]), \
+                patch('gazebo.lifecycle.sleep') as wait, \
                 patch('gazebo.lifecycle.subprocess.run') as runner:
             world.close()
             world.close()
             runner.assert_called_once()
+            wait.assert_called_once_with(.5)
             self.assertEqual(runner.call_args.args[0], ['docker', 'stop', 'a' * 64])
 
     def test_scenario_selects_world_and_keeps_overrides(self):
