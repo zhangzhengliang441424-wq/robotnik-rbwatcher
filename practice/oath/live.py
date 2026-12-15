@@ -3,6 +3,7 @@ import argparse
 import json
 from math import isfinite
 import os
+import re
 from pathlib import Path
 import signal
 import socketserver
@@ -13,12 +14,15 @@ from session import Experiment
 from station_config import CONFIG
 
 
-def session_args(parser):
-    parser.add_argument('--upstream', type=Path, required=True)
-    parser.add_argument('--out', type=Path, required=True)
+def session_args(parser, *, required=True):
+    parser.add_argument('--upstream', type=Path, required=required)
+    parser.add_argument('--out', type=Path, required=required)
     parser.add_argument('--station', type=Path, default=CONFIG)
     parser.add_argument('--max-batch', type=int, default=1)
-    parser.add_argument('--mode', choices=ALLOCATION_MODES, default='oath')
+    method = parser.add_mutually_exclusive_group()
+    method.add_argument('--mode', choices=ALLOCATION_MODES, default='oath')
+    method.add_argument('--allocator', help='Python allocate(snapshot) module or installed SHA-256')
+    parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--nav-timeout', type=float, default=420.)
     parser.add_argument('--program', help='Trusted local Python file or installed SHA-256 digest')
     parser.add_argument('--decision-timeout', type=float, default=5.)
@@ -26,6 +30,8 @@ def session_args(parser):
 
 
 def validate(args):
+    if not 0 <= args.seed < 2**32:
+        raise ValueError('Seed must be an unsigned 32-bit integer')
     if (args.max_batch < 1 or not isfinite(args.nav_timeout) or args.nav_timeout <= 0
             or not .1 <= args.decision_timeout <= 60.):
         raise ValueError('Invalid batch size, navigation or decision timeout')
@@ -35,8 +41,10 @@ def validate(args):
         value = getattr(args, key, None)
         if value:
             setattr(args, key, base / value)
-    if args.program and len(args.program) != 64:
-        args.program = str(base / args.program)
+    for name in ('program', 'allocator'):
+        value = getattr(args, name, None)
+        if value and not re.fullmatch('[0-9a-f]{64}', str(value)):
+            setattr(args, name, str(base / value))
 
 
 def sitl_options(args):
@@ -93,8 +101,13 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--socket', required=True)
     parser.add_argument('--px4-sitl', type=Path)
+    parser.add_argument('--scenario')
     args = parser.parse_args()
     validate(args)
+    if args.scenario:
+        from scenario import Scenario
+        path = Path(os.environ.get('OATH_CALLER_DIR', '.')) / args.scenario
+        Scenario.load(path if path.is_file() else args.scenario).configure(args)
     with Experiment(args, **sitl_options(args)) as experiment:
         serve(experiment, args.socket)
 

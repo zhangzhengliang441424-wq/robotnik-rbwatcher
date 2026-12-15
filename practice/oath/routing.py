@@ -107,6 +107,12 @@ class GroundRouting:
         distance = dist(robot.xy, xy) if euclidean else self.graph.robot_distance(robot.xy, xy)
         return distance, distance / robot.speed
 
+    def limit(self, batch_size):
+        return batch_size
+
+    def leg_time(self, robot, first, second):
+        return self.graph.distance(first.pickup, second.pickup) / robot.speed
+
     def route(self, robot, tasks, cap):
         return inspection_route(robot, tasks, self.graph.distance, cap,
                                 start_distance=self.graph.robot_distance)
@@ -155,6 +161,12 @@ class SortieRouting:
     def cost(self, robot, xy, euclidean=False):
         length = 2 * (self.plan.height + dist(self.plan.home, xy))
         return length, self.plan.estimate(xy)
+
+    def limit(self, batch_size):
+        return 1
+
+    def leg_time(self, robot, first, second):
+        return inf
 
     def route(self, robot, tasks, cap):
         if len(tasks) != 1:

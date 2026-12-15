@@ -17,7 +17,7 @@ from core import Roadmap, upstream_defs
 
 
 class StationRoadmap(Roadmap):
-    def __init__(self, source, occupancy, resolution, origin, anchors, radius, samples):
+    def __init__(self, source, occupancy, resolution, origin, anchors, radius, samples, *, seed=42):
         x, y, yaw = origin
         rotation = np.array([[np.cos(yaw), -np.sin(yaw)], [np.sin(yaw), np.cos(yaw)]])
         offset = np.array([x, y])
@@ -56,7 +56,7 @@ class StationRoadmap(Roadmap):
         points_grid = np.column_stack((xmin + seq(cap, 2) * (xmax - xmin),
                                       ymin + seq(cap, 3) * (ymax - ymin)))
         cells = np.floor(points_grid).astype(int)
-        rng = np.random.RandomState(42)
+        rng = np.random.RandomState(seed)
         samples_grid = []
         for point, (col, row) in zip(points_grid, cells):
             if allowed[row, col] and rng.rand() < probability(

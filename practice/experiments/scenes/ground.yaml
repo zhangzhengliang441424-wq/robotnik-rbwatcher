@@ -1,0 +1,4 @@
+frame: robot_map
+map: ../../../.run/oath/occupancy.npz
+fleet: ../../fleet_ws/src/station_fleet/config/station.yaml
+air: null

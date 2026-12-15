@@ -1,0 +1,5 @@
+# A scene defines the environment and available vehicles, independent of the algorithm.
+frame: robot_map
+map: ../../../.run/oath/occupancy.npz
+fleet: ../../fleet_ws/src/station_fleet/config/station.yaml
+air: ../../oath/fixtures/air-sitl.json

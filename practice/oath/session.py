@@ -6,24 +6,32 @@ from uuid import uuid4
 
 from shapely.geometry import LineString, Point, box
 
+from allocation_api import AllocationError, ExternalAllocator
 from air.evidence import verify_proof
 from air.plan import AERIAL, AIRCRAFT, MARGIN, identifier, number, pair
-from program import API_VERSION, Program
+from program import API_VERSION, Program, proposal
 from records import RunRecord, artifact, check_ground
+from scenario import Timeline
 from station_config import SENSORS, make_fleet, parse_visit
 
 
 class Experiment:
     def __init__(self, args, *, plan=None, connection=None, source='ros', executor=None):
         self.args, self.plan, self.source = args, plan, source
-        self.air = self.program = None
+        self.air = self.program = self.allocator = None
+        self.allocation_error = ''
         self.air_info = {}
         self.permit = connection.permit if connection else None
         self.initialize(args.out)
         try:
             if args.program:
                 self.program = Program(args.program, self.output, args.decision_timeout)
-            self.record.manifest(args, plan, self.program)
+            if args.allocator:
+                self.allocator = ExternalAllocator(args.allocator, self.output, min(args.decision_timeout, 2.),
+                                                    self.algorithm_input)
+                self.fleet.allocator = self.allocator
+                self.fleet.mode = 'external'
+            self.record.manifest(args, plan, self.program, self.allocator)
             if plan:
                 if executor is None:
                     from air.executor import AirExecutor
@@ -36,6 +44,10 @@ class Experiment:
 
     def initialize(self, directory):
         self.fleet = make_fleet(self.args, self.plan)
+        scenario = getattr(self.args, 'scenario', None)
+        self.timeline = Timeline(scenario)
+        if scenario:
+            scenario.check(self.fleet, self.plan)
         self.record = RunRecord(directory, self.source)
         self.output = self.record.output
         self.obstacles, self.sent, self.replanning = [], {}, {}
@@ -51,18 +63,20 @@ class Experiment:
     def close(self):
         if self.program:
             self.program.close()
+        if self.allocator:
+            self.allocator.close()
         if self.air:
             self.air.close()
             self.air = None
 
     def snapshot(self):
         state = self.fleet.snapshot()
-        state.update(obstacles=self.obstacles, metrics=self.record.metrics(self.fleet),
+        state.update(seed=self.args.seed, obstacles=self.obstacles, metrics=self.record.metrics(self.fleet),
                      source=self.source, evidence=self.record.proofs.copy())
         for name, robot in state['robots'].items():
             robot['ready'] = name in self.ready and robot['online']
         if self.plan:
-            state['flight'] = dict(profile=self.plan.profile, plan_sha256=self.plan.digest,
+            state['flight'] = dict(profile='model' if self.source == 'model' else self.plan.profile, plan_sha256=self.plan.digest,
                                    home_xy=self.plan.home, height_m=self.plan.height,
                                    radius_m=self.plan.radius, keepouts=self.plan.keepouts,
                                    permit=self.permit,
@@ -73,6 +87,10 @@ class Experiment:
             robot.setdefault('phase', 'unknown')
         if self.program:
             state['algorithm'] = self.program.status()
+        if self.allocator:
+            state['allocator'] = self.allocator.status()
+        if self.allocation_error:
+            state['allocation_error'] = self.allocation_error
         return state
 
     def save(self, *, track=False):
@@ -93,22 +111,16 @@ class Experiment:
             return dict(nodes=graph.points if graph else [], edges=graph.edges if graph else [],
                         revision=getattr(graph, 'revision', 0), frame='robot_map', obstacles=self.obstacles)
         if operation in ('start', 'resume', 'pause'):
+            if self.allocation_error and operation != 'pause':
+                raise ValueError('Restart with a valid allocator')
             fleet.paused = operation == 'pause'
             fleet.events.append(dict(event=operation))
-        elif operation in ('add_task', 'set_priority', 'cancel_visit'):
-            self.propose(operation, data)
-        elif operation in ('offline', 'online', 'fail_task'):
-            name = data['robot']
-            if name not in fleet.robots:
-                raise ValueError('Unknown robot')
-            if operation != 'fail_task':
-                fleet.set_online(name, operation == 'online')
-            if operation in ('offline', 'fail_task') and name in fleet.active:
-                self.replanning[name] = 'interrupted' if operation == 'offline' else 'failed'
+        elif operation in ('add_task', 'set_priority', 'cancel_visit', 'offline', 'online', 'fail_task'):
+            self.apply_change(operation, data)
         elif operation == 'inject_obstacle':
             self.inject_obstacle(data)
         elif operation == 'reset':
-            if fleet.active or self.obstacles or self.plan or self.program:
+            if fleet.active or self.obstacles or self.plan or self.program or self.allocator:
                 raise ValueError('Reset requires an idle ground run without obstacles or a program')
             mode = data.get('mode', fleet.mode)
             old = self.args.mode
@@ -122,6 +134,19 @@ class Experiment:
         else:
             raise ValueError('Unknown operation')
         return self.save()
+
+    def apply_change(self, operation, data):
+        fleet = self.fleet
+        if operation in ('add_task', 'set_priority', 'cancel_visit'):
+            self.propose(operation, data)
+        elif operation in ('offline', 'online', 'fail_task'):
+            name = data['robot']
+            if name not in fleet.robots:
+                raise ValueError('Unknown robot')
+            if operation != 'fail_task':
+                fleet.set_online(name, operation == 'online')
+            if operation in ('offline', 'fail_task') and name in fleet.active:
+                self.replanning[name] = 'interrupted' if operation == 'offline' else 'failed'
 
     def propose(self, operation, data):
         fleet = self.fleet
@@ -167,6 +192,7 @@ class Experiment:
         state = self.snapshot()
         state.pop('allocation', None)
         state.update(api_version=API_VERSION, pose_sim_s=self.record.last_sim,
+                     elapsed_s=self.record.metrics(self.fleet)['sim_seconds'],
                      evidence={k: str(artifact(self.output, v)) for k, v in self.record.proofs.items()})
         return state
 
@@ -175,7 +201,10 @@ class Experiment:
             return
         fleet, program = self.fleet, self.program
         try:
-            action = program.poll(len(fleet.events), self.algorithm_input, not fleet.paused)
+            if self.source == 'model':
+                action = None if fleet.paused else proposal(program.request(self.algorithm_input()))
+            else:
+                action = program.poll(len(fleet.events), self.algorithm_input, not fleet.paused)
             if action:
                 self.propose(action['operation'], action['data'])
                 fleet.events.append(dict(event='algorithm', sha256=program.digest, **action))
@@ -227,7 +256,10 @@ class Experiment:
             outcome = 'failed' if air else self.replanning.get(name, 'failed')
             if (status == 'succeeded' if air else status.startswith('succeeded')):
                 try:
-                    if air:
+                    if air and self.source == 'model':
+                        from model_air import check_model
+                        check_model(artifact(self.output, evidence), token, task, self.plan)
+                    elif air:
                         expected = self.output / 'flight' / token / 'observation.json'
                         if Path(evidence).resolve() != expected:
                             raise ValueError('Unexpected observation file')
@@ -246,7 +278,11 @@ class Experiment:
     def dispatch(self, sim):
         fleet = self.fleet
         if self.ready:
-            fleet.allocate(available=self.ready)
+            try:
+                fleet.allocate(available=self.ready)
+            except AllocationError as exc:
+                self.allocation_error = str(exc)
+                # Continue servicing active leases even if the experimental algorithm fails.
         for name in sorted(self.ready):
             job = fleet.next_job(name)
             if job:
@@ -267,12 +303,18 @@ class Experiment:
             self.air.dispatch(sortie)
         return commands
 
-    def step(self, data):
+    def update(self, data):
         sim = number(data['pose_sim_s'], 0, 1e11, 'pose time')
         self.observe(data, sim)
         self.record.begin(self.fleet, sim)
         self.settle(data['results'], sim)
+        self.timeline.advance(self)
         self.decide()
+        return sim
+
+    def step(self, data):
+        sim = self.update(data)
         commands = self.dispatch(sim)
-        self.record.end(self.fleet)
+        if self.timeline.done:
+            self.record.end(self.fleet)
         return dict(commands=commands, snapshot=self.save(track=True))

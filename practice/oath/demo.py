@@ -46,6 +46,8 @@ class Replay:
 
     def step(self, dt):
         self.time += dt
+        if self.run.air and self.run.source == 'model':
+            self.run.air.advance(dt)
         fleet = self.run.fleet
         for name, (token, path) in list(self.jobs.items()):
             xy = move(self.positions[name], path, dt * fleet.robots[name].speed)
@@ -94,6 +96,8 @@ def run(args):
             if previous != summary:
                 print(f"t={args.timeout - until + now:.1f}s", *summary, flush=True)
                 previous = summary
+            if state.get('allocation_error'):
+                raise RuntimeError(state['allocation_error'])
             if algorithm['error'] or 'failed' in experiment.fleet.status.values() or air['phase'] == 'locked':
                 raise RuntimeError(algorithm['error'] or air['reason'] or 'Replay failed')
             if set(experiment.fleet.status.values()) == {'completed'}:

@@ -1,4 +1,4 @@
-"""Install and run a trusted local decide(snapshot) program on the companion computer."""
+"""Install and run trusted local allocation and task programs on the companion computer."""
 import argparse
 import ast
 from hashlib import sha256
@@ -21,8 +21,9 @@ def source_bytes(path):
     if len(code) > 1_000_000:
         raise ValueError('Program exceeds 1 MB')
     tree = ast.parse(code)
-    if not any(isinstance(node, ast.FunctionDef) and node.name == 'decide' for node in tree.body):
-        raise ValueError('Define a top-level Python function decide(snapshot)')
+    if not any(isinstance(node, ast.FunctionDef) and node.name in ('decide', 'allocate')
+               for node in tree.body):
+        raise ValueError('Define a top-level function decide(snapshot) or allocate(snapshot)')
     compile(tree, str(path), 'exec')
     return code
 
@@ -54,7 +55,7 @@ def resolve(program, root=PROGRAMS):
     return sha256(code).hexdigest(), code
 
 
-def worker(fd, path, digest):
+def worker(fd, path, digest, entry):
     """The program may keep an in-memory model between observations."""
     with socket.socket(fileno=fd) as channel:
         channel.set_inheritable(False)
@@ -63,34 +64,49 @@ def worker(fd, path, digest):
             raise ValueError('Program snapshot changed')
         scope = {'__name__': 'oath_user', '__file__': path}
         exec(compile(code, path, 'exec'), scope)
+        callback = scope[entry]
+        if not callable(callback):
+            raise TypeError(f'Invalid entry point {entry}')
+        channel.sendall(b'ready')
         while packet := channel.recv(PACKET):
-            answer = scope['decide'](json.loads(packet))
+            answer = callback(json.loads(packet))
             data = json.dumps(answer, allow_nan=False).encode()
             if len(data) > 8192:
-                raise ValueError('Expected at most one small task proposal')
+                raise ValueError('Program output exceeds 8 KiB')
             channel.sendall(data)
 
 
-class Program:
-    """Non-blocking, one decision in flight. Process separation is not a security sandbox."""
+class LocalModule:
+    """Trusted code only. Process separation does not provide a security sandbox."""
+    entry = 'decide'
+    filename = 'algorithm'
+
     def __init__(self, program, directory, timeout=3.):
         self.digest, code = resolve(program)
-        path = directory / 'algorithm.py'
+        path = directory / f'{self.filename}.py'
         with path.open('xb') as stream:
             stream.write(code)
         path.chmod(0o444)
         self.sock, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.sock.setblocking(False)
-        with child, (directory / 'algorithm.log').open('xb') as log:
+        with child, (directory / f'{self.filename}.log').open('xb') as log:
             self.proc = subprocess.Popen(
                 [sys.executable, '-I', '-u', __file__, '_worker', str(child.fileno()), str(path.resolve()),
-                 self.digest], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                 self.digest, self.entry], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                 pass_fds=(child.fileno(),), cwd=directory)
         self.timeout = timeout
         self.pending = None
         self.next_run = 0.
         self.count = 0
         self.error = ''
+        try:
+            self.sock.settimeout(30.)
+            if self.sock.recv(32) != b'ready':
+                raise ValueError(f'Failed to load {self.entry}(). See {self.filename}.log')
+            self.sock.setblocking(False)
+        except BaseException:
+            self.close()
+            raise
 
     def status(self):
         return dict(sha256=self.digest, api_version=API_VERSION, decisions=self.count,
@@ -106,6 +122,32 @@ class Program:
                 self.proc.kill()
                 self.proc.wait()
         self.pending = None
+
+    def request(self, snapshot):
+        """Bounded synchronous inference for allocation or reproducible virtual time."""
+        packet = json.dumps(snapshot, allow_nan=False).encode()
+        if len(packet) > PACKET:
+            raise ValueError('Algorithm input exceeds 128 KiB')
+        self.sock.settimeout(self.timeout)
+        self.sock.send(packet)
+        response = self.sock.recv(8193)
+        if not response:
+            raise RuntimeError(f'Program disconnected. See {self.filename}.log')
+        self.count += 1
+        return json.loads(response)
+
+
+def proposal(action):
+    if action is not None and (not isinstance(action, dict)
+            or set(action) != {'operation', 'data'}
+            or action['operation'] not in ('add_task', 'set_priority', 'cancel_visit')
+            or not isinstance(action['data'], dict)):
+        raise ValueError('Expected one supported task proposal or None')
+    return action
+
+
+class Program(LocalModule):
+    """In live sessions task generation is non-blocking, one decision at a time."""
 
     def poll(self, revision, snapshot, enabled=True):
         now = monotonic()
@@ -126,13 +168,7 @@ class Program:
             self.pending = None
             self.count += 1
             if enabled and revision == original:
-                action = json.loads(response)
-                if action is not None and (not isinstance(action, dict)
-                        or set(action) != {'operation', 'data'}
-                        or action['operation'] not in ('add_task', 'set_priority', 'cancel_visit')
-                        or not isinstance(action['data'], dict)):
-                    raise ValueError('Expected one supported task proposal or None')
-                return action
+                return proposal(json.loads(response))
         if enabled and now >= self.next_run:
             packet = json.dumps(snapshot(), allow_nan=False).encode()
             if len(packet) > PACKET:
@@ -143,8 +179,8 @@ class Program:
 
 
 def main():
-    if len(sys.argv) == 5 and sys.argv[1] == '_worker':
-        worker(int(sys.argv[2]), sys.argv[3], sys.argv[4])
+    if len(sys.argv) == 6 and sys.argv[1] == '_worker':
+        worker(int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5])
         return
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest='command', required=True)

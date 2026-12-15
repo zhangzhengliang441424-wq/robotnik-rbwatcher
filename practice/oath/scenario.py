@@ -1,0 +1,121 @@
+"""A versioned scenario describes a scene and a task timeline, never an allocator."""
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from air.plan import identifier, number
+from prepare_station import ROOT
+from station_config import parse_visit
+
+EXPERIMENTS = ROOT / 'practice/experiments'
+SCHEMA = {'version', 'name', 'scene', 'tasks', 'events', 'max_batch', 'tick_s', 'horizon_s'}
+
+
+class StrictLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        data = super().construct_mapping(node, deep=deep)
+        if len(data) != len(node.value):
+            raise ValueError('Repeated YAML key')
+        return data
+
+
+def document(path, required):
+    data = yaml.load(path.read_text(), Loader=StrictLoader)
+    if not isinstance(data, dict) or set(data) != required:
+        raise ValueError(f'{path} must have exactly these keys {sorted(required)}')
+    return data
+
+
+@dataclass(frozen=True)
+class Scenario:
+    file: Path
+    name: str
+    scene: Path
+    grid: Path
+    station: Path
+    sites: Path
+    flight: Path | None
+    events: tuple
+    batch: int
+    tick: float
+    horizon: float
+
+    @classmethod
+    def load(cls, name):
+        source = Path(name)
+        if not source.is_file():
+            source = EXPERIMENTS / (identifier(str(name)) + '.yaml')
+        source = source.resolve()
+        data = document(source, SCHEMA)
+        scene = (source.parent / data['scene']).resolve()
+        cfg = document(scene, {'map', 'fleet', 'air', 'frame'})
+        if type(data['version']) is not int or data['version'] != 1 or cfg['frame'] != 'robot_map':
+            raise ValueError('Only version 1 scenarios in robot_map are supported')
+        batch = data['max_batch']
+        if type(batch) is not int or not 1 <= batch <= 50:
+            raise ValueError('max_batch must be an integer in 1..50')
+        tick = number(data['tick_s'], .05, 5., 'tick_s')
+        horizon = number(data['horizon_s'], tick, 86400., 'horizon_s')
+        if not isinstance(data['events'], list):
+            raise ValueError('events must be a list')
+        previous = 0.
+        for event in data['events']:
+            if (not isinstance(event, dict) or set(event) != {'at', 'operation', 'data'}
+                    or event['operation'] not in ('add_task', 'offline', 'online', 'set_priority')
+                    or not isinstance(event['data'], dict)):
+                raise ValueError('Expected an ordered timeline of task or availability changes')
+            previous = number(event['at'], previous, horizon, 'event time')
+        return cls(source, identifier(data['name']), scene, (scene.parent / cfg['map']).resolve(),
+                   (scene.parent / cfg['fleet']).resolve(), (source.parent / data['tasks']).resolve(),
+                   (scene.parent / cfg['air']).resolve() if cfg['air'] is not None else None,
+                   tuple(data['events']), batch, tick, horizon)
+
+    def configure(self, args):
+        args.scenario = self
+        args.map, args.station, args.sites = self.grid, self.station, self.sites
+        args.air_plan, args.max_batch = self.flight, self.batch
+
+    def check(self, fleet, plan):
+        labels = set(fleet.tasks)
+        for event in self.events:
+            data = event['data']
+            if event['operation'] == 'add_task':
+                if 'review_of' in data:
+                    raise ValueError('Use decide(snapshot) for evidence-dependent reviews')
+                task = parse_visit(data, fleet, plan)
+                if task.id in labels or task.priority not in ('low', 'normal', 'high'):
+                    raise ValueError(f'Invalid or repeated scheduled visit {task.id}')
+                labels.add(task.id)
+            elif event['operation'] == 'set_priority':
+                if (set(data) != {'id', 'priority'} or data['id'] not in labels
+                        or data['priority'] not in ('low', 'normal', 'high')):
+                    raise ValueError('Invalid scheduled priority')
+            elif set(data) != {'robot'} or data['robot'] not in fleet.robots:
+                raise ValueError('Unknown scheduled vehicle')
+
+
+class Timeline:
+    def __init__(self, scenario):
+        self.events = scenario.events if scenario else ()
+        self.index = 0
+
+    @property
+    def done(self):
+        return self.index >= len(self.events)
+
+    def advance(self, experiment):
+        clock = experiment.record
+        if clock.started_sim is None or experiment.fleet.paused:
+            return
+        elapsed = clock.last_sim - clock.started_sim
+        while not self.done and self.events[self.index]['at'] <= elapsed + 1e-8:
+            event = self.events[self.index]
+            op, data = event['operation'], event['data']
+            if op == 'set_priority' and experiment.fleet.status[data['id']] not in ('pending', 'blocked'):
+                result = 'skipped_non_pending'
+            else:
+                experiment.apply_change(op, data)
+                result = 'applied'
+            experiment.fleet.events.append(dict(event='scheduled', **event, result=result))
+            self.index += 1

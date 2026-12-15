@@ -18,7 +18,10 @@ def artifact(run, name):
     path = Path(name)
     if path.is_absolute():
         base = ROOT / 'practice/results'
-        path = path.relative_to('/practice/results')
+        if path.is_relative_to(base):
+            path = path.relative_to(base)
+        else:
+            path = path.relative_to('/practice/results')
     else:
         base = run
     resolved = (base / path).resolve()
@@ -45,7 +48,7 @@ def check_sample(path, kind):
 
 def check_ground(run, name, task, token, source):
     path = artifact(run, name)
-    if source == 'replay':
+    if source in ('replay', 'model'):
         data = json.loads(path.read_text())
         if (data.get('simulated') is not True or data['token'] != token
                 or data['task'] != task.id or dist(data['xy'], task.pickup) > 1e-6):
@@ -70,7 +73,7 @@ class RunRecord:
         self.reassignments = self.interrupt_reassignments = self.peer_reassignments = 0
         self.execution_failures = self.event_cursor = 0
 
-    def manifest(self, args, plan, program):
+    def manifest(self, args, plan, program, allocator=None):
         files = {}
         for key in ('map', 'station', 'sites', 'air_plan'):
             path = getattr(args, key, None)
@@ -81,10 +84,18 @@ class RunRecord:
                     if files[key] != plan.digest:
                         raise ValueError('Plan changed during startup')
                     (self.output / 'flight-plan.json').write_bytes(content)
+        scenario = getattr(args, 'scenario', None)
+        if scenario:
+            for key, path in (('scenario', scenario.file), ('scene', scenario.scene)):
+                content = path.read_bytes()
+                files[key] = sha256(content).hexdigest()
+                (self.output / (key + '.yaml')).write_bytes(content)
         summary = dict(version=1, upstream=UPSTREAM_COMMIT, source=self.source,
-                       mode=args.mode, max_batch=args.max_batch, hashes=files,
+                       scenario=scenario.name if scenario else None,
+                       mode='external' if allocator else args.mode, max_batch=args.max_batch, hashes=files,
+                       seed=args.seed, allocator_sha256=allocator.digest if allocator else None,
                        program_sha256=program.digest if program else None,
-                       flight=plan.profile if plan else None)
+                       flight=('model' if self.source == 'model' else plan.profile) if plan else None)
         (self.output / 'run.json').write_text(json.dumps(summary, indent=2) + '\n')
 
     def ground(self, name, position, sim, fleet):
@@ -144,7 +155,7 @@ class RunRecord:
 
     def persist(self, fleet, snapshot, *, track=False):
         events = fleet.events[self.event_cursor:]
-        if events:
+        if events and self.last_sim is not None:
             with (self.output / 'events.jsonl').open('a') as stream:
                 for event in events:
                     stream.write(json.dumps(dict(sim_s=self.last_sim, **event), allow_nan=False) + '\n')

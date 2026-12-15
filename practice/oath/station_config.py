@@ -68,7 +68,8 @@ def make_fleet(args, plan=None):
             if 'frame' in snap and str(snap['frame']) != 'robot_map':
                 raise ValueError('Expected the aligned robot_map occupancy grid')
             graph = StationRoadmap(source, snap['occupancy'], float(snap['resolution']),
-                                   snap['origin'], [t.pickup for t in tasks], .40, 2400)
+                                   snap['origin'], [t.pickup for t in tasks], .40, 2400,
+                                   seed=args.seed)
     if plan:
         routing[AERIAL] = SortieRouting(plan)
         robots.append(Robot(AIRCRAFT, plan.home, (0, 0, 1), capacity=1, speed=plan.speed))
