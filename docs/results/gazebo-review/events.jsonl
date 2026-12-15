@@ -1,0 +1,19 @@
+{"sim_s": 53.08, "event": "added", "task": "G08", "status": "pending"}
+{"sim_s": 53.08, "event": "added", "task": "L01", "status": "pending"}
+{"sim_s": 59.2, "event": "start"}
+{"sim_s": 59.2, "event": "allocation", "round": 1, "bids": [], "batches": [{"robot": "robot", "tasks": ["G08"], "estimated_seconds": 9.526372928030455}, {"robot": "robot_2", "tasks": ["L01"], "estimated_seconds": 8.159462809821912}], "duration_s": 0.17131138100012322}
+{"sim_s": 59.2, "event": "executing", "robot": "robot", "task": "G08", "token": "08330c99081c45bbb07411ebd4d84cb6"}
+{"sim_s": 59.2, "event": "executing", "robot": "robot_2", "task": "L01", "token": "c047ce06cb844115a2c080af7ab9f8e2"}
+{"sim_s": 71.0, "event": "succeeded", "robot": "robot", "task": "G08", "token": "08330c99081c45bbb07411ebd4d84cb6", "evidence": "samples/oath_08330c99081c45bbb07411ebd4d84cb6/photo-70800000000.png", "reason": ""}
+{"sim_s": 71.0, "event": "added", "task": "A08", "status": "pending"}
+{"sim_s": 71.0, "event": "algorithm", "sha256": "3ac7c987fd267bd0759961c56aab9c76e659986b04fa8ccf8c333bd9788a373d", "operation": "add_task", "data": {"id": "A08", "type": "aerial", "site": "N08", "priority": "high", "review_of": "G08"}}
+{"sim_s": 71.0, "event": "allocation", "round": 2, "bids": [], "batches": [{"robot": "uav_1", "tasks": ["A08"], "estimated_seconds": 31.250306506930894}], "duration_s": 0.004994765000446932}
+{"sim_s": 71.0, "event": "executing", "robot": "uav_1", "task": "A08", "token": "28a61cb71bdf499cbf381d3ef3135784"}
+{"sim_s": 71.4, "event": "succeeded", "robot": "robot_2", "task": "L01", "token": "c047ce06cb844115a2c080af7ab9f8e2", "evidence": "samples/oath_c047ce06cb844115a2c080af7ab9f8e2/scan-71000000000.pcd", "reason": ""}
+{"sim_s": 114.512, "event": "succeeded", "robot": "uav_1", "task": "A08", "token": "28a61cb71bdf499cbf381d3ef3135784", "evidence": "flight/28a61cb71bdf499cbf381d3ef3135784/observation.json", "reason": ""}
+{"sim_s": 114.6, "event": "added", "task": "R08", "status": "pending"}
+{"sim_s": 114.6, "event": "algorithm", "sha256": "3ac7c987fd267bd0759961c56aab9c76e659986b04fa8ccf8c333bd9788a373d", "operation": "add_task", "data": {"id": "R08", "type": "special", "xy": [-3.8, -5.8], "priority": "high", "review_of": "A08"}}
+{"sim_s": 114.6, "event": "allocation", "round": 3, "bids": [], "batches": [{"robot": "robot_2", "tasks": ["R08"], "estimated_seconds": 21.301226361668316}], "duration_s": 0.17765776200030814}
+{"sim_s": 114.6, "event": "executing", "robot": "robot_2", "task": "R08", "token": "51fe45ce3b3e4ff3adc6846cfbcea4f9"}
+{"sim_s": 144.372, "event": "succeeded", "robot": "robot_2", "task": "R08", "token": "51fe45ce3b3e4ff3adc6846cfbcea4f9", "evidence": "samples/oath_51fe45ce3b3e4ff3adc6846cfbcea4f9/scan-144000000000.pcd", "reason": ""}
+{"sim_s": 1071.052, "event": "pause"}

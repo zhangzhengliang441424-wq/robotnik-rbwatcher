@@ -1,0 +1,24 @@
+{
+  "tasks": 4,
+  "completed": 4,
+  "blocked": [],
+  "failed": [],
+  "concurrent_dispatches": 2,
+  "event_counts": {
+    "executing": 4,
+    "succeeded": 4
+  },
+  "source": "ros",
+  "flights": [
+    {
+      "task": "A08",
+      "profile": "gazebo",
+      "site": "N08",
+      "planned_m": 30.700367808317072,
+      "duration_s": 43.55199999999999,
+      "estimated_error_m": 0.05412168952357081,
+      "truth_error_m": 0.10946617627301701,
+      "frame_sha256": "a5fb1940afe3a5051efeadc2dd2d8f9f875b2322ac197c6e6e8a08f2b281d916"
+    }
+  ]
+}
