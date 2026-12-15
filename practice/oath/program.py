@@ -1,13 +1,13 @@
 """Install and run trusted local allocation and task programs on the companion computer."""
 import argparse
 import ast
-from hashlib import sha256
 import json
-from pathlib import Path
 import re
 import socket
 import subprocess
 import sys
+from hashlib import sha256
+from pathlib import Path
 from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[2]

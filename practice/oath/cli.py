@@ -1,8 +1,8 @@
 """Thin host command router. Each experiment belongs to its own Python module."""
 import os
-from pathlib import Path
 import runpy
 import sys
+from pathlib import Path
 from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent

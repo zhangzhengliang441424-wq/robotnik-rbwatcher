@@ -2,7 +2,6 @@
 from math import inf, isfinite
 
 import numpy as np
-
 from core import upstream_defs
 from routing import PRIORITY
 

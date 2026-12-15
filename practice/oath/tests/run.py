@@ -1,11 +1,11 @@
 """Offline regression runner, plus an optional local PX4 simulation. No serial devices."""
 import argparse
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from prepare_station import CACHE, ROOT, verify_sources
 

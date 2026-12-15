@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 import numpy as np
 import yaml
-
 from air.plan import AERIAL, AIRCRAFT, identifier, number, pair
 from core import Robot, Task
 from inspection import InspectionFleet
