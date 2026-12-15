@@ -309,6 +309,7 @@ fetch_source() {
     if [[ ! -d "$src/.git" ]]; then
         tmp=$(mktemp -d "$root/src/clone.XXXXXXXX")
         if git clone --branch jazzy-devel --single-branch "$repo" "$tmp"; then
+            git -C "$tmp" checkout --detach 9ef92fb7e652293c9c66a713c4d937700023ea96
             mv -T "$tmp" "$src"
         else
             rmdir "$tmp" 2>/dev/null || true
@@ -317,6 +318,18 @@ fetch_source() {
     fi
     [[ "$(git -C "$src" remote get-url origin)" == "$repo" ]] || { echo "src/workshop 指向其他仓库。"; return 1; }
     git -C "$src" submodule update --init --recursive --jobs 3
+    local module patch
+    for module in rbwatcher_behaviors simple_person_detector; do
+        patch="$root/patches/workshop/$module.patch"
+        if git -C "$src/src/$module" apply --reverse --check "$patch" 2>/dev/null; then
+            continue
+        fi
+        git -C "$src/src/$module" apply --check "$patch" || {
+            echo "工作区与补丁不匹配，已保留现有文件。请检查 $module" >&2
+            return 1
+        }
+        git -C "$src/src/$module" apply "$patch"
+    done
 }
 build() {
     engine
@@ -487,8 +500,10 @@ case ${1:-help} in
         fi
         bash "$0" build
         exec bash "$0" start ;;
-    air-demo|air-status|air-field|algorithm|oath-test)
-        exec bash "$root/practice/oath/cli.sh" "$@" ;;
+    lab|air-demo|air-status|air-field|algorithm|oath-test)
+        host_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
+        [[ -x "$host_python" ]] || { echo '请先运行 bash robotnik.sh oath-setup。' >&2; exit 1; }
+        exec "$host_python" "$root/practice/oath/cli.py" "$@" ;;
     oath-setup) exec bash "$root/practice/oath/bootstrap.sh" "${@:2}" ;;
     fetch) fetch_source ;;
     build) build 2>&1 | tee "$root/logs/build.log" ;;
@@ -559,7 +574,8 @@ case ${1:-help} in
         station_sites="${OATH_SITES:-$station_seed/targets.csv}"
         station_ref="${OATH_UPSTREAM:-$root/../references/OATH_Planner}"
         station_python="${OATH_PYTHON:-$root/../references/oath-env/bin/python}"
-        if [[ "$1" == oath-air || ( -x "$root/.run/oath-env/bin/python" && ! -e "$station_map" ) ]]; then
+        if [[ "$1" == oath-air || ( -x "$root/.run/oath-env/bin/python" &&
+                ( ! -x "$station_python" || ! -e "$station_map" || ! -e "$station_sites" || ! -d "$station_ref" ) ) ]]; then
             station_map="${OATH_MAP:-$root/.run/oath/occupancy.npz}"
             station_ref="${OATH_UPSTREAM:-$root/.run/oath}"
             station_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
@@ -654,6 +670,7 @@ case ${1:-help} in
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
         echo "oath-setup [--sitl] 准备独立巡检环境与离线地图，可选编译 PX4 软件在环"
+        echo "lab list | inspect | plan | run | check | compare | batch  分步学习与批量对照"
         echo "oath-test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | oath-air 启动 ROS 空地调度"
         echo "algorithm install 文件.py / algorithm list 安装或列出伴随计算机程序"
         echo "air-status 查看串口遥测 | air-field 单次实机许可，参数见 --help"

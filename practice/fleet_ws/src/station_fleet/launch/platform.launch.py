@@ -135,7 +135,7 @@ def start_platform(context):
         [focus, scan, localization, *after_localization("robot", localized)],
     )
     nodes = [] if task8 else [Node(package="station_fleet", executable="dispatcher", output="screen",
-                                   parameters=[{"policy": LaunchConfiguration("policy"),
+                                   parameters=[{"use_sim_time": True, "policy": LaunchConfiguration("policy"),
                                                 "result_dir": LaunchConfiguration("result_dir")}])]
     if truth_map_tf:
         nodes.extend(Node(package="station_fleet", executable="sim_odometry", output="screen",

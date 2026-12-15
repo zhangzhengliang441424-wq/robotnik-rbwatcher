@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import signal
+import shutil
 import subprocess
 import sys
 import time
@@ -17,6 +18,9 @@ RESULTS_DIR = REPO_ROOT / "practice" / "results"
 DEFAULT_ENV_PY = Path(os.environ.get("OATH_PYTHON", sys.executable))
 DEFAULT_SITES = REPO_ROOT / "practice" / "oath" / "fixtures" / "station-eight.csv"
 DEFAULT_MAP = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-aligned" / "occupancy.npz"
+if not DEFAULT_MAP.exists():
+    DEFAULT_MAP = REPO_ROOT / ".run/oath/occupancy.npz"
+ENGINE = "podman" if shutil.which("podman") else "docker"
 DEFAULT_CHECK_LIVE = REPO_ROOT / "practice" / "oath" / "check_live.py"
 DEFAULT_AUDIT = REPO_ROOT / "practice" / "oath_review" / "analyze_live_run.py"
 
@@ -156,7 +160,7 @@ def main() -> None:
         if args.enable_viz:
             run_cmd(
                 [
-                    "podman",
+                    ENGINE,
                     "exec",
                     "-d",
                     "rb-fleet",
@@ -192,7 +196,7 @@ def main() -> None:
             if args.enable_viz and not viz_checked and state.get("round", 0) >= 1:
                 probe = run_cmd(
                     [
-                        "podman",
+                        ENGINE,
                         "exec",
                         "rb-fleet",
                         "bash",
@@ -238,7 +242,7 @@ def main() -> None:
         )
     finally:
         if args.enable_viz:
-            run_cmd(["podman", "exec", "rb-fleet", "pkill", "-f", "oath_rviz_viz.py"], timeout=10)
+            run_cmd([ENGINE, "exec", "rb-fleet", "pkill", "-f", "oath_rviz_viz.py"], timeout=10)
         terminate_process_group(bridge_proc)
         stop_fleet()
 

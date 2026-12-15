@@ -19,7 +19,6 @@ from ament_index_python.packages import get_package_share_directory
 from nav2_msgs.action import NavigateToPose
 from rclpy.action import ActionClient
 from rclpy.node import Node
-from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import Image, PointCloud2
@@ -82,8 +81,9 @@ class Patrol:
 
 class Dispatcher(Node):
     def __init__(self):
-        super().__init__("fleet_dispatcher", parameter_overrides=[Parameter("use_sim_time", value=True)])
-        path = Path(get_package_share_directory("station_fleet")) / "config/station.yaml"
+        super().__init__("fleet_dispatcher")
+        default = Path(get_package_share_directory("station_fleet")) / "config/station.yaml"
+        path = Path(self.declare_parameter("station", str(default)).value)
         config = yaml.safe_load(path.read_text())
         self.robots = config["robots"]
         self.tasks = config["tasks"]
@@ -197,7 +197,10 @@ class Dispatcher(Node):
                 elif task_id not in self.tasks and token not in self.oath_results:
                     skill = request["skill"]
                     x, y = request["xy"]
-                    if skill not in ("rgb", "lidar") or not all(math.isfinite(v) for v in (x, y)):
+                    modes = {"rgb": "normal", "lidar": "special"}
+                    allowed = self.robots[robot]["oath_skills"]
+                    if (modes.get(skill) not in allowed
+                            or not all(type(v) in (int, float) and math.isfinite(v) for v in (x, y))):
                         raise ValueError("Invalid inspection request")
                     self.tasks[task_id] = dict(skill=skill, xy=[x, y])
                     reply = self.dispatch(task_id, robot, external=True)
