@@ -1,5 +1,6 @@
 """Fast validation of the experiment API, with a small graph for policy failure tests."""
 import json
+import signal
 import time
 import unittest
 from contextlib import redirect_stdout
@@ -168,6 +169,19 @@ class LabTests(unittest.TestCase):
         old.write_text(f.read_text())
         with self.assertRaises(ValueError):
             resolve(digest, self.root)
+
+    def test_planner_owns_shutdown_of_both_callback_processes(self):
+        source = self.root / 'student.py'
+        source.write_text('def decide(snapshot): return None\ndef allocate(snapshot): return {}\n')
+        for module, options, result in ((Program, {}, None), (ExternalAllocator, {'snapshot': dict}, {})):
+            plugin = module(source, self.root, 1., **options)
+            try:
+                plugin.proc.send_signal(signal.SIGINT)
+                self.assertEqual(plugin.request({}), result)
+            finally:
+                plugin.close()
+            self.assertIsNotNone(plugin.proc.poll())
+            self.assertNotIn('Traceback', (self.root / f'{plugin.filename}.log').read_text())
 
     def test_program_stale_decision_and_disallowed_commands(self):
         f = self.root / 'student.py'

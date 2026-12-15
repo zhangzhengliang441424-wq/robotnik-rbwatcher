@@ -3,6 +3,7 @@ import argparse
 import ast
 import json
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -62,6 +63,9 @@ def resolve(program, root=PROGRAMS, *, entry=None):
 
 def worker(fd, path, digest, entry):
     """The program may keep an in-memory model between observations."""
+    # A Gazebo trial stops the whole process group with SIGINT. The planner owns
+    # coordinated shutdown, including this worker's socket, TERM and bounded wait.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     with socket.socket(fileno=fd) as channel:
         channel.set_inheritable(False)
         code = Path(path).read_bytes()
