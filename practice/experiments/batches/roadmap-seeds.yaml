@@ -1,0 +1,9 @@
+# Preselected roadmap seeds. Keep the fleet, deadlines, event times and tasks fixed within each case.
+# These are not 20 different substations. Analyze ground and air-ground separately.
+version: 1
+cases: [../ground.yaml, ../air-ground.yaml]
+modes: [euclid_nearest, dijkstra_nearest, oath, oath_scarcity]
+seeds: [100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+        110, 111, 112, 113, 114, 115, 116, 117, 118, 119]
+backend: model
+max_batch: 1
