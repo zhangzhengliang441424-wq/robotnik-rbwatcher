@@ -167,7 +167,7 @@ class Station(Node):
             raise ValueError('Vehicle poses unavailable')
         flight = self.last.get('flight')
         if flight:
-            if flight['profile'] != 'sitl':
+            if flight['profile'] not in ('sitl', 'gazebo'):
                 raise ValueError('Physical obstacle injection disabled for field operation')
             hx, hy = flight['home_xy']
             if dist((0, 0), (max(0, abs(hx - x) - width/2), max(0, abs(hy - y) - length/2))) <= 2:

@@ -157,7 +157,9 @@ def start_platform(context):
     )
     nodes = [] if task8 else [Node(package="station_fleet", executable="dispatcher", output="screen",
                                    parameters=[{"use_sim_time": True, "policy": LaunchConfiguration("policy"),
-                                                "result_dir": LaunchConfiguration("result_dir")}])]
+                                                "truth_map_tf": truth_map_tf, "long_routes": long_routes,
+                                                "live_obstacles": LaunchConfiguration("live_obstacles"),
+                                                "px4": px4, "result_dir": LaunchConfiguration("result_dir")}])]
     if truth_map_tf:
         nodes.extend(Node(package="station_fleet", executable="sim_odometry", output="screen",
                           name=f"{robot}_map_truth", parameters=[{

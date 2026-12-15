@@ -6,9 +6,12 @@ from uuid import uuid4
 
 import policies
 from allocation_api import AllocationError, validate_routes
-from policies import (ALLOCATION_MODES as ALLOCATION_MODES, BASELINE_MODES as BASELINE_MODES,
-                      CLUSTER_MODES as CLUSTER_MODES, SCARCITY_BID_FACTOR as SCARCITY_BID_FACTOR)
-from routing import PRIORITY, GroundRouting, compatible, inspection_route as inspection_route
+from policies import ALLOCATION_MODES as ALLOCATION_MODES
+from policies import BASELINE_MODES as BASELINE_MODES
+from policies import CLUSTER_MODES as CLUSTER_MODES
+from policies import SCARCITY_BID_FACTOR as SCARCITY_BID_FACTOR
+from routing import PRIORITY, GroundRouting, compatible
+from routing import inspection_route as inspection_route
 
 
 class InspectionFleet:
@@ -173,7 +176,7 @@ class InspectionFleet:
         self.events.append(dict(event='executing', robot=name, task=label, token=token))
         return dict(task=asdict(self.tasks[label]), token=token)
 
-    def finish(self, name, token, outcome, evidence='', reason=''):
+    def finish(self, name, token, outcome, evidence='', reason='', *, digest=None):
         label, active_token = self.active.get(name, ('', ''))
         if token != active_token or not label:
             return False
@@ -197,7 +200,7 @@ class InspectionFleet:
                 limit = self.models[name].attempt_limit
                 self.status[label] = 'failed' if self.attempts[label] >= limit else 'pending'
         self.events.append(dict(event=outcome, robot=name, task=label, token=token, evidence=evidence,
-                                reason=reason))
+                                reason=reason, sha256=digest))
         return True
 
     def snapshot(self):

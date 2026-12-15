@@ -4,6 +4,7 @@ import csv
 import json
 import re
 import math
+from hashlib import sha256
 from time import monotonic
 from uuid import uuid4
 from dataclasses import dataclass
@@ -84,7 +85,12 @@ class Dispatcher(Node):
         super().__init__("fleet_dispatcher")
         default = Path(get_package_share_directory("station_fleet")) / "config/station.yaml"
         path = Path(self.declare_parameter("station", str(default)).value)
-        config = yaml.safe_load(path.read_text())
+        content = path.read_bytes()
+        config = yaml.safe_load(content)
+        self.platform = dict(station_sha256=sha256(content).hexdigest(),
+                             simulation=self.get_parameter("use_sim_time").value)
+        for key in ("truth_map_tf", "long_routes", "live_obstacles", "px4"):
+            self.platform[key] = self.declare_parameter(key, False).value
         self.robots = config["robots"]
         self.tasks = config["tasks"]
         self.area = config["inspection_area"]
@@ -176,7 +182,7 @@ class Dispatcher(Node):
                                      ready=self.nav_active[name] and self.nav_clients[name].server_is_ready(),
                                      online=self.available[name])
                           for name in self.robots}
-                res.message = json.dumps(dict(robots=robots, results=self.oath_results,
+                res.message = json.dumps(dict(robots=robots, results=self.oath_results, platform=self.platform,
                                               pose_sim_s=self.get_clock().now().nanoseconds / 1e9))
             elif op in ("execute", "cancel"):
                 robot = request["robot"]

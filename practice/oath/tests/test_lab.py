@@ -1,20 +1,21 @@
 """Fast validation of the experiment API, with a small graph for policy failure tests."""
+import json
+import time
+import unittest
 from contextlib import redirect_stdout
 from io import StringIO
-import json
 from math import dist
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import time
-import unittest
 
 from air.plan import AIRCRAFT, FlightPlan
 from allocation_api import AllocationError, ExternalAllocator, cost_table
+from archive import archive
 from check_live import audit
 from comparison import compare
 from core import Robot
 from inspection import ALLOCATION_MODES, InspectionFleet
-from lab import execute, parser_for_lab, plan_only, setup
+from lab import execute, parser_for_lab, plan_only, setup, trace
 from model_air import ModelAircraft
 from prepare_station import CACHE, PACKAGE
 from program import Program, install, proposal, resolve
@@ -208,6 +209,57 @@ class LabTests(unittest.TestCase):
         self.assertEqual(len(decision['output']['batches']), 3)
         self.assertNotIn('executing', (args.out / 'events.jsonl').read_text())
         self.assertFalse((args.out / 'flight').exists())
+
+    def test_archive_survives_move_and_detects_tampering(self):
+        args = self.args('run', 'review', 'portable', '--program', str(HERE / 'programs/ground_air_review.py'))
+        run = execute(args, quiet=True)
+        bundle = archive(run, self.root / 'copy')
+        run.rename(self.root / 'moved')
+        self.assertEqual(audit(bundle)['completed'], 4)
+        text = StringIO()
+        with redirect_stdout(text):
+            trace(bundle)
+        self.assertIn('根据 G08 的证据发起复检', text.getvalue())
+        self.assertIn('根据 A08 的证据发起复检', text.getvalue())
+        with self.assertRaises(ValueError):
+            archive(bundle, bundle / 'recursion')
+        site = bundle / 'targets.csv'
+        site.write_text(site.read_text() + 'x,normal,0,0\n')
+        with self.assertRaisesRegex(ValueError, 'Archived file changed'):
+            audit(bundle)
+
+    def test_configuration_changed_after_run(self):
+        args = self.args('run', 'ground', 'controls', '--max-batch', '2')
+        run = execute(args, quiet=True)
+        config = json.loads((run / 'run.json').read_text())
+        self.assertEqual(config['max_batch'], 2)
+        self.assertEqual(len(config['software']['code_sha256']), 64)
+        state = json.loads((run / 'status.json').read_text())
+        evidence = run / next(iter(state['evidence'].values()))
+        data = evidence.read_bytes()
+        evidence.write_bytes(data + b' ')
+        with self.assertRaisesRegex(ValueError, 'Evidence digest'):
+            audit(run)
+        evidence.write_bytes(data)
+        (run / 'station.yaml').write_bytes(b'{}')
+        with self.assertRaisesRegex(ValueError, 'Changed experiment input'):
+            audit(run)
+
+    def test_platform_clock_and_hash_cannot_change(self):
+        args = self.args('run', 'ground', 'platform')
+        setup(args)
+        with Experiment(args) as experiment:
+            data = dict(robots={k: dict(xy=r.xy, ready=True, online=True)
+                                for k, r in experiment.fleet.robots.items()}, results={}, pose_sim_s=0.)
+            digest = experiment.record.config['hashes']['station']
+            for profile in (dict(station_sha256=digest, simulation=False),
+                            dict(station_sha256='other', simulation=True)):
+                with self.assertRaises(ValueError):
+                    experiment.step(dict(data, platform=profile))
+            data['platform'] = dict(station_sha256=digest, simulation=True, truth_map_tf=True)
+            experiment.step(data)
+            with self.assertRaisesRegex(ValueError, 'platform changed'):
+                experiment.step(dict(data, platform=dict(data['platform'], truth_map_tf=False)))
 
     def test_different_seeds_not_compared(self):
         runs = [execute(self.args('run', 'ground', str(n), '--seed', str(n)), quiet=True)

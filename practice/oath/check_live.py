@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from air.evidence import verify_proof
 from air.plan import AERIAL, AIRCRAFT, FlightPlan, identifier
 from model_air import check_model
-from records import artifact, check_ground
+from records import INPUT_FILES, artifact, check_ground
 from records import check_sample as check_sample
 
 
@@ -27,6 +27,12 @@ def read_manifest(run, state):
         expected = manifest.get(key + '_sha256')
         if expected:
             require(sha256((run / name).read_bytes()).hexdigest() == expected, f'Changed {name}')
+    if manifest.get('version') == 2:
+        for key, expected in manifest['hashes'].items():
+            actual = sha256((run / INPUT_FILES[key]).read_bytes()).hexdigest()
+            require(actual == expected, 'Changed experiment input ' + key)
+        require(state['mode'] == manifest['mode'] and state['seed'] == manifest['seed'],
+                'Mode or seed differs from the experiment manifest')
     plan = None
     if 'flight' in state:
         profile = state['flight']['profile']
@@ -37,8 +43,14 @@ def read_manifest(run, state):
     return manifest, plan
 
 
-def audit(run, blocked=(), failed=(), *, require_concurrent=False):
+def audit(run, blocked=(), failed=(), *, require_concurrent=False, write=True):
     run = Path(run).resolve()
+    if (run / 'archive.json').is_file():
+        hashes = json.loads((run / 'archive.json').read_text())['sha256']
+        for name, expected in hashes.items():
+            path = (run / name).resolve()
+            require(path.is_relative_to(run) and sha256(path.read_bytes()).hexdigest() == expected,
+                    f'Archived file changed: {name}')
     state = json.loads((run / 'status.json').read_text())
     manifest, plan = read_manifest(run, state)
     source = state.get('source', 'ros')
@@ -75,6 +87,9 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False):
         if kind != 'succeeded':
             continue
         evidence = event['evidence']
+        if manifest.get('version') == 2:
+            require(event.get('sha256') == sha256(artifact(run, evidence).read_bytes()).hexdigest(),
+                    f'Evidence digest mismatch for {label}')
         if 'evidence' in state:
             require(state['evidence'].get(label) == evidence, 'Status and receipt evidence differ')
         if task.kind == AERIAL:
@@ -102,16 +117,18 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False):
             'Missing or unexpected task completion')
     for label, task in tasks.items():
         require(task['state'] == exceptions.get(label, 'completed'), f'Unexpected final state for {label}')
+    report = dict(tasks=len(tasks), completed=len(completed), blocked=list(blocked), failed=list(failed),
+                  concurrent_dispatches=async_dispatches, event_counts=dict(counts), source=source,
+                  flights=flights)
+    if not write:
+        return report
     with (run / 'checked-tasks.csv').open('w', newline='') as stream:
-        writer = csv.writer(stream)
+        writer = csv.writer(stream, lineterminator='\n')
         writer.writerow(['task', 'type', 'state', 'robot', 'completion_sim_s', 'evidence'])
         for label, task in tasks.items():
             event = completed.get(label, {})
             writer.writerow([label, task['kind'], task['state'], event.get('robot', ''),
                              event.get('sim_s', ''), event.get('evidence', '')])
-    report = dict(tasks=len(tasks), completed=len(completed), blocked=list(blocked), failed=list(failed),
-                  concurrent_dispatches=async_dispatches, event_counts=dict(counts), source=source,
-                  flights=flights)
     (run / 'audit.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
     return report
 

@@ -1,8 +1,8 @@
 """分步学习和批量复现共用的变电站实验入口。不会连接实机。"""
 import argparse
-from datetime import datetime, timezone
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -42,6 +42,7 @@ def inspect_case(args):
     scenario.check(fleet, plan)
     print(f'场景 {scenario.name}    地图 robot_map    种子 {args.seed}')
     print(f'路网有 {len(fleet.graph.points)} 个点和 {len(fleet.graph.edges)} 条边')
+    print(f'每轮每车最多 {args.max_batch} 项，离线步长 {scenario.tick:g} 秒，时限 {scenario.horizon:g} 秒')
     for name, robot in fleet.robots.items():
         skills = [SKILLS[n] for n, bit in enumerate(robot.capability, 1) if bit]
         print(f'  {name} 在 {robot.xy}，速度 {robot.speed} m/s，可执行 {"、".join(skills)}')
@@ -49,7 +50,10 @@ def inspect_case(args):
     for t in fleet.tasks.values():
         print(f'  {t.id}  {SKILLS[t.kind]}  {t.pickup}')
     if plan:
-        print(f'空中观测点 {", ".join(plan.sites)}，高度 {plan.height} m，单架次往返')
+        print(f'空中观测点 {", ".join(plan.sites)}，模型与独立飞控高度 {plan.height:g} m，单架次往返')
+        if scenario.gazebo:
+            shared = FlightPlan.load(scenario.gazebo, 'gazebo')
+            print(f'共用 Gazebo 世界的航高为 {shared.height:g} m，使用 {scenario.gazebo.name}')
     print('定时事件' if scenario.events else '无定时事件')
     for event in scenario.events:
         print(f"  +{event['at']:g}s  {event['operation']}  {event['data']}")
@@ -69,7 +73,8 @@ def plan_only(args):
         tasks, free, _ = candidates
         view = run.algorithm_input()
         view.update(eligible_tasks=[t.id for t in tasks], costs=cost_table(fleet, tasks, free))
-        print('从当前位置完成首项任务的预计移动时间，单位为秒。横线表示该设备不能接单。')
+        print('从当前位置到首项任务的预计移动时间，单位为秒。无人机计往返，横线表示无法接单。')
+        print('下表展示平台代价。直线最近邻按直线距离排序，OATH 还会考虑分组和能力。')
         print('任务'.ljust(9), *(r.id.rjust(10) for r in free))
         for task in tasks:
             values = [view['costs'][r.id]['first_s'][task.id] for r in free]
@@ -87,6 +92,15 @@ def describe(events, now):
     lines = []
     for event in events:
         kind = event['event']
+        if kind == 'allocation':
+            items = [f"{b['robot']} → {' → '.join(b['tasks'])}（预计 {b['estimated_seconds']:.1f} 秒）"
+                     for b in event['batches']]
+            lines.append(f"第 {event['round']} 轮分配　" + '，'.join(items))
+        if kind == 'priority':
+            lines.append(f"{event['task']} 优先级改为 {event['priority']}")
+        if kind == 'algorithm' and event['operation'] == 'add_task':
+            origin = event['data'].get('review_of', '')
+            lines.append('程序根据 ' + origin + ' 的证据发起复检' if origin else '程序追加任务')
         if kind in ('offline', 'online'):
             lines.append(event['robot'] + (' 下线' if kind == 'offline' else ' 恢复'))
         if kind in ('executing', 'succeeded', 'failed', 'interrupted'):
@@ -94,9 +108,32 @@ def describe(events, now):
             lines.append(f"{event['robot']} {verb} {event['task']}")
         if kind == 'added':
             lines.append('新增 ' + event['task'])
+        if kind == 'scheduled' and event['result'] != 'applied':
+            lines.append(f"跳过已派发任务的定时变化 {event['operation']}")
+        if kind in ('failed', 'interrupted', 'algorithm_error', 'allocator_error') and event.get('reason'):
+            lines.append(event['reason'])
     if lines:
         print(f'{now:7.2f}s  ' + '，'.join(lines), flush=True)
     return bool(lines)
+
+
+def trace(folder, step=False):
+    """Read a saved event stream. No policy code, flight process or ROS bridge is started."""
+    from itertools import groupby
+
+    status = json.loads((folder / 'status.json').read_text())
+    start = status['metrics'].get('start_s')
+    events = [json.loads(line) for line in (folder / 'events.jsonl').read_text().splitlines()]
+    if start is None:
+        start = next((e['sim_s'] for e in events if e['event'] == 'executing'), 0.)
+    print(f"只读回放　{status['mode']}　时间从实验开始计算")
+    for stamp, group in groupby(events, key=lambda event: max(0., event['sim_s'] - start)):
+        if describe(group, stamp) and step:
+            answer = input('回车看下一步，输入 c 连续查看，q 退出 > ').lower()
+            if answer == 'q':
+                return
+            step = answer != 'c'
+    print('记录末尾的任务状态', status['metrics']['task_counts'])
 
 
 def execute(args, *, quiet=False):
@@ -115,7 +152,10 @@ def execute(args, *, quiet=False):
             print('离线运动学模型' if virtual else '地面回放与 PX4 软件在环', experiment.output, flush=True)
         loop(experiment, args, quiet)
         if not quiet:
+            from check_live import audit
             print('实验记录', experiment.output)
+            report = audit(experiment.output)
+            print(f"通过核验 {report['completed']}/{report['tasks']}，可用 lab trace 回看派单顺序。")
         return experiment.output
 
 
@@ -165,7 +205,12 @@ def parser_for_lab():
                            ('run', '执行一轮实验，可按事件单步推进')):
         p = sub.add_parser(cmd, help=help_text)
         p.add_argument('case', help='示例名或自定义 YAML 文件')
-        session_args(p, required=False)
+        if cmd == 'inspect':
+            p.add_argument('--upstream', type=Path)
+            p.add_argument('--seed', type=int, default=42)
+            p.set_defaults(out=None, mode='oath', nav_timeout=420., decision_timeout=5.)
+        else:
+            session_args(p, required=False)
         if cmd == 'run':
             p.add_argument('--step', action='store_true', help='每次任务变化后暂停，仅离线模型')
             p.add_argument('--backend', choices=['model', 'sitl'], default='model')
@@ -174,11 +219,18 @@ def parser_for_lab():
     batch.add_argument('--modes', nargs='+', choices=ALLOCATION_MODES, default=list(BASELINE_MODES))
     batch.add_argument('--allocator', action='append', default=[], help='可多次添加独立算法')
     batch.add_argument('--seeds', nargs='+', type=int, default=[42])
+    batch.add_argument('--max-batch', type=int, help='覆盖每轮每车任务上限，默认读取各场景 YAML')
     batch.add_argument('--program')
     batch.add_argument('--out', type=Path)
     batch.add_argument('--upstream', type=Path)
     batch.add_argument('--decision-timeout', type=float, default=5.)
     batch.add_argument('--backend', choices=['model', 'sitl'], default='model')
+    replay = sub.add_parser('trace', help='按派单顺序只读回看已保存的实验')
+    replay.add_argument('folder', type=Path)
+    replay.add_argument('--step', action='store_true', help='逐次查看任务变化')
+    archive = sub.add_parser('archive', help='把本轮配置、代码快照和采样证据保存到可移动目录')
+    archive.add_argument('folder', type=Path)
+    archive.add_argument('--out', type=Path, required=True)
     check = sub.add_parser('check', help='核验单轮任务、令牌和证据')
     check.add_argument('folder', type=Path)
     compare = sub.add_parser('compare', help='核验并比较已有的同条件实验')
@@ -199,6 +251,11 @@ def main():
         plan_only(args)
     elif args.command == 'run':
         execute(args)
+    elif args.command == 'trace':
+        trace(args.folder, args.step)
+    elif args.command == 'archive':
+        from archive import archive
+        print('已核验并归档', archive(args.folder, args.out))
     elif args.command == 'check':
         from check_live import audit
         print(json.dumps(audit(args.folder), indent=2, ensure_ascii=False))

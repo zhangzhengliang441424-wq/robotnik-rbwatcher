@@ -1,6 +1,7 @@
 """One owner of inspection state. All execution backends return token-bound results."""
 from collections import deque
 from dataclasses import asdict, replace
+from hashlib import sha256
 from math import dist
 from pathlib import Path
 from uuid import uuid4
@@ -220,6 +221,8 @@ class Experiment:
 
     def observe(self, data, sim):
         robots, fleet = data['robots'], self.fleet
+        if self.ground and ('platform' in data or self.source == 'field'):
+            self.record.bind_platform(data.get('platform'))
         if set(robots) != self.ground or not isinstance(data['results'], dict):
             raise ValueError('The ground bridge must report exactly the configured ground vehicles')
         positions = {name: pair(info['xy']) for name, info in robots.items() if info['xy'] is not None}
@@ -262,6 +265,7 @@ class Experiment:
             reason = result.get('reason', '')
             task = self.fleet.tasks[label]
             status, evidence = result['outcome'], result['evidence']
+            digest = None
             outcome = 'failed' if air else self.replanning.get(name, 'failed')
             if (status == 'succeeded' if air else status.startswith('succeeded')):
                 try:
@@ -278,11 +282,13 @@ class Experiment:
                         evidence = str(expected.relative_to(self.output))
                     else:
                         check_ground(self.output, evidence, task, token, self.source)
+                    digest = sha256(artifact(self.output, evidence).read_bytes()).hexdigest()
                     outcome = 'succeeded'
                 except (OSError, ValueError, IndexError, KeyError, TypeError) as exc:
                     reason, evidence = f'Invalid evidence: {exc}', ''
             self.record.terminal(label, outcome, evidence)
-            self.fleet.finish(name, token, outcome, evidence, reason or (status if outcome != 'succeeded' else ''))
+            self.fleet.finish(name, token, outcome, evidence,
+                              reason or (status if outcome != 'succeeded' else ''), digest=digest)
             self.sent.pop(token)
             self.replanning.pop(name, None)
 

@@ -1,7 +1,10 @@
 """Run log and ground metrics. Flight time is measured separately on the companion."""
 import csv
 import json
+import platform
+import subprocess
 from hashlib import sha256
+from importlib.metadata import PackageNotFoundError, version
 from math import dist
 from pathlib import Path
 from time import monotonic
@@ -10,6 +13,33 @@ import numpy as np
 from core import UPSTREAM_COMMIT
 from PIL import Image
 from prepare_station import ROOT
+
+INPUT_FILES = {'map': 'occupancy.npz', 'station': 'station.yaml', 'sites': 'targets.csv',
+               'air_plan': 'flight-plan.json', 'scene': 'scene.yaml', 'scenario': 'scenario.yaml'}
+
+
+def software():
+    """Record local code and numerical dependencies without leaking paths or environment variables."""
+    metadata = {'python': platform.python_version()}
+    for dist_name in ('numpy', 'scipy', 'scikit-learn', 'shapely', 'pymavlink', 'Pillow', 'PyYAML'):
+        try:
+            metadata[dist_name] = version(dist_name)
+        except PackageNotFoundError:
+            continue
+    digest = sha256()
+    for pattern in ('practice/oath/*.py', 'practice/oath/air/*.py',
+                    'practice/fleet_ws/src/*/scripts/*', 'practice/fleet_ws/src/*/launch/*.py', 'robotnik.sh'):
+        for source in sorted(ROOT.glob(pattern)):
+            if source.is_file() and source.suffix != '.pyc':
+                digest.update(str(source.relative_to(ROOT)).encode() + b'\0' + sha256(source.read_bytes()).digest())
+    metadata['code_sha256'] = digest.hexdigest()
+    try:
+        head = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], text=True,
+                              capture_output=True, timeout=2, check=True)
+        metadata['commit'] = head.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        metadata['commit'] = None
+    return metadata
 
 
 def artifact(run, name):
@@ -73,29 +103,50 @@ class RunRecord:
         self.execution_failures = self.event_cursor = 0
 
     def manifest(self, args, plan, program, allocator=None):
-        files = {}
-        for key in ('map', 'station', 'sites', 'air_plan'):
-            path = getattr(args, key, None)
+        hashes = {}
+        scenario = getattr(args, 'scenario', None)
+        for key, filename in INPUT_FILES.items():
+            if key in ('scene', 'scenario'):
+                if not scenario:
+                    continue
+                path = scenario.scene if key == 'scene' else scenario.file
+            else:
+                path = getattr(args, key, None)
             if path and (key != 'station' or args.sites):
                 content = path.read_bytes()
-                files[key] = sha256(content).hexdigest()
-                if key == 'air_plan':
-                    if files[key] != plan.digest:
-                        raise ValueError('Plan changed during startup')
-                    (self.output / 'flight-plan.json').write_bytes(content)
-        scenario = getattr(args, 'scenario', None)
-        if scenario:
-            for key, path in (('scenario', scenario.file), ('scene', scenario.scene)):
-                content = path.read_bytes()
-                files[key] = sha256(content).hexdigest()
-                (self.output / (key + '.yaml')).write_bytes(content)
-        summary = dict(version=1, upstream=UPSTREAM_COMMIT, source=self.source,
-                       scenario=scenario.name if scenario else None,
-                       mode='external' if allocator else args.mode, max_batch=args.max_batch, hashes=files,
-                       seed=args.seed, allocator_sha256=allocator.digest if allocator else None,
-                       program_sha256=program.digest if program else None,
-                       flight=('model' if self.source == 'model' else plan.profile) if plan else None)
-        (self.output / 'run.json').write_text(json.dumps(summary, indent=2) + '\n')
+                hashes[key] = sha256(content).hexdigest()
+                if key == 'air_plan' and hashes[key] != plan.digest:
+                    raise ValueError('Plan changed during startup')
+                (self.output / filename).write_bytes(content)
+        self.config = dict(version=2, upstream=UPSTREAM_COMMIT, source=self.source, software=software(),
+                           scenario=scenario.name if scenario else None, hashes=hashes,
+                           mode='external' if allocator else args.mode, max_batch=args.max_batch,
+                           decision_timeout_s=args.decision_timeout, nav_timeout_s=args.nav_timeout,
+                           seed=args.seed, allocator_sha256=allocator.digest if allocator else None,
+                           program_sha256=program.digest if program else None,
+                           flight=('model' if self.source == 'model' else plan.profile) if plan else None)
+        self.write_manifest()
+
+    def write_manifest(self):
+        partial = self.output / 'run.json.tmp'
+        partial.write_text(json.dumps(self.config, indent=2, allow_nan=False) + '\n')
+        partial.replace(self.output / 'run.json')
+
+    def bind_platform(self, platform_info):
+        if 'platform' in self.config:
+            if platform_info != self.config['platform']:
+                raise ValueError('Execution platform changed while the run was active')
+            return
+        if not isinstance(platform_info, dict):
+            raise ValueError('Missing ROS platform description')
+        if platform_info.get('station_sha256') != self.config['hashes']['station']:
+            raise ValueError('Dispatcher and planner station.yaml differ')
+        if (self.source == 'field') != (platform_info.get('simulation') is False):
+            raise ValueError('Simulation clock and requested execution profile differ')
+        if self.config['flight'] == 'gazebo' and not platform_info.get('px4'):
+            raise ValueError('Start the shared Gazebo world with px4:=true')
+        self.config['platform'] = platform_info
+        self.write_manifest()
 
     def ground(self, name, position, sim, fleet):
         if self.started_sim is not None and self.finished_sim is None:

@@ -28,6 +28,8 @@ def measure(directory):
     if not durations:
         raise ValueError('No allocation rounds')
     controls = {k: config[k] for k in ('source', 'seed', 'hashes', 'max_batch', 'program_sha256', 'flight')}
+    controls.update({k: config.get(k) for k in ('platform', 'nav_timeout_s', 'decision_timeout_s', 'upstream')})
+    controls['software'] = {k: v for k, v in config.get('software', {}).items() if k != 'commit'}
     controls['tasks'] = {name: {k: v for k, v in t.items() if k != 'state'}
                          for name, t in state['tasks'].items()}
     cohort = fingerprint({k: v for k, v in controls.items() if k != 'seed'})
@@ -135,7 +137,8 @@ def batch(args, execute, default_output):
                 trial = Namespace(command='run', case=scenario.file, seed=seed, out=path,
                                   program=args.program, upstream=args.upstream, backend=args.backend,
                                   allocator=allocator, mode=mode if not allocator else 'oath',
-                                  step=False, decision_timeout=args.decision_timeout, nav_timeout=420.)
+                                  step=False, decision_timeout=args.decision_timeout, nav_timeout=420.,
+                                  max_batch=getattr(args, 'max_batch', None))
                 try:
                     row = measure(execute(trial, quiet=True))
                     if allocator:

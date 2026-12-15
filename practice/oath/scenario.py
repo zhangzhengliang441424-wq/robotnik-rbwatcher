@@ -75,7 +75,8 @@ class Scenario:
     def configure(self, args):
         args.scenario = self
         args.map, args.station, args.sites = self.grid, self.station, self.sites
-        args.max_batch = self.batch
+        if getattr(args, 'max_batch', None) is None:
+            args.max_batch = self.batch
         args.air_plan = self.gazebo if getattr(args, 'gazebo_engine', None) else self.flight
 
     def check(self, fleet, plan):
