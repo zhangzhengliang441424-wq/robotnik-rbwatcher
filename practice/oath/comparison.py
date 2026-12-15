@@ -1,13 +1,14 @@
 """Audited result comparisons. A failed run stays visible and cannot win a ranking."""
-from argparse import Namespace
 import csv
-from hashlib import sha256
 import json
+from argparse import Namespace
+from hashlib import sha256
 from pathlib import Path
-from statistics import mean
+from statistics import mean, stdev
 
 from check_live import audit
 from program import resolve
+from reporting import render
 from scenario import Scenario
 
 
@@ -29,12 +30,15 @@ def measure(directory):
     controls = {k: config[k] for k in ('source', 'seed', 'hashes', 'max_batch', 'program_sha256', 'flight')}
     controls['tasks'] = {name: {k: v for k, v in t.items() if k != 'state'}
                          for name, t in state['tasks'].items()}
+    cohort = fingerprint({k: v for k, v in controls.items() if k != 'seed'})
     method = config.get('allocator_sha256') or config['mode']
     return dict(scenario=config.get('scenario') or 'custom', seed=config['seed'], backend=config['source'],
-                group=fingerprint(controls), algorithm=method, verified=True, completed=report['completed'],
+                group=fingerprint(controls), cohort=cohort, flight=config['flight'], algorithm=method,
+                verified=True, completed=report['completed'],
                 total=report['tasks'], sim_s=round(metrics['sim_seconds'], 4),
                 ground_m=round(sum(metrics['distance_m'].values()), 4),
-                sorties=len(report['flights']),
+                wall_s=round(metrics['wall_seconds'], 4), sorties=len(report['flights']),
+                flight_s=round(sum(f['duration_s'] for f in report['flights']), 4),
                 air_planned_m=round(sum(f['planned_m'] for f in report['flights']), 4),
                 interruptions=report['event_counts'].get('interrupted', 0),
                 failures=metrics['execution_failures'], reassignments=metrics['reassignments'],
@@ -53,21 +57,57 @@ def save(rows, folder):
     (folder / 'summary.json').write_text(json.dumps(rows, indent=2, ensure_ascii=False) + '\n')
 
 
+def summarize_seeds(rows, folder):
+    """Only matched seeds from complete comparisons contribute to the descriptive statistics."""
+    by_scene = {}
+    for row in rows:
+        by_scene.setdefault(row['scenario'], []).append(row)
+    summaries = []
+    for scenario, trials in by_scene.items():
+        methods = sorted({r['algorithm'] for r in trials})
+        seeds = sorted({r['seed'] for r in trials})
+        valid = []
+        for seed in seeds:
+            sample = [r for r in trials if r['seed'] == seed]
+            if (all(r['verified'] for r in sample)
+                    and sorted(r['algorithm'] for r in sample) == methods
+                    and len({r['group'] for r in sample}) == 1):
+                valid.extend(sample)
+        # A task program can generate different tasks for different seeds.
+        for cohort in sorted({r['cohort'] for r in valid}):
+            for method in methods:
+                run = [r for r in valid if r['cohort'] == cohort and r['algorithm'] == method]
+                row = dict(scenario=scenario, cohort=cohort, algorithm=method, n=len(run),
+                           seeds=' '.join(str(r['seed']) for r in run), requested_seeds=len(seeds))
+                for key in ('sim_s', 'ground_m', 'flight_s'):
+                    values = [r[key] for r in run]
+                    row[key + '_mean'] = round(mean(values), 4)
+                    row[key + '_sd'] = round(stdev(values), 4) if len(run) > 1 else ''
+                summaries.append(row)
+    if summaries:
+        with (folder / 'by-method.csv').open('w', newline='') as stream:
+            table = csv.DictWriter(stream, fieldnames=list(summaries[0]))
+            table.writeheader()
+            table.writerows(summaries)
+    return summaries
+
+
 def compare(runs, folder):
-    if len(set(p.resolve() for p in runs)) < 2:
+    if len(runs) < 2 or len(set(p.resolve() for p in runs)) != len(runs):
         raise ValueError('至少选择两个不同的实验目录')
     rows = [measure(run) for run in runs]
     if len({row['group'] for row in rows}) != 1:
         raise ValueError('场景、种子、批量上限、任务、程序或执行环境不一致，不能直接比较')
     folder.mkdir(parents=True, exist_ok=False)
     save(rows, folder)
+    render(rows, runs, folder)
     for row in rows:
         print(describe(row))
-    print('对照表', folder / 'summary.csv')
+    print('对照表', folder / 'summary.csv', '网页报告', folder / 'report.html')
 
 
 def describe(row):
-    name = row['algorithm'][:18]
+    name = row.get('module') or row['algorithm'][:18]
     return (f"{row['scenario']}  seed={row['seed']}  {name}  "
             f"{row['completed']}/{row['total']}  {row['sim_s']} s  "
             f"地面 {row['ground_m']} m  空中 {row['sorties']} 架次")
@@ -98,6 +138,8 @@ def batch(args, execute, default_output):
                                   step=False, decision_timeout=args.decision_timeout, nav_timeout=420.)
                 try:
                     row = measure(execute(trial, quiet=True))
+                    if allocator:
+                        row['module'] = Path(allocator).stem if len(str(allocator)) != 64 else '已安装算法'
                     print(describe(row), flush=True)
                 except (ValueError, OSError, RuntimeError, TypeError, KeyError) as exc:
                     row = dict(scenario=scenario.name, seed=seed, algorithm=identity,
@@ -105,6 +147,8 @@ def batch(args, execute, default_output):
                     print('未通过', path.name, row['error'], flush=True)
                 rows.append(row)
                 save(rows, folder)
-    print('结果', folder / 'summary.csv')
+    summarize_seeds(rows, folder)
+    render(rows, [folder / row['run'] for row in rows], folder)
+    print('结果', folder / 'summary.csv', '网页报告', folder / 'report.html')
     if not all(r['verified'] for r in rows):
         raise RuntimeError('存在未通过核验的实验，已保留记录')

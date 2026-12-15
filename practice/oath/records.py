@@ -1,15 +1,14 @@
 """Run log and ground metrics. Flight time is measured separately on the companion."""
 import csv
-from hashlib import sha256
 import json
+from hashlib import sha256
 from math import dist
 from pathlib import Path
 from time import monotonic
 
 import numpy as np
-from PIL import Image
-
 from core import UPSTREAM_COMMIT
+from PIL import Image
 from prepare_station import ROOT
 
 
@@ -142,6 +141,7 @@ class RunRecord:
         sim = self.finished_sim if self.finished_sim is not None else self.last_sim
         wall = self.finished_wall if self.finished_wall is not None else monotonic()
         return dict(distance_m=self.distance, idle_seconds=self.idle,
+                    start_s=self.started_sim, finish_s=self.finished_sim,
                     sim_seconds=0 if self.started_sim is None else sim - self.started_sim,
                     wall_seconds=0 if self.started_wall is None else wall - self.started_wall,
                     special_wait_seconds={label: sec for label, sec in self.first_assignment.items()
