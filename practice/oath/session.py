@@ -233,6 +233,8 @@ class Experiment:
             fleet.robots[name] = replace(fleet.robots[name], xy=xy)
         if self.air:
             info = self.air_info = self.air.observe()
+            if 'simulator_sha256' in info:
+                self.record.bind_simulator(info['simulator_sha256'])
             if 'xy' in info and 'z' in info and info.get('token'):
                 sample = (*info['xy'], info['z'])
                 if not self.trail or dist(self.trail[-1], sample) > .1:

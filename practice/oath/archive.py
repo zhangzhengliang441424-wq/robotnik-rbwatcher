@@ -19,7 +19,8 @@ def archive(directory, destination):
     with TemporaryDirectory(dir=out.parent, prefix='.archive-') as scratch:
         bundle = Path(scratch) / 'experiment'
         bundle.mkdir()
-        for name in ('run.json', 'allocator.py', 'algorithm.py', *INPUT_FILES.values(), 'flight/revision'):
+        for name in ('run.json', 'allocator.py', 'algorithm.py', *INPUT_FILES.values(),
+                     'flight/revision', 'flight/simulator.json'):
             src = run / name
             if src.is_file():
                 if not src.resolve().is_relative_to(run):

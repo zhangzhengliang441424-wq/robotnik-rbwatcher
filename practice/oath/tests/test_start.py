@@ -1,13 +1,16 @@
 """Do not conclude an experiment before a slow simulator is available."""
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from check_live import audit
+from air.worker import record_simulator
+from check_live import audit, read_manifest
 from demo import Replay
 from program import Program
+from records import RunRecord
 
 HERE = Path(__file__).resolve().parents[1]
 
@@ -37,6 +40,30 @@ class StartTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'flight process disconnected'):
                 replay.start()
         replay.run.command.assert_not_called()
+
+    def test_running_firmware_is_part_of_comparison_and_audit(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            files = ['bin/px4', 'etc/init.d-posix/airframes/10040_sihsim_quadx']
+            for name in files:
+                path = root / name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b'test')
+            run = RunRecord(root / 'run', 'replay')
+            run.config = dict(flight='sitl')
+            output = run.output / 'flight'
+            output.mkdir()
+            digest = record_simulator(root, 'sitl', output)
+            run.bind_simulator(digest)
+            self.assertEqual(read_manifest(run.output, {})[0]['simulator_sha256'], digest)
+            with self.assertRaisesRegex(ValueError, 'runtime changed'):
+                run.bind_simulator('wrong')
+            info = output / 'simulator.json'
+            modified = json.loads(info.read_text())
+            modified['sha256']['bin/px4'] = '0' * 64
+            info.write_text(json.dumps(modified))
+            with self.assertRaisesRegex(ValueError, 'fingerprint mismatch'):
+                read_manifest(run.output, {})
 
     def test_exact_expected_tasks_can_include_generated_reviews(self):
         sample = HERE.parents[1] / 'docs/results/gazebo-review'

@@ -5,6 +5,7 @@ import shutil
 import signal
 import traceback
 from dataclasses import dataclass
+from hashlib import file_digest, sha256
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -44,6 +45,25 @@ class Connection:
             if (not camera.is_char_device() or camera.parent != Path('/dev')
                     or not camera.name.startswith('video') or not shutil.which('ffmpeg')):
                 raise ValueError('A local V4L2 camera and ffmpeg are required')
+
+
+def record_simulator(build, profile, directory):
+    """Identify the executable and simulation inputs actually mounted on the flight worker."""
+    build = Path(build)
+    airframes = {'gazebo': '4014_gz_x500_mono_cam_down', 'sitl': '10040_sihsim_quadx'}
+    files = ['bin/px4', 'etc/init.d-posix/airframes/' + airframes[profile]]
+    record = dict(profile=profile, sha256={})
+    if profile == 'gazebo':
+        record['px4_commit'], record['models_commit'] = (build / 'revision').read_text().splitlines()
+        files.extend('models/' + model + '/model.sdf'
+                     for model in ('x500', 'x500_base', 'x500_mono_cam_down', 'mono_cam'))
+    for name in files:
+        with (build / name).open('rb') as stream:
+            record['sha256'][name] = file_digest(stream, 'sha256').hexdigest()
+    content = (json.dumps(record, sort_keys=True, indent=2) + '\n').encode()
+    with (directory / 'simulator.json').open('xb') as stream:
+        stream.write(content)
+    return sha256(content).hexdigest()
 
 
 def transmit(sock, data):
@@ -203,12 +223,14 @@ def run(channel, plan: FlightPlan, connection, directory):
     directory = Path(directory)
     trace = directory / 'telemetry.jsonl'
     connection.validate(plan)
-    world = None
+    world = simulator = None
     if plan.profile == 'gazebo':
+        simulator = record_simulator('/opt/rb-px4', plan.profile, directory)
         from .world import World
         world = World()
         session = sitl_link('/opt/rb-px4', directory / 'gazebo', gazebo=True)
     elif plan.profile == 'sitl':
+        simulator = record_simulator(connection.sitl, plan.profile, directory)
         session = sitl_link(connection.sitl, directory / 'sih')
     else:
         session = serial_link(connection.serial, connection.system, connection.baud)
@@ -242,6 +264,8 @@ def run(channel, plan: FlightPlan, connection, directory):
                     pilot.cancel = 'planner watchdog'
                 pilot.advance(state, now)
                 info = pilot.status(state, now)
+                if simulator:
+                    info['simulator_sha256'] = simulator
                 if world:
                     info.update(time=wall, sim_s=now, truth_xyz=world.position(now))
                 key = info['phase'], info['token'], info.get('armed'), info.get('landed_state')

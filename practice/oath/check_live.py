@@ -33,6 +33,10 @@ def read_manifest(run, state):
             require(actual == expected, 'Changed experiment input ' + key)
         require(state['mode'] == manifest['mode'] and state['seed'] == manifest['seed'],
                 'Mode or seed differs from the experiment manifest')
+    simulator = manifest.get('simulator_sha256')
+    runtime = run / 'flight/simulator.json'
+    if simulator or runtime.exists():
+        require(sha256(runtime.read_bytes()).hexdigest() == simulator, 'PX4 runtime fingerprint mismatch')
     plan = None
     if 'flight' in state:
         profile = state['flight']['profile']

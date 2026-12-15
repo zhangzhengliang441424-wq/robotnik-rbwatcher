@@ -133,6 +133,17 @@ class RunRecord:
         partial.write_text(json.dumps(self.config, indent=2, allow_nan=False) + '\n')
         partial.replace(self.output / 'run.json')
 
+    def bind_simulator(self, digest):
+        if 'simulator_sha256' in self.config:
+            if digest != self.config['simulator_sha256']:
+                raise ValueError('PX4 runtime changed during execution')
+            return
+        content = (self.output / 'flight/simulator.json').read_bytes()
+        if sha256(content).hexdigest() != digest or json.loads(content)['profile'] != self.config['flight']:
+            raise ValueError('Simulator identity does not match the running flight profile')
+        self.config['simulator_sha256'] = digest
+        self.write_manifest()
+
     def bind_platform(self, platform_info):
         if 'platform' in self.config:
             if platform_info != self.config['platform']:

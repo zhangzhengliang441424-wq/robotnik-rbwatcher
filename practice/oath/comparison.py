@@ -29,6 +29,7 @@ def measure(directory):
         raise ValueError('No allocation rounds')
     controls = {k: config[k] for k in ('source', 'seed', 'hashes', 'max_batch', 'program_sha256', 'flight')}
     controls.update({k: config.get(k) for k in ('platform', 'nav_timeout_s', 'decision_timeout_s', 'upstream')})
+    controls['simulator_sha256'] = config.get('simulator_sha256')
     controls['software'] = {k: v for k, v in config.get('software', {}).items() if k != 'commit'}
     controls['tasks'] = {name: {k: v for k, v in t.items() if k != 'state'}
                          for name, t in state['tasks'].items()}
