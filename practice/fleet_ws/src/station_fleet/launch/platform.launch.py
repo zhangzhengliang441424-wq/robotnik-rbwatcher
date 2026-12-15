@@ -52,10 +52,29 @@ def after_localization(robot, next_actions, *, required=True):
                          next_actions, latched=True, required=required)
 
 
+def add_multicopter(scene):
+    """Place a single PX4 vehicle in the station scene, before the first physics step."""
+    if scene.get("name") != "default" or not Path("/opt/rb-px4/models/x500_mono_cam_down").is_dir():
+        raise RuntimeError("Expected the workshop world and the oath-setup --gazebo runtime")
+    scene.find("physics/max_step_size").text = "0.004"
+    scene.find("physics/real_time_update_rate").text = "250"
+    for library, name in [("air-pressure", "AirPressure"), ("magnetometer", "Magnetometer")]:
+        ET.SubElement(scene, "plugin", name=f"gz::sim::systems::{name}",
+                      filename=f"libgz-sim-{library}-system.so")
+    drone = ET.SubElement(scene, "include")
+    ET.SubElement(drone, "name").text = "uav_1"
+    ET.SubElement(drone, "uri").text = "model://x500_mono_cam_down"
+    # robot_map (-3, 1) in the workshop ENU world. The PX4 worker verifies this pad before flight.
+    ET.SubElement(drone, "pose").text = "-22 7 0.25 0 0 0"
+
+
 def start_platform(context):
     task8 = LaunchConfiguration("mode").perform(context) == "task8"
+    px4 = LaunchConfiguration("px4").perform(context) == "true"
+    if task8 and px4:
+        raise ValueError("px4 is a fleet-only option")
     truth_map_tf = not task8 and LaunchConfiguration("truth_map_tf").perform(context) == "true"
-    long_routes = truth_map_tf or LaunchConfiguration("long_routes").perform(context) == "true"
+    long_routes = px4 or truth_map_tf or LaunchConfiguration("long_routes").perform(context) == "true"
     gazebo = "robotnik_gazebo_ignition"
     world = Path(get_package_share_directory("electrical_substation_world")) / "worlds/electrical_substation.world"
     spawn_a = include(gazebo, "spawn_robot.launch.py", robot="rbwatcher", robot_id="robot",
@@ -90,6 +109,8 @@ def start_platform(context):
         base_pose.text = " ".join(pose)
         if stage_worker:
             scene.remove(includes["station_worker_actor"])
+        if px4:
+            add_multicopter(scene)
         world = Path(layout_dir.name) / world.name
         world_data.write(world, encoding="utf-8", xml_declaration=True)
     def cleanup_layout(context):
@@ -159,6 +180,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("mode", default_value=os.environ.get("RB_MODE", "fleet"), choices=["fleet", "task8"]),
         DeclareLaunchArgument("gui", default_value="true", choices=["true", "false"]),
+        DeclareLaunchArgument("px4", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("truth_map_tf", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("long_routes", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),

@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
-
 from air.plan import identifier, number
 from prepare_station import ROOT
 from station_config import parse_visit
@@ -20,10 +19,10 @@ class StrictLoader(yaml.SafeLoader):
         return data
 
 
-def document(path, required):
+def document(path, required, optional=()):
     data = yaml.load(path.read_text(), Loader=StrictLoader)
-    if not isinstance(data, dict) or set(data) != required:
-        raise ValueError(f'{path} must have exactly these keys {sorted(required)}')
+    if not isinstance(data, dict) or not required <= set(data) <= required.union(optional):
+        raise ValueError(f'{path} must include {sorted(required)}, optional {sorted(optional)}')
     return data
 
 
@@ -36,6 +35,7 @@ class Scenario:
     station: Path
     sites: Path
     flight: Path | None
+    gazebo: Path | None
     events: tuple
     batch: int
     tick: float
@@ -49,7 +49,7 @@ class Scenario:
         source = source.resolve()
         data = document(source, SCHEMA)
         scene = (source.parent / data['scene']).resolve()
-        cfg = document(scene, {'map', 'fleet', 'air', 'frame'})
+        cfg = document(scene, {'map', 'fleet', 'air', 'frame'}, ('air_gazebo',))
         if type(data['version']) is not int or data['version'] != 1 or cfg['frame'] != 'robot_map':
             raise ValueError('Only version 1 scenarios in robot_map are supported')
         batch = data['max_batch']
@@ -69,12 +69,14 @@ class Scenario:
         return cls(source, identifier(data['name']), scene, (scene.parent / cfg['map']).resolve(),
                    (scene.parent / cfg['fleet']).resolve(), (source.parent / data['tasks']).resolve(),
                    (scene.parent / cfg['air']).resolve() if cfg['air'] is not None else None,
+                   (scene.parent / cfg['air_gazebo']).resolve() if cfg.get('air_gazebo') else None,
                    tuple(data['events']), batch, tick, horizon)
 
     def configure(self, args):
         args.scenario = self
         args.map, args.station, args.sites = self.grid, self.station, self.sites
-        args.air_plan, args.max_batch = self.flight, self.batch
+        args.max_batch = self.batch
+        args.air_plan = self.gazebo if getattr(args, 'gazebo_engine', None) else self.flight
 
     def check(self, fleet, plan):
         labels = set(fleet.tasks)

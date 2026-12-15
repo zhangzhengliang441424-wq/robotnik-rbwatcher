@@ -1,9 +1,9 @@
-"""A fresh camera sample for field visits, telemetry-only observations for SIH."""
-from hashlib import sha256
+"""Fresh camera samples for Gazebo and field visits. SIH records telemetry only."""
 import json
+import subprocess
+from hashlib import sha256
 from math import dist, isfinite
 from pathlib import Path
-import subprocess
 
 from PIL import Image
 
@@ -41,7 +41,7 @@ def frame_digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def write_proof(directory, request, flight, state, now):
+def write_proof(directory, request, flight, state, now, *, world=None):
     plan = flight.plan
     info = dict(version=1, profile=plan.profile, robot=AIRCRAFT, task=request['task'],
                 token=request['token'], site=flight.site.name, equipment=flight.site.equipment,
@@ -50,7 +50,12 @@ def write_proof(directory, request, flight, state, now):
                 home_xy=plan.home, landed_xyz=plan.from_ned(state.ned, flight.reference),
                 landed=state.grounded, armed=state.armed, land_mode_seen=flight.land_seen,
                 duration_s=now - flight.start, end_boot_ms=state.boot_ms, frame_sha256=None)
-    if plan.profile == 'field':
+    if plan.profile == 'gazebo':
+        landed = world.position(now)
+        if landed is None:
+            raise ValueError('Missing Gazebo pose at landing')
+        info.update(landed_truth_xyz=landed, start_sim_s=flight.start)
+    if plan.profile in ('field', 'gazebo'):
         info['frame_sha256'] = frame_digest(directory / 'frame.png')
     file = directory / 'observation.json'
     with file.open('x') as stream:
@@ -72,7 +77,7 @@ def verify_proof(file, token, task, profile, *, plan=None, visit=None):
             raise ValueError('Flight proof and approved plan differ')
     if visit and (info['site'] != visit.site or info['review_of'] != visit.review_of):
         raise ValueError('Flight proof and assigned visit differ')
-    if (profile not in ('sitl', 'field') or info['profile'] != profile
+    if (profile not in ('sitl', 'gazebo', 'field') or info['profile'] != profile
             or info['token'] != token or info['task'] != task or info['robot'] != AIRCRAFT
             or info['landed'] is not True or info['armed'] is not False or not info['land_mode_seen']
             or info['version'] != 1 or len(info['landed_xyz']) != 3 or len(info['home_xy']) != 2
@@ -86,6 +91,14 @@ def verify_proof(file, token, task, profile, *, plan=None, visit=None):
             or not abs(info['landed_xyz'][2]) <= 1.5
             or not dist(info['home_xy'], info['landed_xyz'][:2]) <= 1.5):
         raise ValueError('Flight proof failed identity, arrival or landing checks')
-    if profile == 'field' and frame_digest(file.parent / 'frame.png') != info['frame_sha256']:
+    if profile == 'gazebo':
+        if (len(obs['truth_xyz']) != 3 or len(info['landed_truth_xyz']) != 3
+                or not dist(obs['truth_xyz'], info['goal_xyz']) <= 1.5
+                or not dist(info['landed_truth_xyz'], [*info['home_xy'], 0.]) <= 1.5
+                or not info['start_sim_s'] < obs['dwell_end_sim_s'] < obs['frame_sim_s']
+                <= info['start_sim_s'] + obs['elapsed_s'] + 1e-6
+                or (info['start_sim_s'] + obs['elapsed_s'] - obs['frame_sim_s']) > .51):
+            raise ValueError('Gazebo camera or ground truth outside the observation window')
+    if profile in ('field', 'gazebo') and frame_digest(file.parent / 'frame.png') != info['frame_sha256']:
         raise ValueError('Camera frame hash mismatch')
     return info

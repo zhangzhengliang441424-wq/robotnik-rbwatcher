@@ -1,12 +1,12 @@
 """Unix-socket transport between ROS 2 and the host OATH session."""
 import argparse
 import json
-from math import isfinite
 import os
 import re
-from pathlib import Path
 import signal
 import socketserver
+from math import isfinite
+from pathlib import Path
 
 from air.plan import FlightPlan
 from inspection import ALLOCATION_MODES
@@ -48,11 +48,15 @@ def validate(args):
 
 
 def sitl_options(args):
-    if bool(args.px4_sitl) != bool(args.air_plan):
-        raise ValueError('Specify --px4-sitl and --air-plan together')
+    engine = getattr(args, 'gazebo_engine', None)
+    if bool(args.px4_sitl or engine) != bool(args.air_plan):
+        raise ValueError('Select an air scene and its matching simulator together')
     if not args.air_plan:
         return {}
     from air.worker import Connection
+    if engine:
+        plan = FlightPlan.load(args.air_plan, 'gazebo')
+        return dict(plan=plan, connection=Connection(gazebo=engine))
     plan = FlightPlan.load(args.air_plan, 'sitl')
     return dict(plan=plan, connection=Connection(sitl=args.px4_sitl))
 
@@ -100,7 +104,9 @@ def main():
     for name in ('map', 'sites'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--socket', required=True)
-    parser.add_argument('--px4-sitl', type=Path)
+    backend = parser.add_mutually_exclusive_group()
+    backend.add_argument('--px4-sitl', type=Path)
+    backend.add_argument('--gazebo-engine', choices=['podman', 'docker'])
     parser.add_argument('--scenario')
     args = parser.parse_args()
     validate(args)

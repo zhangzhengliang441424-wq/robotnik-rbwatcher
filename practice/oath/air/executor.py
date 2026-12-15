@@ -1,6 +1,6 @@
 """Nonblocking planner-side adapter for the isolated flight process."""
-from multiprocessing import get_context
 import socket
+from multiprocessing import get_context
 from time import monotonic
 
 from .plan import AIRCRAFT
@@ -14,13 +14,18 @@ class AirExecutor:
         self.permit = connection.permit
         self.directory = (output / 'flight').resolve()
         self.directory.mkdir(parents=True)
-        self.sock, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        if connection.gazebo:
+            from .container import GazeboProcess
+            self.proc = GazeboProcess(connection.gazebo, self.directory.parent, plan.digest)
+            self.sock = self.proc.socket
+        else:
+            self.sock, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            self.proc = get_context('spawn').Process(name='px4-executor', target=run,
+                                                    args=(child, plan, connection, self.directory))
+            self.proc.start()
+            child.close()
         self.sock.setblocking(False)
         self.last = {}
-        self.proc = get_context('spawn').Process(name='px4-executor', target=run,
-                                                args=(child, plan, connection, self.directory))
-        self.proc.start()
-        child.close()
 
     def observe(self):
         try:
@@ -47,7 +52,7 @@ class AirExecutor:
 
     def close(self):
         self.sock.close()
-        self.proc.join(timeout=140)
+        self.proc.join(timeout=720 if self.plan.profile == 'gazebo' else 140)
         if self.proc.is_alive():
             raise RuntimeError('Flight worker still active. Pilot must verify landing.')
         self.proc.close()

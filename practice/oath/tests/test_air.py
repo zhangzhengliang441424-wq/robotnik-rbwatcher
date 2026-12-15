@@ -1,23 +1,34 @@
 """Flight tests use synthetic telemetry and a local pseudo-terminal, never a vehicle."""
-from dataclasses import replace
-from io import BytesIO
 import json
-from math import dist
 import os
-from pathlib import Path
 import select
 import tempfile
 import unittest
-
-from PIL import Image
-from pymavlink.dialects.v20 import common as mav
+from collections import deque
+from dataclasses import replace
+from io import BytesIO
+from math import dist
+from pathlib import Path
+from types import SimpleNamespace
 
 from air.evidence import verify_proof, write_proof
 from air.flight import Flight
 from air.link import Link, serial_link
 from air.plan import AIRCRAFT, FlightPlan
-from air.telemetry import ACTIVE, HOLD, IN_AIR, LAND, OFFBOARD, ON_GROUND, STANDBY, State
+from air.telemetry import (
+    ACTIVE,
+    HOLD,
+    IN_AIR,
+    LAND,
+    OFFBOARD,
+    ON_GROUND,
+    STANDBY,
+    State,
+)
 from air.worker import Connection, Controller
+from air.world import Camera, World
+from PIL import Image
+from pymavlink.dialects.v20 import common as mav
 
 HERE = Path(__file__).resolve().parents[1]
 FIXTURE = HERE / 'fixtures/air-sitl.json'
@@ -167,6 +178,53 @@ class FlightTests(unittest.TestCase):
                                      ('test01', 'A08', 'field')):
             with self.assertRaises(ValueError):
                 verify_proof(path, token, task, profile)
+
+    def test_gazebo_uses_workshop_plan_and_never_accepts_a_serial_device(self):
+        file = HERE / 'fixtures/air-gazebo.json'
+        plan = FlightPlan.load(file, 'gazebo')
+        Connection(gazebo='podman').validate(plan)
+        for connection in (Connection(gazebo='docker', serial='device'), Connection(sitl=HERE),
+                           Connection(gazebo='docker', sitl=HERE), Connection(gazebo='unknown')):
+            with self.assertRaises(ValueError):
+                connection.validate(plan)
+        for changes in (dict(height_m=4), dict(home_xy=[2, 1]), dict(map_yaw_deg=13)):
+            modified = self.folder / 'flight.json'
+            modified.write_text(json.dumps(dict(json.loads(file.read_text()), **changes)))
+            with self.assertRaises(ValueError):
+                FlightPlan.load(modified, 'gazebo')
+        with self.assertRaises(ValueError):
+            Link(BytesIO(), 1).gazebo_station(9.)
+
+    def test_gazebo_frame_requires_new_stamp_and_nearby_pose(self):
+        world = World.__new__(World)
+        world.clock, world.poses = 5.25, deque([(4., (-4., -3., 11.))])
+        frame = SimpleNamespace(pixel_format_type=3, width=16, height=16, step=48, data=bytes(768))
+        camera = Camera(world, self.folder, 5.)
+        world.frame = 5., frame
+        self.assertIsNone(camera.poll())
+        world.frame = 5.2, frame
+        self.assertIsNone(camera.poll())
+        world.poses.append((5.21, (-4.7, -3., 11.)))
+        self.assertTrue(camera.poll())
+        self.assertEqual(camera.sample['truth_xyz'], (-4.7, -3., 11.))
+        self.assertTrue(camera.file.is_file())
+
+    def test_wrong_actual_position_or_reused_camera_proof_rejected(self):
+        self.plan = FlightPlan.load(HERE / 'fixtures/air-gazebo.json', 'gazebo')
+        flight, _, state, now = self.follow(field=False)
+        self.assertEqual(flight.outcome, 'succeeded')
+        obs = flight.observation
+        obs.update(truth_xyz=obs['xyz'], dwell_end_sim_s=obs['elapsed_s'] - .1,
+                   frame_sim_s=obs['elapsed_s'])
+        Image.new('RGB', (24, 24)).save(self.folder / 'frame.png')
+        world = SimpleNamespace(position=lambda t: (*self.plan.home, 0.))
+        proof = Path(write_proof(self.folder, request(), flight, state, now, world=world))
+        original = json.loads(proof.read_text())
+        for change in (dict(truth_xyz=[0, 0, 11]), dict(frame_sim_s=obs['dwell_end_sim_s']),
+                       dict(frame_sim_s=obs['elapsed_s'] + 1)):
+            proof.write_text(json.dumps(dict(original, observation=dict(obs, **change))))
+            with self.assertRaises(ValueError):
+                verify_proof(proof, 'test01', 'A08', 'gazebo', plan=self.plan)
 
     def test_field_requires_frame_and_rejects_tampering(self):
         flight, commands, state, now = self.follow()

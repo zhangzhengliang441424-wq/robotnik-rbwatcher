@@ -1,12 +1,12 @@
 """PX4 link owner. Run at 20 Hz in a separate process, outside ROS and the MILP."""
-from dataclasses import dataclass
 import json
 import math
-from pathlib import Path
-import signal
 import shutil
-from time import monotonic, sleep
+import signal
 import traceback
+from dataclasses import dataclass
+from pathlib import Path
+from time import monotonic, sleep
 
 from .evidence import Capture, write_proof
 from .flight import Flight
@@ -17,6 +17,7 @@ from .plan import AIRCRAFT, FlightPlan, identifier
 @dataclass(frozen=True)
 class Connection:
     sitl: Path | None = None
+    gazebo: str | None = None
     serial: str | None = None
     system: int = 1
     baud: int = 921600
@@ -25,10 +26,15 @@ class Connection:
     permit_seconds: float = 90.
 
     def validate(self, plan):
-        if plan.profile == 'sitl':
-            if not self.sitl or self.serial or self.camera or self.permit:
-                raise ValueError('SIH requires a local build and no hardware settings')
-        elif (self.sitl or not self.serial or not self.camera or self.permit not in plan.sites):
+        if plan.profile in ('sitl', 'gazebo'):
+            if self.serial or self.camera or self.permit:
+                raise ValueError('SITL cannot use hardware settings')
+            if plan.profile == 'sitl' and (self.gazebo or not self.sitl):
+                raise ValueError('SIH requires a local build')
+            if plan.profile == 'gazebo' and (self.sitl or self.gazebo not in ('docker', 'podman')):
+                raise ValueError('Gazebo requires the workshop container')
+        elif (plan.profile != 'field' or self.sitl or self.gazebo or not self.serial or not self.camera
+              or self.permit not in plan.sites):
             raise ValueError('Field visits require an exclusive serial link, camera and one approved site')
         elif not (1 <= self.system <= 244 and self.baud in (57600, 115200, 230400, 460800, 921600)
                   and 5 <= self.permit_seconds <= 120):
@@ -59,7 +65,8 @@ def receive(sock):
 
 
 class Controller:
-    def __init__(self, plan, connection, directory, link):
+    def __init__(self, plan, connection, directory, link, world=None):
+        self.world = world
         self.plan, self.connection, self.directory, self.link = plan, connection, directory, link
         self.job = self.flight = self.result = self.capture = None
         self.seen = set()
@@ -76,6 +83,8 @@ class Controller:
         if (not error and not self.flight and self.reference is not None
                 and math.dist(state.ned, self.reference) > 1.5):
             error = 'outside original launch area'
+        if self.world and not error and not self.flight:
+            error = self.world.ready(self.plan)
         if error or self.flight:
             self.stable_since = None
             return error or 'active'
@@ -126,29 +135,38 @@ class Controller:
             return
         if now > self.expires and flight.phase in ('prime', 'switch'):
             self.cancel = 'field handoff window expired'
-        answer = self.capture.poll() if self.capture else None
+        try:
+            answer = self.capture.poll() if self.capture else None
+        except (OSError, ValueError):
+            answer = False  # A camera error must not interrupt the return and landing loop.
         action = flight.tick(state, now, cancel=self.cancel, rejected=self.link.rejection,
                              capture_result=answer)
         if action.target or action.command:
             self.link.send(action.target, action.command, state.boot_ms)
         if action.capture:
             try:
-                self.capture = Capture(self.connection.camera, self.folder)
+                if self.world:
+                    from .world import Camera
+                    self.capture = Camera(self.world, self.folder, now)
+                else:
+                    self.capture = Capture(self.connection.camera, self.folder)
             except OSError:
                 self.cancel = 'camera unavailable'
         if self.capture and flight.phase != 'capture':
+            if self.world and flight.observation:
+                flight.observation.update(self.capture.sample)
             self.capture.close()
             self.capture = None
         if flight.outcome:
             evidence = ''
             if flight.outcome == 'succeeded':
                 try:
-                    evidence = write_proof(self.folder, self.job, flight, state, now)
+                    evidence = write_proof(self.folder, self.job, flight, state, now, world=self.world)
                 except (OSError, ValueError) as exc:
                     flight.outcome, flight.reason = 'failed', f'evidence error: {exc}'
             self.terminal(self.job, flight.outcome, flight.reason, evidence)
-            if self.plan.profile == 'sitl' and not self.locked and state.grounded:
-                # PX4 may leave the disarmed SIH instance in Offboard after LAND.
+            if self.plan.profile in ('sitl', 'gazebo') and not self.locked and state.grounded:
+                # PX4 may leave the disarmed SITL instance in Offboard after LAND.
                 # Restore simulated Hold to allow a separate preflight for another task.
                 self.link.send(None, 'reset_sitl', state.boot_ms)
 
@@ -184,46 +202,64 @@ def run(channel, plan: FlightPlan, connection, directory):
     channel.setblocking(False)
     directory = Path(directory)
     trace = directory / 'telemetry.jsonl'
-    session = (sitl_link(connection.sitl, directory / 'sih') if plan.profile == 'sitl'
-               else serial_link(connection.serial, connection.system, connection.baud))
+    connection.validate(plan)
+    world = None
+    if plan.profile == 'gazebo':
+        from .world import World
+        world = World()
+        session = sitl_link('/opt/rb-px4', directory / 'gazebo', gazebo=True)
+    elif plan.profile == 'sitl':
+        session = sitl_link(connection.sitl, directory / 'sih')
+    else:
+        session = serial_link(connection.serial, connection.system, connection.baud)
     try:
         with session as link, trace.open('x', buffering=1) as log:
-            pilot = Controller(plan, connection, directory, link)
-            last_contact = monotonic()
+            pilot = Controller(plan, connection, directory, link, world)
+            last_contact = -math.inf
             last_status, previous = 0., None
             while True:
-                now = monotonic()
+                # A busy scene may run far below real time. Keep IPC/watchdog on wall time.
+                wall = monotonic()
+                if world and wall - world.last_tick > 30.:
+                    raise RuntimeError('No Gazebo clock for 30 s. Check fleet px4:=true')
+                now = world.clock if world else wall
                 state = link.read(now)
                 if not stopping:
                     try:
                         for message in receive(channel):
                             if not 0 <= monotonic() - message['time'] <= 1.5:
                                 continue
-                            last_contact = now
+                            last_contact = wall
                             if message.get('command'):
                                 pilot.command(message['command'], state, now)
                     except (EOFError, OSError):
                         stopping = True
                 if stopping and not pilot.flight:
                     break
-                if pilot.flight and (stopping or now - last_contact > 6.):
+                if world and not stopping and wall - last_contact < 2.:
+                    link.gazebo_station(now)
+                if pilot.flight and (stopping or wall - last_contact > 6.):
                     pilot.cancel = 'planner watchdog'
                 pilot.advance(state, now)
                 info = pilot.status(state, now)
+                if world:
+                    info.update(time=wall, sim_s=now, truth_xyz=world.position(now))
                 key = info['phase'], info['token'], info.get('armed'), info.get('landed_state')
-                if now - last_status >= .19 or key != previous:
+                if wall - last_status >= .19 or key != previous:
                     log.write(json.dumps(info, allow_nan=False) + '\n')
                     if not stopping:
                         try:
                             transmit(channel, info)
                         except OSError:
                             stopping = True
-                    last_status, previous = now, key
+                    last_status, previous = wall, key
                 if stopping and pilot.flight and now > pilot.flight.deadline + 25.:
                     break  # PX4 / the pilot retains control. No terminal receipt is fabricated.
-                sleep(max(0., .05 - (monotonic() - now)))
+                sleep(max(0., .05 - (monotonic() - wall)))
     except Exception:
         (directory / 'error.log').write_text(traceback.format_exc())
         raise
     finally:
+        if world:
+            world.close()
         channel.close()

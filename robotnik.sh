@@ -98,6 +98,9 @@ case ${1:-} in
             Xvfb "$DISPLAY" -screen 0 1280x720x24 -nolisten tcp &
         fi
         prepare_platform
+        if [[ -d /opt/rb-px4/models ]]; then
+            export GZ_SIM_RESOURCE_PATH="/opt/rb-px4/models:${GZ_SIM_RESOURCE_PATH:-}"
+        fi
         mkdir -p /practice/results
         session=$(mktemp -d "/practice/results/session-${RB_MODE}-XXXXXXXX")
         # A mapped root and the host operator can have different UIDs.
@@ -366,6 +369,20 @@ RUN mkdir /tmp/rb-apt && \
     rm -rf /var/lib/apt/lists/* /tmp/rb-apt
 EOF
 }
+build_gazebo_px4() (
+    engine
+    local target="$root/.run/px4-gazebo" script="$root/practice/oath/gazebo/build.sh"
+    if [[ -x "$target/bin/px4-gz_bridge" && -s "$target/revision" ]]; then
+        echo "已有 Gazebo 飞控 $target"
+        return
+    fi
+    "$runner" image inspect "$image" >/dev/null 2>&1 || build
+    build_runtime
+    mkdir -p "$target"
+    "$runner" run --rm --init --entrypoint /bin/bash \
+        -v "$script:/build-px4.sh:ro" -v "$target:/opt/rb-px4" \
+        -e OATH_BUILD_JOBS="${OATH_BUILD_JOBS:-2}" "$runtime_image" /build-px4.sh
+)
 worker_asset() (
     local mesh="$root/.run/workshop-actor.dae" download
     [[ -s "$mesh" ]] && return
@@ -411,6 +428,13 @@ start_sim() (
         name=rb-$mode
         case "$mode" in task8) domain=43 ;; fleet) domain=44 ;; esac
         opts+=(-d -v "$root/practice:/practice" -w /practice -e "RB_MODE=$mode" -e "GZ_PARTITION=$name")
+        if [[ " ${*:3} " == *" px4:=true "* ]]; then
+            [[ -s "$root/.run/px4-gazebo/revision" ]] || {
+                echo '请先运行 bash robotnik.sh oath-setup --gazebo。' >&2
+                exit 1
+            }
+            opts+=(-v "$root/.run/px4-gazebo:/opt/rb-px4:ro")
+        fi
         entry=(_platform "${@:3}")
     fi
     if [[ "$1" == verify ]]; then
@@ -504,7 +528,13 @@ case ${1:-help} in
         host_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
         [[ -x "$host_python" ]] || { echo '请先运行 bash robotnik.sh oath-setup。' >&2; exit 1; }
         exec "$host_python" "$root/practice/oath/cli.py" "$@" ;;
-    oath-setup) exec bash "$root/practice/oath/bootstrap.sh" "${@:2}" ;;
+    oath-setup)
+        if [[ "${2:-}" == --gazebo && $# == 2 ]]; then
+            bash "$root/practice/oath/bootstrap.sh"
+            build_gazebo_px4
+        else
+            exec bash "$root/practice/oath/bootstrap.sh" "${@:2}"
+        fi ;;
     fetch) fetch_source ;;
     build) build 2>&1 | tee "$root/logs/build.log" ;;
     phase1|phase2)
@@ -562,10 +592,14 @@ case ${1:-help} in
         if (( rc != 0 )); then echo "案例八退出，状态码 $rc。" >&2; fi
         read -r -p '按回车关闭本窗口。' || true
         exit "$rc" ;;
-    oath|oath-air)
+    oath|oath-air|oath-gz)
         engine
         air_flags=()
-        if [[ "$1" == oath-air ]]; then
+        platform_flags=()
+        if [[ "$1" == oath-gz ]]; then
+            air_flags=(--air-plan "$root/practice/oath/fixtures/air-gazebo.json" --gazebo-engine "$runner")
+            platform_flags=(px4:=true)
+        elif [[ "$1" == oath-air ]]; then
             air_flags=(--air-plan "$root/practice/oath/fixtures/air-sitl.json"
                        --px4-sitl "${OATH_PX4_BUILD:-$root/.run/PX4-Autopilot/build/px4_sitl_default}")
         fi
@@ -574,12 +608,12 @@ case ${1:-help} in
         station_sites="${OATH_SITES:-$station_seed/targets.csv}"
         station_ref="${OATH_UPSTREAM:-$root/../references/OATH_Planner}"
         station_python="${OATH_PYTHON:-$root/../references/oath-env/bin/python}"
-        if [[ "$1" == oath-air || ( -x "$root/.run/oath-env/bin/python" &&
+        if [[ "$1" != oath || ( -x "$root/.run/oath-env/bin/python" &&
                 ( ! -x "$station_python" || ! -e "$station_map" || ! -e "$station_sites" || ! -d "$station_ref" ) ) ]]; then
             station_map="${OATH_MAP:-$root/.run/oath/occupancy.npz}"
             station_ref="${OATH_UPSTREAM:-$root/.run/oath}"
             station_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
-            if [[ "$1" == oath-air ]]; then
+            if [[ "$1" != oath ]]; then
                 station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-coop.csv}"
             else
                 station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-eight.csv}"
@@ -590,9 +624,12 @@ case ${1:-help} in
             exit 1
         }
         if [[ -z "${DISPLAY:-}" ]]; then
-            start_sim platform fleet gui:=false rviz:=false
-        else
-            start_sim platform fleet
+            platform_flags+=(gui:=false rviz:=false)
+        fi
+        start_sim platform fleet "${platform_flags[@]}"
+        if [[ "$1" == oath-gz ]] && ! "$runner" exec rb-fleet test -s /opt/rb-px4/revision; then
+            echo "当前 fleet 没有加载 PX4，请先结束旧实验，再用 oath-gz 启动。" >&2
+            exit 1
         fi
         "$runner" exec rb-fleet bash -ec '
             for ((attempt=0; attempt<180; attempt++)); do
@@ -669,9 +706,9 @@ case ${1:-help} in
     help|-h|--help)
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
-        echo "oath-setup [--sitl] 准备独立巡检环境与离线地图，可选编译 PX4 软件在环"
+        echo "oath-setup [--sitl|--gazebo] 准备巡检环境，可选编译 PX4 独立仿真或共用场景仿真"
         echo "lab list | inspect | plan | run | check | compare | batch  分步学习与批量对照"
-        echo "oath-test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | oath-air 启动 ROS 空地调度"
+        echo "oath-test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | oath-air 独立飞控 | oath-gz 变电站双车与 PX4 共用物理场景"
         echo "algorithm install 文件.py / algorithm list 安装或列出伴随计算机程序"
         echo "air-status 查看串口遥测 | air-field 单次实机许可，参数见 --help"
         echo "oath 启动 OATH 调度和 ROS 2 适配器 | oathctl 操作 [JSON] 控制已启动的 OATH"

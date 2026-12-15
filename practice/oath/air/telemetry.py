@@ -44,7 +44,7 @@ class State:
             return 'battery not ready'
         if self.mode != HOLD:
             return 'PX4 Hold required'
-        if plan.profile == 'sitl':
+        if plan.profile in ('sitl', 'gazebo'):
             if self.boot_ms < 10000 or not self.grounded or self.system != STANDBY or not self.prearm_ok:
                 return 'waiting for PX4 preflight'
         else:

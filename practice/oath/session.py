@@ -5,14 +5,13 @@ from math import dist
 from pathlib import Path
 from uuid import uuid4
 
-from shapely.geometry import LineString, Point, box
-
-from allocation_api import AllocationError, ExternalAllocator
 from air.evidence import verify_proof
 from air.plan import AERIAL, AIRCRAFT, MARGIN, identifier, number, pair
+from allocation_api import AllocationError, ExternalAllocator
 from program import API_VERSION, Program, proposal
 from records import RunRecord, artifact, check_ground
 from scenario import Timeline
+from shapely.geometry import LineString, Point, box
 from station_config import SENSORS, make_fleet, parse_visit
 
 
@@ -194,6 +193,9 @@ class Experiment:
     def algorithm_input(self):
         state = self.snapshot()
         state.pop('allocation', None)
+        # Do not let a research policy use Gazebo's privileged position feedback.
+        for robot in state['robots'].values():
+            robot.pop('truth_xyz', None)
         state.update(api_version=API_VERSION, pose_sim_s=self.record.last_sim,
                      elapsed_s=self.record.metrics(self.fleet)['sim_seconds'],
                      evidence={k: str(artifact(self.output, v)) for k, v in self.record.proofs.items()})
@@ -268,7 +270,9 @@ class Experiment:
                         check_model(artifact(self.output, evidence), token, task, self.plan)
                     elif air:
                         expected = self.output / 'flight' / token / 'observation.json'
-                        if Path(evidence).resolve() != expected:
+                        path = (artifact(self.output, evidence) if self.plan.profile == 'gazebo'
+                                else Path(evidence).resolve())
+                        if path != expected:
                             raise ValueError('Unexpected observation file')
                         verify_proof(expected, token, label, self.plan.profile, plan=self.plan, visit=task)
                         evidence = str(expected.relative_to(self.output))

@@ -20,7 +20,7 @@ class Flight:
         if error:
             raise ValueError(error)
         self.plan, self.site = plan, plan.sites[site]
-        self.reference = (reference or initial.ned) if plan.profile == 'sitl' else initial.home
+        self.reference = (reference or initial.ned) if plan.profile in ('sitl', 'gazebo') else initial.home
         self.initial = initial
         self.hover = plan.to_ned(plan.home, plan.height, self.reference)
         self.view = plan.to_ned(self.site.xy, plan.height, self.reference)
@@ -136,7 +136,7 @@ class Flight:
                 return self.yield_control(cancel or 'Offboard not confirmed', now)
             if state.mode != OFFBOARD:
                 return Output(self.target)
-            if self.plan.profile == 'sitl':
+            if self.plan.profile in ('sitl', 'gazebo'):
                 if state.armed or not state.grounded or state.battery < self.plan.min_battery:
                     return self.yield_control('unexpected pre-arm state', now)
                 self.transition('arming', now)

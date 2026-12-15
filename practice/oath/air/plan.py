@@ -1,10 +1,10 @@
 """Named, surveyed, out-and-back observation legs in robot_map (metres)."""
+import json
+import re
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 from math import cos, dist, isfinite, radians, sin
 from pathlib import Path
-import re
 
 AIRCRAFT = 'uav_1'
 AERIAL = 3
@@ -74,7 +74,7 @@ class FlightPlan:
             fields.add('home_wgs84')
         if not isinstance(raw, dict) or set(raw) != fields:
             raise ValueError(f'Plan must contain exactly {sorted(fields)}')
-        if expected not in ('sitl', 'field') or raw['profile'] != expected or raw['frame'] != 'robot_map':
+        if expected not in ('sitl', 'gazebo', 'field') or raw['profile'] != expected or raw['frame'] != 'robot_map':
             raise ValueError('Wrong flight profile or frame')
         gps = None
         if expected == 'field':
@@ -84,6 +84,8 @@ class FlightPlan:
         radius = number(raw['radius_m'], 4, 50, 'radius_m')
         ceiling = number(raw['ceiling_m'], 5, 25, 'ceiling_m')
         height = number(raw['height_m'], 3, ceiling - MARGIN, 'height_m')
+        if expected == 'gazebo' and (home != (-3., 1.) or raw['map_yaw_deg'] != 0 or height < 11.):
+            raise ValueError('Use the workshop pad, ENU alignment and at least 11 m transit height')
         if not isinstance(raw['keepouts'], list) or not isinstance(raw['sites'], list):
             raise ValueError('Keepouts and sites must be lists')
         keepouts = []

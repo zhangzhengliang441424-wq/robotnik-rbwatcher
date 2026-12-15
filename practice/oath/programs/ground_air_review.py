@@ -1,11 +1,11 @@
-"""Example algorithm for station-coop.csv. Use with the station model or SIH."""
+"""Example algorithm for station-coop.csv. Use with the station model, SIH or Gazebo."""
 import json
 from pathlib import Path
 
 
 def decide(snapshot):
     """Return one task proposal, or None to wait for the next observation."""
-    if snapshot['api_version'] != 1 or snapshot.get('flight', {}).get('profile') not in ('sitl', 'model'):
+    if snapshot['api_version'] != 1 or snapshot.get('flight', {}).get('profile') not in ('sitl', 'gazebo', 'model'):
         return
     tasks, proofs = snapshot['tasks'], snapshot['evidence']
     # Replace this rule with your image model. proofs['G08'] is a PNG in ROS,

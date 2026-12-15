@@ -1,9 +1,9 @@
 """Audit exclusive dispatch, terminal results and evidence, including interrupted visits."""
 import argparse
 import csv
+import json
 from collections import Counter
 from hashlib import sha256
-import json
 from math import dist
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,7 +11,8 @@ from types import SimpleNamespace
 from air.evidence import verify_proof
 from air.plan import AERIAL, AIRCRAFT, FlightPlan, identifier
 from model_air import check_model
-from records import artifact, check_ground, check_sample as check_sample
+from records import artifact, check_ground
+from records import check_sample as check_sample
 
 
 def require(condition, message):
@@ -88,6 +89,9 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False):
                                 planned_m=2 * (dist(task.pickup, plan.home) + plan.height),
                                 duration_s=info['duration_s'],
                                 estimated_error_m=info.get('observation', {}).get('error_m')))
+            if plan.profile == 'gazebo':
+                flights[-1]['truth_error_m'] = dist(info['observation']['truth_xyz'], info['goal_xyz'])
+                flights[-1]['frame_sha256'] = info['frame_sha256']
         else:
             check_ground(run, evidence, task, token, source)
         completed[label] = event
