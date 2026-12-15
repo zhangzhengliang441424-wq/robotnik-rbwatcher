@@ -1,4 +1,5 @@
 """One owner of inspection state. All execution backends return token-bound results."""
+from collections import deque
 from dataclasses import asdict, replace
 from math import dist
 from pathlib import Path
@@ -21,6 +22,7 @@ class Experiment:
         self.air = self.program = self.allocator = None
         self.allocation_error = ''
         self.air_info = {}
+        self.trail = deque(maxlen=100)
         self.permit = connection.permit if connection else None
         self.initialize(args.out)
         try:
@@ -85,6 +87,7 @@ class Experiment:
             robot.update({k: v for k, v in self.air_info.items()
                           if k not in ('time', 'result', 'token', 'ready')})
             robot.setdefault('phase', 'unknown')
+            robot['trail_xyz'] = list(self.trail)
         if self.program:
             state['algorithm'] = self.program.status()
         if self.allocator:
@@ -225,6 +228,10 @@ class Experiment:
             fleet.robots[name] = replace(fleet.robots[name], xy=xy)
         if self.air:
             info = self.air_info = self.air.observe()
+            if 'xy' in info and 'z' in info and info.get('token'):
+                sample = (*info['xy'], info['z'])
+                if not self.trail or dist(self.trail[-1], sample) > .1:
+                    self.trail.append(sample)
             if 'xy' in info:
                 fleet.robots[AIRCRAFT] = replace(fleet.robots[AIRCRAFT], xy=pair(info['xy']))
                 if info['ready']:
@@ -295,6 +302,8 @@ class Experiment:
             command = dict(operation='cancel' if cancel else 'execute', robot=name, token=token)
             if name == AIRCRAFT:
                 sortie = dict(**command, task=label, site=task.site, review_of=task.review_of)
+                if self.air_info.get('token') != token and self.air_info.get('phase') == 'idle':
+                    self.trail.clear()
             else:
                 if not cancel:
                     command.update(skill=SENSORS[task.kind], xy=task.pickup)

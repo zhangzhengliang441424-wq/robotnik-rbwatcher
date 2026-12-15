@@ -55,6 +55,7 @@ TASK_STATE_COLORS = {
 ROBOT_COLORS = {
     "robot": (0.08, 0.90, 0.98, 0.96),
     "robot_2": (1.00, 0.56, 0.12, 0.96),
+    "uav_1": (0.20, 1.0, 0.52, 1.0),
 }
 
 
@@ -168,6 +169,30 @@ def cluster_outline(points, z: float = 0.10):
     return ring + ring[:1]
 
 
+def aircraft_specs(frame, robot, flight, color):
+    """A map-frame pad, an estimated body position and a short, bounded telemetry trail."""
+    hx, hy = flight["home_xy"]
+    specs = [MarkerSpec("air_pad", 0, "LINE_STRIP", frame, scale_xyz=(.07, 0., 0.),
+                        color_rgba=color, points=_circle_ring(hx, hy, .7, .08))]
+    if robot.get("phase") == "unknown" or "z" not in robot:
+        return specs
+    x, y = robot["xy"]
+    z = max(.12, float(robot["z"]))
+    specs.append(MarkerSpec("air_body", 0, "SPHERE", frame, (x, y, z), (.38, .32, .15), color))
+    spokes = []
+    for i, (dx, dy) in enumerate(((.26, .26), (.26, -.26), (-.26, .26), (-.26, -.26))):
+        spokes.extend([(x, y, z), (x + dx, y + dy, z)])
+        specs.append(MarkerSpec("air_rotors", i, "LINE_STRIP", frame, scale_xyz=(.025, 0., 0.),
+                                color_rgba=color, points=_circle_ring(x + dx, y + dy, .15, z)))
+    specs.append(MarkerSpec("air_arms", 0, "LINE_LIST", frame, scale_xyz=(.045, 0., 0.),
+                            color_rgba=color, points=spokes))
+    trail = robot.get("trail_xyz", [])
+    if len(trail) > 1:
+        specs.append(MarkerSpec("air_trail", 0, "LINE_STRIP", frame, scale_xyz=(.045, 0., 0.),
+                                color_rgba=(*color[:3], .65), points=trail))
+    return specs
+
+
 def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", initial_clusters=None) -> dict[str, list[MarkerSpec]]:
     """Build layered MarkerSpecs for obstacles, clusters, tasks, robots, assignments, and HUD."""
     tasks: dict[str, dict[str, Any]] = status_msg.get("tasks", {})
@@ -232,6 +257,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         color = CLUSTER_PALETTE[cid % len(CLUSTER_PALETTE)]
         rep = cbids[0]
         member_ids = rep.get("tasks", [])
+        cz = max((tasks.get(tid, {}).get("height_m", 0.) for tid in member_ids), default=0.)
         member_pts = [
             (float(tasks[tid]["pickup"][0]), float(tasks[tid]["pickup"][1]))
             for tid in member_ids
@@ -244,8 +270,8 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         # Spokes from cluster center to member tasks
         spokes: list[tuple[float, float, float]] = []
         for mx, my in member_pts:
-            spokes.append((cx, cy, 0.09))
-            spokes.append((mx, my, 0.09))
+            spokes.append((cx, cy, cz + 0.09))
+            spokes.append((mx, my, cz + 0.09))
         if spokes:
             layers["clusters"].append(
                 MarkerSpec(
@@ -270,13 +296,13 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                     frame_id=frame,
                     scale_xyz=(0.10, 0.0, 0.0),
                     color_rgba=color,
-                    points=_circle_ring(mx, my, 0.58, z=0.09),
+                    points=_circle_ring(mx, my, 0.58, z=cz + 0.09),
                 )
             )
             mid += 1
 
         # Cluster perimeter ring/hull
-        ring_pts = cluster_outline(member_pts, z=0.10)
+        ring_pts = cluster_outline(member_pts, z=cz + 0.10)
 
         layers["clusters"].append(
             MarkerSpec(
@@ -303,7 +329,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                 marker_id=mid,
                 marker_type="TEXT_VIEW_FACING",
                 frame_id=frame,
-                pose_xyz=(cx, cy, 0.95),
+                pose_xyz=(cx, cy, cz + 0.95),
                 scale_xyz=(0.0, 0.0, 0.42),
                 color_rgba=color,
                 text=f"C{cid} {member_ids} psi=[{psi_str}]\n" + " | ".join(bid_parts),
@@ -336,13 +362,14 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         priority = str(tinfo.get("priority", "normal"))
         color = TASK_STATE_COLORS.get(state, (0.8, 0.8, 0.8, 0.9))
         is_special = kind == 2
+        height = float(tinfo.get("height_m", 0.0))
         layers["tasks"].append(
             MarkerSpec(
                 ns="task_markers",
                 marker_id=t_mid,
-                marker_type="CUBE" if is_special else "CYLINDER",
+                marker_type="SPHERE" if kind == 3 else "CUBE" if is_special else "CYLINDER",
                 frame_id=frame,
-                pose_xyz=(tx, ty, 0.22 if is_special else 0.16),
+                pose_xyz=(tx, ty, height if kind == 3 else 0.22 if is_special else 0.16),
                 scale_xyz=(0.42, 0.42, 0.44) if is_special else (0.36, 0.36, 0.32),
                 color_rgba=color,
             )
@@ -357,11 +384,11 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                     frame_id=frame,
                     scale_xyz=(0.06, 0.0, 0.0),
                     color_rgba=(1.0, 0.86, 0.08, 1.0),
-                    points=_circle_ring(tx, ty, 0.50, z=0.26),
+                    points=_circle_ring(tx, ty, 0.50, z=height + 0.26),
                 )
             )
             t_mid += 1
-        kind_tag = "S" if is_special else ("N" if kind == 1 else f"K{kind}")
+        kind_tag = {1: "N", 2: "S", 3: "AIR"}.get(kind, f"K{kind}")
         owner = winner_by_task.get(tid, "")
         owner_tag = f"->{owner}" if owner else ""
         layers["tasks"].append(
@@ -370,7 +397,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                 marker_id=t_mid,
                 marker_type="TEXT_VIEW_FACING",
                 frame_id=frame,
-                pose_xyz=(tx, ty, 0.65),
+                pose_xyz=(tx, ty, height + 0.65),
                 scale_xyz=(0.0, 0.0, 0.34),
                 color_rgba=(1.0, 1.0, 1.0, 0.96),
                 text=f"{tid} [{kind_tag}|{priority}|{state}{owner_tag}]",
@@ -412,6 +439,10 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         )
         r_mid += 1
 
+        air = rinfo.get("mobility") == "air"
+        z = float(rinfo.get("z", 0.)) if air else 0.
+        if air and status_msg.get("flight"):
+            layers["robots"].extend(aircraft_specs(frame, rinfo, status_msg["flight"], r_color))
         best_bid = latest_bid_by_robot.get(rid)
         bid_note = (
             f"bid C{best_bid['cluster']} g={best_bid['gamma']:.2f} s={best_bid['score']:.1f}"
@@ -419,6 +450,9 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
             else "bid=none"
         )
         status_tag = "ONLINE" if online else "OFFLINE"
+        if air:
+            status_tag = f"{rinfo.get('profile', '')} {rinfo.get('phase', 'unknown')}"
+            bid_note = f"z={z:.1f}m  battery={rinfo.get('battery_pct', '?')}%  {rinfo.get('reason', '')}"
         layers["robots"].append(
             MarkerSpec(
                 ns="robot_labels",
@@ -426,7 +460,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                 marker_type="TEXT_VIEW_FACING",
                 frame_id=frame,
                 # Screen-facing text stays above the vehicle in the north-up demo view.
-                pose_xyz=(rx, ry + 1.30, 1.30),
+                pose_xyz=(rx, ry + 1.30, z + 1.30),
                 scale_xyz=(0.0, 0.0, 0.38),
                 color_rgba=r_color,
                 text=(
@@ -438,12 +472,17 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         r_mid += 1
 
         seq = ([active_tid] if active_tid else []) + queue
-        prev_pt = (rx, ry, 0.20)
+        prev_pt = (rx, ry, z + 0.20)
         for step_idx, tid in enumerate(seq, start=1):
             if tid not in tasks:
                 continue
             tx, ty = float(tasks[tid]["pickup"][0]), float(tasks[tid]["pickup"][1])
-            nxt_pt = (tx, ty, 0.20)
+            tz = float(tasks[tid].get("height_m", 0.))
+            if air and rinfo.get("phase") in ("return", "landing"):
+                tx, ty = status_msg["flight"]["home_xy"]
+                if rinfo["phase"] == "landing":
+                    tz = 0.
+            nxt_pt = (tx, ty, tz + .20)
             layers["assignments"].append(
                 MarkerSpec(
                     ns="assignment_arrows",
@@ -462,7 +501,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                     marker_id=a_mid,
                     marker_type="TEXT_VIEW_FACING",
                     frame_id=frame,
-                    pose_xyz=(tx, ty, 0.92),
+                    pose_xyz=(tx, ty, tz + 0.92),
                     scale_xyz=(0.0, 0.0, 0.24),
                     color_rgba=r_color,
                     text=f"{rid}#{step_idx}",

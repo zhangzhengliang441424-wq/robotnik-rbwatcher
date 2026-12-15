@@ -1,0 +1,272 @@
+"""Flight tests use synthetic telemetry and a local pseudo-terminal, never a vehicle."""
+from dataclasses import replace
+from io import BytesIO
+import json
+from math import dist
+import os
+from pathlib import Path
+import select
+import tempfile
+import unittest
+
+from PIL import Image
+from pymavlink.dialects.v20 import common as mav
+
+from air.evidence import verify_proof, write_proof
+from air.flight import Flight
+from air.link import Link, serial_link
+from air.plan import AIRCRAFT, FlightPlan
+from air.telemetry import ACTIVE, HOLD, IN_AIR, LAND, OFFBOARD, ON_GROUND, STANDBY, State
+from air.worker import Connection, Controller
+
+HERE = Path(__file__).resolve().parents[1]
+FIXTURE = HERE / 'fixtures/air-sitl.json'
+GPS = (32., 118.)
+
+
+def initial(field=False):
+    return State(HOLD, field, ACTIVE if field else STANDBY, IN_AIR if field else ON_GROUND,
+                 (0., 0., -4. if field else 0.), (0., 0., 0.), (0., 0., 0.), GPS, GPS,
+                 83, True, True, 12000)
+
+
+def request(token='test01'):
+    return dict(operation='execute', robot=AIRCRAFT, site='N08', task='A08', token=token)
+
+
+class FlightTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.plan = FlightPlan.load(FIXTURE, 'sitl')
+        self.field = replace(self.plan, profile='field', home_gps=GPS)
+
+    def load(self, **patch):
+        path = self.folder / 'test.json'
+        path.write_text(json.dumps(dict(json.loads(FIXTURE.read_text()), **patch)))
+        return FlightPlan.load(path, 'sitl')
+
+    def test_frames_roundtrip_and_sign(self):
+        for yaw in (0, 34., -60., 90., 180.):
+            plan = replace(self.plan, yaw_deg=yaw)
+            ned = plan.to_ned((1., -1.), 4., (7., -9., 3.))
+            self.assertLess(dist(plan.from_ned(ned, (7., -9., 3.)), (1., -1., 4.)), 1e-9)
+        self.assertEqual(self.plan.to_ned((1., -1.), 4., (0., 0., 0.)), (-2., 4., -4.))
+
+    def test_reject_bad_plan_and_unsafe_entire_leg(self):
+        site = dict(id='view', xy=[5, 1], equipment='unit')
+        for change in (dict(height_m=True), dict(radius_m=float('inf')), dict(height_m=6),
+                       dict(sites=[site, site]), dict(sites=[]), dict(sites=[dict(site, xy=[40, 1])]),
+                       dict(sites=[site], keepouts=[dict(xy=[1., 1.], radius_m=.2)]),
+                       dict(frame='odom'), dict(extra='unknown'), dict(profile='field')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.load(**change)
+        for path in (FIXTURE, HERE / 'fixtures/air-field.template.json'):
+            with self.assertRaises(ValueError):
+                FlightPlan.load(path, 'field')
+
+    def test_handoff_requires_pilot_correct_home_and_good_health(self):
+        state = initial(True)
+        self.assertEqual(state.readiness(self.field), '')
+        for patch in (dict(mode=OFFBOARD), dict(gps_home=(30., 118.)), dict(problem='stale'),
+                      dict(gps_position=(32., 119.)), dict(armed=False), dict(landed=ON_GROUND),
+                      dict(velocity=(1., 0., 0.)), dict(ned=(0., 0., 0.)), dict(battery=39),
+                      dict(estimation_ok=False), dict(system=5)):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                Flight(self.field, 'N08', replace(state, **patch), 0.)
+        with self.assertRaises(ValueError):
+            Connection(sitl=HERE, serial='dummy').validate(self.plan)
+        with self.assertRaises(ValueError):
+            Connection().validate(self.field)
+
+    def test_no_field_arm_or_reentry_after_pilot_takeover(self):
+        state = initial(True)
+        flight = Flight(self.field, 'N08', state, 0.)
+        commands = [flight.tick(state, i / 20).command for i in range(1, 33)]
+        self.assertEqual([c for c in commands if c], ['offboard'])
+        active = replace(state, mode=OFFBOARD)
+        out = flight.tick(active, 1.65)
+        self.assertIsNone(out.command)
+        self.assertEqual(flight.phase, 'outbound')
+        self.assertIsNone(flight.tick(state, 1.70).target)
+        self.assertEqual(flight.phase, 'handoff')
+        self.assertIsNone(flight.tick(active, 1.75).target)
+        self.assertIsNone(flight.outcome)
+        stream = BytesIO()
+        link = Link(stream, 1)
+        for command in ('arm', 'reset_sitl'):
+            with self.assertRaises(ValueError):
+                link.send(None, command, 0)
+        self.assertFalse(stream.getvalue())
+
+    def test_discontinuity_and_stale_link_do_not_fabricate_outcome(self):
+        state = initial(True)
+        for change in (None, replace(state, problem='stale GPS'), replace(state, system=5),
+                       replace(state, boot_ms=100), replace(state, ned=(0., 3., -4.)),
+                       replace(state, home=(1., 0., 0.))):
+            flight = Flight(self.field, 'N08', state, 0.)
+            output = flight.tick(change, .05)
+            self.assertIsNone(output.command)
+            self.assertIsNone(output.target)
+            self.assertEqual(flight.phase, 'handoff')
+            self.assertIsNone(flight.outcome)
+        for dt, rejection in ((.5, ''), (.05, 'denied')):
+            flight = Flight(self.field, 'N08', state, 0.)
+            self.assertIsNone(flight.tick(state, dt, rejected=rejection).target)
+            self.assertEqual(flight.phase, 'handoff')
+
+    def follow(self, *, cancelled=False, camera=True, field=True, battery=80, jump=False):
+        # Perfect position tracking is a fixture to exercise state transitions, not a physics test.
+        plan = self.field if field else self.plan
+        state = initial(field)
+        flight = Flight(plan, 'N08', state, 0.)
+        commands, capture = [], None
+        for i in range(1, 1200):
+            t = i / 20.
+            state = replace(state, boot_ms=12000 + i * 50)
+            if flight.phase == 'outbound' and t > 3.:
+                state = replace(state, battery=battery)
+            output = flight.tick(state, t, cancel='test cancel' if cancelled and t > 3. else '',
+                                 capture_result=capture)
+            if output.command:
+                commands.append(output.command)
+            if output.command == 'offboard':
+                state = replace(state, mode=OFFBOARD)
+            elif output.command == 'arm':
+                state = replace(state, armed=True, system=ACTIVE)
+            elif output.command == 'land':
+                self.assertIsNone(flight.outcome)
+                state = replace(state, mode=LAND)
+            if output.target and state.armed:
+                if flight.phase == 'climb':
+                    z = max(output.target[2], state.ned[2] - .1)
+                    state = replace(state, ned=(0., 0., z), landed=IN_AIR)
+                else:
+                    state = replace(state, ned=output.target, landed=IN_AIR)
+            if output.capture:
+                self.assertIsNone(flight.outcome)
+                self.assertLessEqual(dist(state.ned, flight.view), .55)
+                capture = camera
+            if flight.land_seen:
+                if not jump and state.ned[2] < -.1:
+                    state = replace(state, ned=(*state.ned[:2], state.ned[2] + .1))
+                else:
+                    state = replace(state, armed=False, system=STANDBY, landed=ON_GROUND, ned=(0., 0., 0.))
+            if flight.outcome:
+                return flight, commands, state, t
+        self.fail(f'Missing terminal receipt in {flight.phase}')
+
+    def test_sitl_arm_climb_dwell_and_confirmed_landing(self):
+        flight, commands, state, now = self.follow(field=False)
+        self.assertEqual(commands, ['offboard', 'arm', 'land'])
+        self.assertEqual(flight.outcome, 'succeeded')
+        path = write_proof(self.folder, request(), flight, state, now)
+        self.assertTrue(verify_proof(path, 'test01', 'A08', 'sitl', plan=self.plan)['landed'])
+        for token, task, profile in (('old', 'A08', 'sitl'), ('test01', 'A07', 'sitl'),
+                                     ('test01', 'A08', 'field')):
+            with self.assertRaises(ValueError):
+                verify_proof(path, token, task, profile)
+
+    def test_field_requires_frame_and_rejects_tampering(self):
+        flight, commands, state, now = self.follow()
+        self.assertEqual(commands, ['offboard', 'land'])
+        self.assertEqual(flight.outcome, 'succeeded')
+        with self.assertRaises(FileNotFoundError):
+            write_proof(self.folder, request(), flight, state, now)
+        image = self.folder / 'frame.png'
+        Image.new('RGB', (64, 32)).save(image)
+        path = write_proof(self.folder, request(), flight, state, now)
+        verify_proof(path, 'test01', 'A08', 'field', plan=self.field)
+        Image.new('RGB', (64, 32), 'green').save(image)
+        with self.assertRaises(ValueError):
+            verify_proof(path, 'test01', 'A08', 'field', plan=self.field)
+
+    def test_cancellation_low_battery_and_missed_frame_do_not_complete(self):
+        for kwargs in (dict(cancelled=True), dict(camera=False), dict(camera=None), dict(battery=25), dict(jump=True)):
+            with self.subTest(kwargs=kwargs):
+                flight, commands, _, _ = self.follow(**kwargs)
+                self.assertEqual(commands, ['offboard', 'land'])
+                self.assertEqual(flight.outcome, 'failed')
+                self.assertTrue(flight.reason)
+
+    def test_reordered_leases_and_consumed_field_permit(self):
+        state = initial(True)
+        link = Link(BytesIO(), 1)
+        pilot = Controller(self.field, Connection(permit='N08'), self.folder, link)
+        pilot.expires = 100.
+        pilot.ready(state, 1.)
+        pilot.command(request(), state, 3.)
+        pilot.command(request('second'), state, 3.1)
+        self.assertEqual(pilot.job['token'], 'test01')
+        pilot.command(dict(request('stale'), operation='cancel'), state, 3.2)
+        self.assertFalse(pilot.cancel)
+        pilot.terminal(request(), 'succeeded', evidence='proof')
+        pilot.command(request(), state, 3.3)
+        self.assertIsNone(pilot.flight)
+        self.assertIn('consumed', pilot.ready(state, 5.))
+        other = Controller(self.field, Connection(permit='N01'), self.folder, link)
+        other.command(request(), state, 2.)
+        self.assertIn('unapproved', other.result['reason'])
+
+    def test_cancel_before_execution_and_expired_permit(self):
+        pilot = Controller(self.field, Connection(permit='N08'), self.folder, Link(BytesIO(), 1))
+        pilot.expires = 1.
+        self.assertIn('expired', pilot.ready(initial(True), 2.))
+        pilot.command(dict(request(), operation='cancel'), initial(True), 3.)
+        pilot.command(request(), initial(True), 4.)
+        self.assertEqual(pilot.result['outcome'], 'failed')
+        self.assertIsNone(pilot.flight)
+
+
+class WireTests(unittest.TestCase):
+    @staticmethod
+    def packet(system=1, boot=12000, flags=55):
+        stream = BytesIO()
+        tx = mav.MAVLink(stream, srcSystem=system, srcComponent=1)
+        tx.heartbeat_send(mav.MAV_TYPE_QUADROTOR, mav.MAV_AUTOPILOT_PX4, 0, 4 << 16 | 3 << 24, STANDBY)
+        tx.home_position_send(320000000, 1180000000, 0, 0., 0., 0., (1, 0, 0, 0), 0., 0., 0.)
+        tx.gps_raw_int_send(0, 3, 320000000, 1180000000, 0, 20, 50, 0, 0, 15)
+        tx.global_position_int_send(boot, 320000000, 1180000000, 0, 0, 0, 0, 0, 0)
+        tx.extended_sys_state_send(0, ON_GROUND)
+        tx.estimator_status_send(0, flags, 0., 0., 0., 0., 0., 0., .32, .45)
+        tx.sys_status_send(0, 0, 1 << 28, 0, 16500, 10, 88, 0, 0, 0, 0, 0, 0)
+        tx.local_position_ned_send(boot, 0., 0., 0., 0., 0., 0.)
+        return stream.getvalue()
+
+    def test_pty_decodes_px4_without_writing_and_ignores_other_systems(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        with serial_link(os.ttyname(slave), 1, 115200) as link:
+            os.write(master, self.packet(system=2))
+            self.assertTrue(select.select([link.stream.fileno()], [], [], 1.)[0])
+            self.assertIsNone(link.read(1.))
+            os.write(master, self.packet())
+            self.assertTrue(select.select([link.stream.fileno()], [], [], 1.)[0])
+            state = link.read(1.1)
+            self.assertEqual(state.readiness(FlightPlan.load(FIXTURE, 'sitl')), '')
+            self.assertFalse(select.select([master], [], [], .02)[0])
+            self.assertIn('LOCAL_POSITION_NED', link.read(1.6).problem)
+            os.write(master, self.packet(boot=11999))
+            self.assertTrue(select.select([link.stream.fileno()], [], [], 1.)[0])
+            self.assertIn('LOCAL_POSITION_NED', link.read(1.7).problem)
+
+    def test_invalid_estimate_and_reboot_never_mark_ready(self):
+        link = Link(BytesIO(self.packet(flags=0)), 1)
+        self.assertFalse(link.read(1.).estimation_ok)
+        link.stream = BytesIO(self.packet(boot=100))
+        self.assertIsNone(link.read(2.))
+
+    def test_rejected_command_requires_matching_sender_and_target(self):
+        stream = BytesIO()
+        link = Link(stream, 1)
+        link.send(None, 'offboard', 11000)
+        for source, target, rejected in ((5, 245, False), (1, 244, False), (1, 245, True)):
+            packet = BytesIO()
+            tx = mav.MAVLink(packet, srcSystem=source, srcComponent=1)
+            tx.command_ack_send(mav.MAV_CMD_DO_SET_MODE, mav.MAV_RESULT_DENIED,
+                                0, 0, target, mav.MAV_COMP_ID_ONBOARD_COMPUTER)
+            link.stream = BytesIO(packet.getvalue())
+            link.read(1.)
+            self.assertEqual(bool(link.rejection), rejected)

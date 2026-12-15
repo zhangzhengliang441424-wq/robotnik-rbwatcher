@@ -1,0 +1,242 @@
+"""Fast validation of the experiment API, with a small graph for policy failure tests."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from math import dist
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import time
+import unittest
+
+from air.plan import AIRCRAFT, FlightPlan
+from allocation_api import AllocationError, ExternalAllocator, cost_table
+from check_live import audit
+from comparison import compare
+from core import Robot
+from inspection import ALLOCATION_MODES, InspectionFleet
+from lab import execute, parser_for_lab, plan_only, setup
+from model_air import ModelAircraft
+from prepare_station import CACHE, PACKAGE
+from program import Program, install, proposal, resolve
+from routing import SortieRouting
+from scenario import Scenario
+from session import Experiment
+from station_config import AerialVisit, Visit, parse_visit
+
+HERE = Path(__file__).resolve().parents[1]
+PLAN = FlightPlan.load(HERE / 'fixtures/air-sitl.json', 'sitl')
+CWA = CACHE / PACKAGE / 'nodes/taskassign_cluster_node.py'
+
+
+class TestGraph:
+    revision = 0
+
+    @staticmethod
+    def point_allowed(xy):
+        return max(map(abs, xy)) < 10
+
+    def connectors(self, xy):
+        if xy == PLAN.sites['N08'].xy:
+            raise AssertionError('Aerial position entered the ground road network')
+        return [(0, 0.)]
+
+    def add_task_anchor(self, xy):
+        self.connectors(xy)
+
+    def distance(self, first, second):
+        self.connectors(first)
+        self.connectors(second)
+        return dist(first, second)
+
+    robot_distance = distance
+
+
+def fleet(mode='oath', batch=2):
+    robots = [Robot('r', (0., 0.), (1, 0, 0), speed=.5),
+              Robot('s', (0., -1.), (1, 1, 0), speed=.25),
+              Robot(AIRCRAFT, PLAN.home, (0, 0, 1), speed=PLAN.speed)]
+    tasks = [Visit('n', 1, (1., 0.)), Visit('x', 2, (1., 1.)), Visit('y', 1, (4., 2.)),
+             AerialVisit('a', 3, PLAN.sites['N08'].xy, site='N08', height_m=PLAN.height)]
+    result = InspectionFleet(TestGraph(), robots, tasks, CWA, batch, mode,
+                             routing={3: SortieRouting(PLAN)})
+    result.paused = False
+    return result
+
+
+class LabTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def test_all_modes_separate_mobility_and_preserve_tokens(self):
+        for mode in ALLOCATION_MODES:
+            with self.subTest(mode=mode):
+                f = fleet(mode)
+                f.allocate()
+                job = f.next_job(AIRCRAFT)
+                self.assertEqual(job['task']['id'], 'a')
+                self.assertFalse(f.queues[AIRCRAFT])
+                self.assertFalse(f.finish(AIRCRAFT, 'old', 'succeeded', 'sample'))
+                self.assertIsNone(f.next_job(AIRCRAFT))
+                with self.assertRaises(ValueError):
+                    f.finish(AIRCRAFT, job['token'], 'succeeded')
+                f.finish(AIRCRAFT, job['token'], 'failed')
+                f.allocate()
+                self.assertEqual(f.status['a'], 'failed')
+                self.assertIsNone(f.next_job(AIRCRAFT))
+
+    def test_clearances_named_views_and_dependencies(self):
+        f = fleet()
+        base = dict(id='b', type='aerial', site='N08')
+        for patch in (dict(xy=[1, 0]), dict(site='free'), dict(z=3), dict(review_of='n'),
+                      dict(id='../test'), dict(site=None)):
+            with self.assertRaises(ValueError):
+                parse_visit(dict(base, **patch), f, PLAN)
+        with self.assertRaises(ValueError):
+            parse_visit(base, f)
+        with self.assertRaises(ValueError):
+            parse_visit(dict(id='k', type='normal', xy=[100., 1.]), f, PLAN)
+        f.status['n'] = 'completed'
+        t = parse_visit(dict(base, review_of='n'), f, PLAN)
+        self.assertEqual(t.pickup, PLAN.sites['N08'].xy)
+        self.assertEqual(t.review_of, 'n')
+
+    def test_cost_api_includes_time_limits_and_cross_domain_nulls(self):
+        f = fleet()
+        tasks, free, _ = f.candidates()
+        costs = cost_table(f, tasks, free)
+        self.assertEqual(costs[AIRCRAFT]['limit'], 1)
+        self.assertIsNone(costs[AIRCRAFT]['first_s']['n'])
+        self.assertIsNone(costs['r']['first_s']['a'])
+        self.assertIsNone(costs['r']['first_s']['x'])
+        self.assertEqual(costs['r']['first_s']['n'], 2.)
+        self.assertAlmostEqual(costs['s']['next_s']['y']['x'], dist((4, 2), (1, 1)) / .25)
+        json.dumps(costs, allow_nan=False)
+
+    def allocator(self, source, duration=1.):
+        folder = self.root / str(time.monotonic_ns())
+        folder.mkdir()
+        file = folder / 'src.py'
+        file.write_text('def allocate(snapshot):\n    ' + source + '\n')
+        allocator = ExternalAllocator(file, folder, duration, lambda: {'api_version': 1})
+        self.addCleanup(allocator.close)
+        return allocator
+
+    def test_external_controls_order_without_calling_cwa(self):
+        f = fleet()
+        f.upstream_node = self.root / 'does-not-exist.py'
+        f.allocator = self.allocator("return {'r': ['y', 'n'], 'uav_1': ['a']}")
+        f.allocate()
+        self.assertEqual(f.queues['r'], ['y', 'n'])
+        self.assertEqual(f.next_job('r')['task']['id'], 'y')
+        self.assertEqual(f.latest['bids'], [])
+
+    def test_invalid_foreign_plans_are_rejected_atomically(self):
+        for routes in ({'r': ['n'], 's': ['n']}, {'r': ['x']}, {'uav_1': ['a', 'a']},
+                       {'s': ['y'], 'r': ['invented']}, {'other': []}, ['n']):
+            with self.subTest(routes=routes):
+                f = fleet()
+                f.allocator = self.allocator(f'return {routes!r}')
+                with self.assertRaises(AllocationError):
+                    f.allocate()
+                self.assertTrue(f.paused)
+                self.assertFalse(f.active)
+                self.assertFalse(any(f.queues.values()))
+                self.assertTrue(set(f.status.values()) == {'pending'})
+
+    def test_stalled_algorithm_pauses_scheduler_without_losing_existing_lease(self):
+        f = fleet()
+        f.allocate(available={'r'})
+        token = f.next_job('r')['token']
+        f.allocator = self.allocator('import time; time.sleep(10)', .1)
+        with self.assertRaises(AllocationError):
+            f.allocate()
+        self.assertEqual(f.active['r'][1], token)
+        self.assertTrue(f.finish('r', token, 'succeeded', 'evidence'))
+
+    def test_install_is_immutable_and_does_not_execute_code(self):
+        f = self.root / 'student.py'
+        f.write_text("raise RuntimeError('not run at install')\ndef decide(snapshot): return None\n")
+        digest = install(f, self.root)
+        self.assertEqual(digest, install(f, self.root))
+        f.write_text("def decide(snapshot): return None\n")
+        self.assertNotEqual(digest, install(f, self.root))
+        old = self.root / (digest + '.py')
+        old.chmod(0o600)
+        old.write_text(f.read_text())
+        with self.assertRaises(ValueError):
+            resolve(digest, self.root)
+
+    def test_program_stale_decision_and_disallowed_commands(self):
+        f = self.root / 'student.py'
+        f.write_text("def decide(snapshot): return {'operation':'set_priority', 'data':{'id':'n','priority':'high'}}")
+        program = Program(f, self.root, 1.)
+        self.addCleanup(program.close)
+        self.assertIsNone(program.poll(1, dict))
+        deadline = time.monotonic() + 1.
+        while not program.count and time.monotonic() < deadline:
+            self.assertIsNone(program.poll(2, dict))
+            time.sleep(.005)
+        self.assertEqual(program.count, 1)
+        for op in ('step', 'start', 'release', 'arm', 'write_code'):
+            with self.assertRaises(ValueError):
+                proposal(dict(operation=op, data={}))
+
+    def args(self, cmd, case, label, *extra):
+        return parser_for_lab().parse_args([cmd, case, '--out', str(self.root / label), *extra])
+
+    def test_review_chain_and_tampered_audit(self):
+        args = self.args('run', 'review', 'chain', '--program', str(HERE / 'programs/ground_air_review.py'))
+        run = execute(args, quiet=True)
+        report = audit(run, require_concurrent=True)
+        self.assertEqual(report['completed'], 4)
+        self.assertEqual(report['flights'][0]['profile'], 'model')
+        status = json.loads((run / 'status.json').read_text())
+        self.assertEqual(status['tasks']['R08']['review_of'], 'A08')
+        self.assertEqual(status['tasks']['A08']['review_of'], 'G08')
+        path = run / status['evidence']['A08']
+        path.write_text(path.read_text().replace('"landed": true', '"landed": false'))
+        with self.assertRaises(ValueError):
+            audit(run)
+
+    def test_dry_plan_cannot_dispatch(self):
+        args = self.args('plan', 'air-ground', 'preview')
+        with redirect_stdout(StringIO()):
+            plan_only(args)
+        decision = json.loads((args.out / 'decision.json').read_text())
+        self.assertEqual(len(decision['output']['batches']), 3)
+        self.assertNotIn('executing', (args.out / 'events.jsonl').read_text())
+        self.assertFalse((args.out / 'flight').exists())
+
+    def test_different_seeds_not_compared(self):
+        runs = [execute(self.args('run', 'ground', str(n), '--seed', str(n)), quiet=True)
+                for n in (42, 43)]
+        with self.assertRaises(ValueError):
+            compare(runs, self.root / 'invalid')
+
+    def test_synthetic_air_result_from_ground_bridge_is_ignored(self):
+        args = self.args('run', 'air-ground', 'spoof')
+        _, plan = setup(args)
+        with Experiment(args, plan=plan, source='model', executor=ModelAircraft) as run:
+            run.command('start', {})
+            frame = dict(robots={k: dict(xy=run.fleet.robots[k].xy, ready=True, online=True)
+                                 for k in run.ground}, results={}, pose_sim_s=0.)
+            commands = run.step(frame)['commands']
+            self.assertTrue(all(c['robot'] != AIRCRAFT for c in commands))
+            label, token = run.fleet.active[AIRCRAFT]
+            frame['results'][token] = dict(robot=AIRCRAFT, outcome='succeeded', evidence='fake')
+            run.step(frame)
+            self.assertEqual(run.fleet.active[AIRCRAFT], (label, token))
+            frame['robots'][AIRCRAFT] = {'xy': [0, 0], 'ready': True, 'online': True}
+            with self.assertRaises(ValueError):
+                run.step(frame)
+
+    def test_scenario_preserves_event_order(self):
+        scenario = Scenario.load('air-ground')
+        self.assertEqual([e['at'] for e in scenario.events], [0, 2, 4, 8, 10])
+        bad = self.root / 'bad.yaml'
+        bad.write_text(scenario.file.read_text().replace('scenes/substation.yaml', str(scenario.scene))
+                       .replace('at: 4', 'at: 1'))
+        with self.assertRaises(ValueError):
+            Scenario.load(bad)
