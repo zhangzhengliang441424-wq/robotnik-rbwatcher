@@ -1,0 +1,59 @@
+"""Nonblocking planner-side adapter for the isolated flight process."""
+from multiprocessing import get_context
+import socket
+from time import monotonic
+
+from .plan import AIRCRAFT
+from .worker import receive, run, transmit
+
+
+class AirExecutor:
+    def __init__(self, plan, connection, output):
+        connection.validate(plan)
+        self.plan = plan
+        self.permit = connection.permit
+        self.directory = (output / 'flight').resolve()
+        self.directory.mkdir(parents=True)
+        self.sock, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.sock.setblocking(False)
+        self.last = {}
+        self.proc = get_context('spawn').Process(name='px4-executor', target=run,
+                                                args=(child, plan, connection, self.directory))
+        self.proc.start()
+        child.close()
+
+    def observe(self):
+        try:
+            for item in receive(self.sock):
+                self.last = item
+        except (EOFError, OSError):
+            return self.unknown('flight process disconnected')
+        if not self.proc.is_alive():
+            return self.unknown('flight process exited')
+        if not self.last or monotonic() - self.last['time'] > 1.0:
+            return self.unknown('awaiting fresh flight status')
+        return self.last.copy()
+
+    def unknown(self, reason):
+        return dict(phase='unknown', profile=self.plan.profile, ready=False, reason=reason)
+
+    def dispatch(self, command):
+        if command and command['robot'] != AIRCRAFT:
+            raise ValueError('Wrong flight command recipient')
+        try:
+            transmit(self.sock, dict(time=monotonic(), command=command))
+        except OSError:
+            pass  # Observe returns unknown and the scheduler retains ownership.
+
+    def close(self):
+        self.sock.close()
+        self.proc.join(timeout=140)
+        if self.proc.is_alive():
+            raise RuntimeError('Flight worker still active. Pilot must verify landing.')
+        self.proc.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
