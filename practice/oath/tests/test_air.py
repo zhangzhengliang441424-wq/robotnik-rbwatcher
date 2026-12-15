@@ -5,11 +5,13 @@ import select
 import tempfile
 import unittest
 from collections import deque
+from contextlib import redirect_stdout
 from dataclasses import replace
-from io import BytesIO
+from io import BytesIO, StringIO
 from math import dist
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from air.evidence import verify_proof, write_proof
 from air.flight import Flight
@@ -27,6 +29,7 @@ from air.telemetry import (
 )
 from air.worker import Connection, Controller
 from air.world import Camera, World
+from companion import status
 from PIL import Image
 from pymavlink.dialects.v20 import common as mav
 
@@ -76,6 +79,23 @@ class FlightTests(unittest.TestCase):
         for path in (FIXTURE, HERE / 'fixtures/air-field.template.json'):
             with self.assertRaises(ValueError):
                 FlightPlan.load(path, 'field')
+
+    def test_field_plan_offline_has_no_serial_side_effects(self):
+        path = self.folder / 'test-field.json'
+        path.write_text(json.dumps(dict(json.loads(FIXTURE.read_text()), profile='field', home_wgs84=GPS)))
+        args = SimpleNamespace(air_plan=path, serial=None, seconds=10.)
+        output = StringIO()
+        with mock.patch('companion.serial_link') as link, redirect_stdout(output):
+            status(args)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report['check'], 'plan_only')
+            self.assertEqual(report['views'][1]['target_ned_relative_to_home_m'], [-2., 4., -4.])
+            self.assertNotIn('home_wgs84', report)
+            for invalid in (None, FIXTURE, HERE / 'fixtures/air-field.template.json'):
+                args.air_plan = invalid
+                with self.assertRaises(ValueError):
+                    status(args)
+            link.assert_not_called()
 
     def test_handoff_requires_pilot_correct_home_and_good_health(self):
         state = initial(True)

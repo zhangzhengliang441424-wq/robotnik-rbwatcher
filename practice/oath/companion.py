@@ -1,9 +1,9 @@
 """Linux companion entry points. Status is read-only. Field control is local and one-shot."""
 import argparse
-from dataclasses import asdict
 import json
-from pathlib import Path
 import signal
+from dataclasses import asdict
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
@@ -15,10 +15,27 @@ from live import serve, session_args, validate
 from session import Experiment
 
 
+def plan_summary(plan):
+    """Check a field file without opening hardware or exposing surveyed GPS coordinates."""
+    return dict(check='plan_only', profile=plan.profile, sha256=plan.digest,
+                frame='robot_map', height_m=plan.height,
+                views=[dict(site=s.name, equipment=s.equipment,
+                            target_ned_relative_to_home_m=[round(v, 4) for v in
+                                                           plan.to_ned(s.xy, plan.height, (0, 0, 0))])
+                       for s in plan.sites.values()])
+
+
 def status(args):
     """Read onboard MAVLink only. No heartbeat, command or stream-rate changes."""
     if not 1 <= args.seconds <= 120:
         raise ValueError('Observation window must be 1..120 seconds')
+    plan = FlightPlan.load(args.air_plan, 'field') if args.air_plan else None
+    if plan:
+        print(json.dumps(plan_summary(plan), allow_nan=False), flush=True)
+    if not args.serial:
+        if not plan:
+            raise ValueError('Specify --serial for telemetry or --air-plan to validate a field plan offline')
+        return
     with serial_link(args.serial, args.system, args.baud) as link:
         until = monotonic() + args.seconds
         last = 0.
@@ -29,6 +46,8 @@ def status(args):
             if now - last >= 1.:
                 if state and not state.problem:
                     report = asdict(state)
+                    if plan:
+                        report['handoff_blocker'] = state.readiness(plan) or None
                 else:
                     missing = sorted(link.telemetry.AGES.keys() - link.telemetry.messages.keys())
                     report = dict(missing=missing, error=state.problem if state else 'waiting for telemetry')
@@ -105,9 +124,11 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     monitor = sub.add_parser('status', help='Read-only telemetry')
     monitor.add_argument('--seconds', type=float, default=10.)
+    monitor.add_argument('--air-plan', type=Path,
+                         help='Validate a field plan offline. Add --serial for read-only telemetry')
     active = sub.add_parser('field', help='Accept one piloted handoff at a surveyed site')
     for command in (monitor, active):
-        command.add_argument('--serial', required=True)
+        command.add_argument('--serial', required=command is active)
         command.add_argument('--baud', type=int, default=921600)
         command.add_argument('--system', type=int, default=1)
     session_args(active)
@@ -119,7 +140,10 @@ def main():
     active.add_argument('--sites', type=Path)
     args = parser.parse_args()
     if args.command == 'status':
-        status(args)
+        try:
+            status(args)
+        except (ValueError, OSError, RuntimeError) as exc:
+            parser.error(str(exc))
     elif not args.air_plan:
         parser.error('Field operation requires a separately surveyed --air-plan')
     else:
