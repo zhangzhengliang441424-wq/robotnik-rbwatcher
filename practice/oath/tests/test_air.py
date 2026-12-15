@@ -29,7 +29,7 @@ from air.telemetry import (
 )
 from air.worker import Connection, Controller
 from air.world import Camera, World
-from companion import status
+from companion import check_camera, status
 from PIL import Image
 from pymavlink.dialects.v20 import common as mav
 
@@ -96,6 +96,27 @@ class FlightTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     status(args)
             link.assert_not_called()
+
+    def test_camera_probe_does_not_open_a_flight_link_or_keep_the_image(self):
+        saved = []
+        sample = next((HERE.parents[1] / 'docs/results/gazebo-review/flight').glob('*/frame.png'))
+
+        def camera(_device, output):
+            capture = Capture(None, output)
+            capture.file.write_bytes(sample.read_bytes())
+            saved.append(capture.file)
+            return capture
+
+        with self.assertRaises(ValueError):
+            check_camera(FIXTURE)
+        with mock.patch('companion.camera_device', return_value='dummy'), \
+                mock.patch('companion.Capture', side_effect=camera), \
+                mock.patch('companion.serial_link') as link, redirect_stdout(StringIO()) as output:
+            status(SimpleNamespace(seconds=10, serial=None, camera='dummy', air_plan=None))
+            self.assertEqual(json.loads(output.getvalue()), dict(check='camera_only', width=640, height=480,
+                                                                 frame_saved=False))
+            link.assert_not_called()
+        self.assertFalse(saved[0].exists())
 
     def test_handoff_requires_pilot_correct_home_and_good_health(self):
         state = initial(True)

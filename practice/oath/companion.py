@@ -7,11 +7,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-from air.evidence import Capture, frame_digest
+from air.evidence import Capture, camera_device, frame_digest
 from air.link import serial_link
 from air.plan import AIRCRAFT, FlightPlan
 from air.worker import Connection
 from live import serve, session_args, validate
+from PIL import Image
 from session import Experiment
 
 
@@ -32,9 +33,12 @@ def status(args):
     plan = FlightPlan.load(args.air_plan, 'field') if args.air_plan else None
     if plan:
         print(json.dumps(plan_summary(plan), allow_nan=False), flush=True)
+    camera = getattr(args, 'camera', None)
+    if camera:
+        print(json.dumps(check_camera(camera)), flush=True)
     if not args.serial:
-        if not plan:
-            raise ValueError('Specify --serial for telemetry or --air-plan to validate a field plan offline')
+        if not plan and not camera:
+            raise ValueError('Specify --serial, --camera or --air-plan to select a check')
         return
     with serial_link(args.serial, args.system, args.baud) as link:
         until = monotonic() + args.seconds
@@ -60,13 +64,14 @@ def status(args):
 
 def check_camera(camera):
     with TemporaryDirectory(prefix='oath-check-') as path:
-        sample = Capture(camera, Path(path))
+        sample = Capture(camera_device(camera), Path(path))
         try:
             until = monotonic() + 5.
             while monotonic() < until:
                 if sample.poll() is True:
                     frame_digest(sample.file)
-                    return
+                    with Image.open(sample.file) as image:
+                        return dict(check='camera_only', width=image.width, height=image.height, frame_saved=False)
                 sleep(.1)
             raise ValueError('V4L2 preflight failed')
         finally:
@@ -124,6 +129,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     monitor = sub.add_parser('status', help='Read-only telemetry')
     monitor.add_argument('--seconds', type=float, default=10.)
+    monitor.add_argument('--camera', help='Read and validate one local V4L2 frame, then discard it')
     monitor.add_argument('--air-plan', type=Path,
                          help='Validate a field plan offline. Add --serial for read-only telemetry')
     active = sub.add_parser('field', help='Accept one piloted handoff at a surveyed site')

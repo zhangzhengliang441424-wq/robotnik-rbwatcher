@@ -1,7 +1,6 @@
 """PX4 link owner. Run at 20 Hz in a separate process, outside ROS and the MILP."""
 import json
 import math
-import shutil
 import signal
 import traceback
 from dataclasses import dataclass
@@ -9,7 +8,7 @@ from hashlib import file_digest, sha256
 from pathlib import Path
 from time import monotonic, sleep
 
-from .evidence import Capture, write_proof
+from .evidence import Capture, camera_device, write_proof
 from .flight import Flight
 from .link import serial_link, sitl_link
 from .plan import AIRCRAFT, FlightPlan, identifier
@@ -41,10 +40,7 @@ class Connection:
                   and 5 <= self.permit_seconds <= 120):
             raise ValueError('Invalid field serial settings or handoff window')
         else:
-            camera = Path(self.camera).resolve(strict=True)
-            if (not camera.is_char_device() or camera.parent != Path('/dev')
-                    or not camera.name.startswith('video') or not shutil.which('ffmpeg')):
-                raise ValueError('A local V4L2 camera and ffmpeg are required')
+            camera_device(self.camera)
 
 
 def record_simulator(build, profile, directory):

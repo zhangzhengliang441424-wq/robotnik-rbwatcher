@@ -1,5 +1,6 @@
 """Fresh camera samples for Gazebo and field visits. SIH records telemetry only."""
 import json
+import shutil
 import subprocess
 from hashlib import sha256
 from math import dist, isfinite
@@ -8,6 +9,14 @@ from pathlib import Path
 from PIL import Image
 
 from .plan import AIRCRAFT
+
+
+def camera_device(name):
+    path = Path(name).resolve(strict=True)
+    if (not path.is_char_device() or path.parent != Path('/dev') or not path.name.startswith('video')
+            or not path.name[5:].isdigit() or not shutil.which('ffmpeg')):
+        raise ValueError('A local V4L2 camera and ffmpeg are required')
+    return str(path)
 
 
 class Capture:
