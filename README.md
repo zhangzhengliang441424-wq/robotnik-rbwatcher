@@ -4,6 +4,10 @@
 
 **第一次看项目，先打开 [空地接力仿真记录](docs/results/gazebo-review/README.md)**。从一号车拍照开始，跟着时间线看到无人机复核、返航和二号车补扫。照片和点云都在仓库内。无需先装 ROS。再看 [11 项动态巡检回放](docs/results/gazebo-dynamic/)，观察二号车下线时的任务中断和重派。
 
+**想看车和无人机怎么配合，可以下载 [11 项任务的交互回放](docs/results/dynamic-replay.html)**。在 GitHub 文件页选择“下载原始文件”，再用浏览器打开。点 2.00 秒看二号车中断 P06，点 19.20 秒看 X500 第一次取图，点 57.60 秒看 P06 重新派发。回放只读本地记录。
+
+[![同场仿真第 19.20 秒的设备位置、飞行高度和前后事件](docs/results/dynamic-replay.png)](docs/results/dynamic-replay.html)
+
 | 想做什么 | 从这里开始 |
 |---|---|
 | 理清一次实验的顺序，自己改一项条件 | [新手实验指南](docs/EXPERIMENT_GUIDE.md) |

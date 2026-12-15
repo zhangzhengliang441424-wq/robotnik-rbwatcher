@@ -88,7 +88,25 @@ bash robotnik.sh lab check practice/results/first-oath
 bash robotnik.sh lab trace practice/results/first-oath --step
 ```
 
-回放只读日志。也可将已核验的实验与采样文件复制到一个新目录，方便保存到移动硬盘或交叉复核。
+### 想知道这一秒车和飞机在哪里
+
+不想重新跑仿真，可以下载 [空地接力地图](results/review-replay.html) 或 [动态重派地图](results/dynamic-replay.html)，用本地浏览器打开。首次显示第一张航拍的时刻。点“回到开局”，再按“下个事件”或拖动滑块。当前的“已发布”只数已经进入系统的任务。
+
+在动态样例中依次选择 2.00、8.00、19.20、57.60 和 64.20 秒。留意二号车下线期间 P06 的状态、上线后先接了什么，以及两次空中取图时其他车正在哪里。
+
+重跑个人实验时，把**原始目录**转成可离线打开的单个网页。以下示例使用上一步的离线结果，换成同场 Gazebo 的原始目录就能看到无人机高度和飞行轨迹。
+
+```bash
+bash robotnik.sh lab trace practice/results/first-oath --html practice/results/first-oath.html
+```
+
+- 蓝色、橙色分别是两辆车，紫色虚线是 X500 在地面上的投影。独立飞控和离线模型没有同场真值，仅呈现地面轨迹。直线仅连接相邻采样点，地图无法说明整个三维航段都无障碍。
+- 使用原始 `trajectory.csv`、`events.jsonl` 以及同场的 `flight/telemetry.jsonl`。只在地图内容摘要相符时画占据区。超过 1.2 秒没有新位置就隐藏该设备的位置点。地图导出会检查任务和证据，原始轨迹本身没有独立签名。
+- 这两份示例用的是 [同一张底图的转换规则与来源](results/sitl-program/README.md)。便携归档通常省略大体积的原始轨迹，仍然可以文字回放。需要交互地图时先在原始目录上导出 HTML，再一起保存。现场模式不提供这种导出。
+
+### 保存实验
+
+可将已核验的实验与采样文件复制到一个新目录，方便保存到移动硬盘或交叉复核。
 
 ```bash
 bash robotnik.sh lab archive practice/results/first-oath --out practice/results/portable-oath
@@ -166,6 +184,8 @@ bash robotnik.sh lab batch ground air-ground \
 ![两个场景、五种算法的配对结果，表下方的种子编号在本地 HTML 中可以点击](results/overview.png)
 
 **区分三个参数。** `batch` 决定跑几轮实验，`--max-batch 2` 决定一轮派单时每台车最多接几项，`--seeds 42 43` 改变路网采样。重复相同种子并不会产生独立的离线样本。
+
+如果打算研究对路网采样的敏感性，可以参考 [20 组种子配置](../practice/experiments/batches/roadmap-seeds.yaml) 和 [160 轮结果](PLATFORM_RESULTS.md)。保留场景和任务不变，先按种子配对再计算时间差与距离差。
 
 ## 7. 创建自己的实验
 
