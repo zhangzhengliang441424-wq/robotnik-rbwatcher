@@ -5,101 +5,38 @@ from time import perf_counter
 from uuid import uuid4
 
 import numpy as np
-from scipy.optimize import Bounds, LinearConstraint, milp
-from sklearn.cluster import AgglomerativeClustering
 
 from core import upstream_defs
 
-PRIORITY = {'low': 1, 'normal': 2, 'high': 4}
+from routing import PRIORITY, GroundRouting, compatible, inspection_route as inspection_route
+
 BASELINE_MODES = ('euclid_nearest', 'dijkstra_nearest', 'oath')
 CLUSTER_MODES = ('oath', 'oath_scarcity')
 ALLOCATION_MODES = (*BASELINE_MODES, 'oath_scarcity')
 SCARCITY_BID_FACTOR = 4.0
 
 
-def compatible(robot, task):
-    return 1 <= task.kind <= len(robot.capability) and robot.capability[task.kind - 1] == 1
-
-
-def inspection_route(robot, tasks, distance, cap, *, start_distance=None):
-    """Select an open sequence of compatible visits using HiGHS MILP."""
-    start_distance = distance if start_distance is None else start_distance
-    tasks = [task for task in tasks if compatible(robot, task)
-             and isfinite(start_distance(robot.xy, task.pickup))]
-    n = len(tasks)
-    if not n:
-        return [], 0.0
-    if not isfinite(robot.speed) or robot.speed <= 0 or cap < 1:
-        raise ValueError('Speed and batch size must be positive')
-    locations = [robot.xy, *(task.pickup for task in tasks)]
-    end = n + 1
-    def travel_time(i, j):
-        if j == end:
-            return 0.0
-        metric = distance if i else start_distance
-        return metric(locations[i], locations[j]) / robot.speed
-
-    arcs = [(i, j, travel_time(i, j))
-            for i in range(n + 1) for j in range(1, n + 2)
-            if i != j and (i, j) != (0, end)]
-    arcs = [arc for arc in arcs if isfinite(arc[2])]
-    chosen = len(arcs)
-    order = chosen + n
-    size = order + n
-    rows, lower, upper = [], [], []
-
-    def add(coefficients, lo, hi):
-        row = np.zeros(size)
-        for idx, value in coefficients.items():
-            row[idx] = value
-        rows.append(row)
-        lower.append(lo)
-        upper.append(hi)
-
-    add({a: 1 for a, (i, _, _) in enumerate(arcs) if i == 0}, 1, 1)
-    add({a: 1 for a, (_, j, _) in enumerate(arcs) if j == end}, 1, 1)
-    add({i: 1 for i in range(chosen, order)}, 1, cap)
-    for i in range(1, n + 1):
-        add({a: 1 for a, (start, _, _) in enumerate(arcs) if start == i}
-            | {chosen + i - 1: -1}, 0, 0)
-        add({a: 1 for a, (_, stop, _) in enumerate(arcs) if stop == i}
-            | {chosen + i - 1: -1}, 0, 0)
-    for a, (i, j, _) in enumerate(arcs):
-        if i and j != end:
-            add({a: n, order + i - 1: 1, order + j - 1: -1}, -inf, n - 1)
-    bounds = Bounds([0] * order + [1] * n, [1] * order + [n] * n)
-    integrality = [1] * order + [0] * n
-    # One high-priority visit has precedence over any number of lower priorities.
-    weights = [(n + 1) ** list(PRIORITY).index(task.priority) for task in tasks]
-    benefit = np.array([0] * chosen + weights + [0] * n)
-
-    def optimize(objective):
-        answer = milp(objective, integrality=integrality,
-                      bounds=bounds, constraints=LinearConstraint(rows, lower, upper),
-                      options={'mip_rel_gap': 0.0, 'time_limit': 10})
-        if not answer.success:
-            raise RuntimeError(f'Inspection MILP: {answer.message}')
-        return answer
-
-    first = optimize(-benefit)
-    best = round(-first.fun)
-    add({i: benefit[i] for i in range(chosen, order)}, best, best)
-    costs = np.array([arc[2] for arc in arcs] + [0] * (2 * n))
-    route = optimize(costs)
-    next_node = {i: j for a, (i, j, _) in enumerate(arcs) if route.x[a] > .5}
-    labels = []
-    current = next_node[0]
-    while current != end:
-        labels.append(tasks[current - 1].id)
-        current = next_node[current]
-    return labels, float(route.fun)
-
-
 class InspectionFleet:
     """Single-owner event processor. A lease stays held until terminal execution feedback."""
-    def __init__(self, graph, robots, tasks, upstream_node, batch_size=1, mode='oath'):
+    def __init__(self, graph, robots, tasks, upstream_node, batch_size=1, mode='oath', *, routing=None):
         self.graph = graph
+        robots = list(robots)
         self.robots = {robot.id: robot for robot in robots}
+        if not robots or len(self.robots) != len(robots) or batch_size < 1:
+            raise ValueError('Expected distinct vehicles and a positive batch size')
+        if any(not isfinite(r.speed) or r.speed <= 0 or not any(r.capability)
+               or len(r.capability) != len(robots[0].capability)
+               or not set(r.capability) <= {0, 1} for r in robots):
+            raise ValueError('Expected positive speeds and consistent binary capabilities')
+        self.ground = GroundRouting(graph)
+        self.routing = dict(routing or {})
+        self.models = {}
+        for robot in robots:
+            models = {self.routing.get(k, self.ground)
+                      for k, enabled in enumerate(robot.capability, 1) if enabled}
+            if len(models) != 1:
+                raise ValueError('One mobility model per vehicle is required')
+            self.models[robot.id] = models.pop()
         self.tasks = {}
         self.status = {}
         self.queues = {name: [] for name in self.robots}
@@ -138,6 +75,8 @@ class InspectionFleet:
         self.events.append(dict(event='priority', task=label, priority=priority))
 
     def set_online(self, name, online):
+        if name not in self.robots:
+            raise ValueError('Unknown vehicle')
         self.online[name] = online
         if not online:
             self.release_queue(name)
@@ -150,11 +89,12 @@ class InspectionFleet:
 
     def geometry_changed(self):
         for name in self.robots:
-            self.release_queue(name)
+            if self.models[name] is self.ground:
+                self.release_queue(name)
         self.events.append(dict(event='map_updated', revision=self.graph.revision))
 
     def reachable(self, robot, task):
-        return compatible(robot, task) and isfinite(self.graph.robot_distance(robot.xy, task.pickup))
+        return compatible(robot, task) and self.models[robot.id].reachable(robot, task)
 
     def eligible(self, robot, task):
         if not self.reachable(robot, task):
@@ -181,10 +121,13 @@ class InspectionFleet:
             feasible = any(self.eligible(robot, task) for robot in robots)
             self.status[label] = 'pending' if feasible else 'blocked'
             if feasible:
-                self.graph.add_task_anchor(task.pickup)
+                self.routing.get(task.kind, self.ground).anchor(task)
                 reachable.append(task)
-        free = [robot for robot in free if self.graph.connectors(robot.xy)
-                or self.graph.recovery_start(robot.xy) is not None]
+        if not reachable:
+            return
+        free = [r for r in free if any(compatible(r, task) for task in reachable)]
+        starts = {robot.id: self.models[robot.id].start(robot.xy) for robot in free}
+        free = [r for r in free if starts[r.id][0] or starts[r.id][1] is not None]
         reachable = [task for task in reachable if any(self.eligible(robot, task) for robot in free)]
         if not reachable:
             return
@@ -195,12 +138,10 @@ class InspectionFleet:
         batches = []
         for robot, index in winners:
             selected = [task for task in groups[index] if self.eligible(robot, task)]
-            route, travel_time = inspection_route(
-                robot, selected, self.graph.distance,
-                self.batch_size if self.mode in CLUSTER_MODES else 1,
-                start_distance=self.graph.robot_distance)
-            if route and not self.graph.connectors(robot.xy):
-                vertex, approach = self.graph.recovery_start(robot.xy)
+            cap = self.batch_size if self.mode in CLUSTER_MODES else 1
+            route, travel_time = self.models[robot.id].route(robot, selected, cap)
+            if route and starts[robot.id][1] is not None:
+                vertex, approach = starts[robot.id][1]
                 self.events.append(dict(event='graph_snap', robot=robot.id, xy=robot.xy,
                                         vertex=self.graph.points[vertex], snap_distance_m=approach,
                                         round=self.round + 1))
@@ -220,9 +161,8 @@ class InspectionFleet:
 
     def nearest(self, reachable, free):
         pairs = [(-PRIORITY[task.priority],
-                   (np.linalg.norm(np.subtract(robot.xy, task.pickup))
-                    if self.mode == 'euclid_nearest' else self.graph.robot_distance(robot.xy, task.pickup))
-                   / robot.speed, index, robot.id)
+                   self.models[robot.id].cost(robot, task.pickup, self.mode == 'euclid_nearest')[1],
+                   index, robot.id)
                  for index, task in enumerate(reachable) for robot in free if self.eligible(robot, task)]
         assigned_tasks, assigned_robots = set(), set()
         winners = []
@@ -244,24 +184,12 @@ class InspectionFleet:
         supply = self.pending_skill_supply() if scarcity else {}
         protected = {robot.id: {self.tasks[label].kind for label, suppliers in supply.items()
                                 if suppliers == {robot.id}} for robot in free}
-        remaining = tasks[:]
         groups = []
-        count = max(4, len(self.robots) + 1)
-        while remaining:
-            root = remaining[0]
-            component = [task for task in remaining if (not scarcity or task.kind == root.kind)
-                         and isfinite(self.graph.distance(root.pickup, task.pickup))]
-            if not component:
-                raise RuntimeError('Reachable task has no roadmap connection')
-            included = {task.id for task in component}
-            remaining = [task for task in remaining if task.id not in included]
-            matrix = np.asarray([[self.graph.distance(a.pickup, b.pickup) for b in component]
-                                 for a in component])
-            k = min(len(component), max(len(free), round(count * len(component) / len(tasks))))
-            labels = (AgglomerativeClustering(n_clusters=k, metric='precomputed', linkage='average')
-                      .fit_predict(matrix) if len(component) > 1 else [0])
-            groups.extend([[task for task, t in zip(component, labels) if t == index]
-                           for index in range(k)])
+        for model in dict.fromkeys(self.models.values()):
+            subset = [t for t in tasks if self.routing.get(t.kind, self.ground) is model]
+            if subset:
+                groups.extend(model.groups(subset, sum(m is model for m in self.models.values()),
+                                           sum(self.models[r.id] is model for r in free), scarcity))
         scores = [[] for _ in free]
         bids = []
         kinds = len(free[0].capability)
@@ -277,8 +205,8 @@ class InspectionFleet:
                 gamma = (np.dot(psi, np.asarray(robot.capability) / capability_mass)
                          if capability_mass else 0.)
                 highest = max((PRIORITY[task.priority] for task in choice), default=0)
-                distance = self.graph.robot_distance(robot.xy, center)
-                score = ((distance / robot.speed + 1e-6) / gamma
+                distance, eta = self.models[robot.id].cost(robot, center) if choice else (inf, inf)
+                score = ((eta + 1e-6) / gamma
                          / (highest / PRIORITY['normal'])
                          if gamma and highest and isfinite(distance) else 0.0)
                 # Protect a sole qualified supplier only while its exclusive work is
@@ -302,6 +230,8 @@ class InspectionFleet:
         remaining_clusters = list(range(len(groups)))
         winners = []
         for tier in reversed(PRIORITY.values()):
+            if not available or not remaining_clusters:
+                break
             stage = [[scores[r][k] if tiers[r][k] == tier else 0.
                       for k in remaining_clusters] for r in available]
             pairs, _ = self.auction().initial_cluster_assignment(
@@ -326,10 +256,12 @@ class InspectionFleet:
         self.events.append(dict(event='executing', robot=name, task=label, token=token))
         return dict(task=asdict(self.tasks[label]), token=token)
 
-    def finish(self, name, token, outcome, evidence=''):
+    def finish(self, name, token, outcome, evidence='', reason=''):
         label, active_token = self.active.get(name, ('', ''))
         if token != active_token or not label:
             return False
+        if outcome not in ('failed', 'succeeded', 'interrupted'):
+            raise ValueError('Unknown terminal outcome')
         if outcome == 'succeeded' and not evidence:
             raise ValueError('Inspection success requires captured evidence')
         del self.active[name]
@@ -345,19 +277,23 @@ class InspectionFleet:
                 if not any(compatible(r, self.tasks[label]) and r.id not in self.failed_robots[label]
                            for r in self.robots.values()):
                     self.failed_robots[label].clear()
-                self.status[label] = 'failed' if self.attempts[label] >= 3 else 'pending'
-        self.events.append(dict(event=outcome, robot=name, task=label, token=token, evidence=evidence))
+                limit = self.models[name].attempt_limit
+                self.status[label] = 'failed' if self.attempts[label] >= limit else 'pending'
+        self.events.append(dict(event=outcome, robot=name, task=label, token=token, evidence=evidence,
+                                reason=reason))
         return True
 
     def snapshot(self):
         robots = {}
         for key, robot in self.robots.items():
-            direct = bool(self.graph.connectors(robot.xy))
-            snap = None if direct else self.graph.recovery_start(robot.xy)
+            model = self.models[key]
+            direct, snap = model.start(robot.xy)
             robots[key] = dict(**asdict(robot), online=self.online[key],
-                               queue=self.queues[key], active=self.active.get(key),
-                               graph_start=direct, graph_snapped=snap is not None,
+                               queue=self.queues[key].copy(), active=self.active.get(key),
+                               mobility=model.name, graph_start=direct and model is self.ground,
+                               graph_snapped=snap is not None,
                                snap_distance_m=None if snap is None else snap[1])
-        return dict(round=self.round, mode=self.mode, paused=self.paused, revision=self.graph.revision,
+        return dict(round=self.round, mode=self.mode, paused=self.paused,
+                    revision=getattr(self.graph, 'revision', 0),
                     tasks={key: dict(**asdict(task), state=self.status[key]) for key, task in self.tasks.items()},
                     robots=robots, allocation=self.latest)
