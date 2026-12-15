@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import rclpy
 from nav_msgs.msg import Path
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from station_fleet.srv import OathCommand
@@ -18,7 +19,8 @@ class Station(Node):
     def __init__(self):
         super().__init__('oath_station')
         self.socket = self.declare_parameter('socket', '').value
-        self.robots = ('robot', 'robot_2')
+        self.robots = self.declare_parameter('robots', ['robot', 'robot_2']).value
+        self.simulation = self.get_parameter('use_sim_time').value
         self.paths = {}
         self.last = None
         self.lease = uuid4().hex
@@ -36,7 +38,9 @@ class Station(Node):
         for name in self.robots:
             self.create_subscription(Path, f'/{name}/plan',
                                      lambda msg, robot=name: self.path(robot, msg), 10)
-        self.create_timer(.35, self.tick)
+        # Gazebo can run far below real time. Poll leases and PX4 on a steady clock.
+        self.steady = Clock(clock_type=ClockType.STEADY_TIME)
+        self.create_timer(.2, self.tick, clock=self.steady)
 
     def path(self, name, msg):
         if msg.header.frame_id == 'robot_map':
@@ -110,13 +114,20 @@ class Station(Node):
     def command(self, req, res):
         try:
             data = json.loads(req.payload_json or '{}')
-            if req.operation not in ('status', 'roadmap') and not self.held:
+            public = ('status', 'roadmap', 'start', 'resume', 'pause', 'add_task', 'set_priority',
+                      'cancel_visit', 'offline', 'online', 'fail_task', 'inject_obstacle', 'reset', 'release')
+            if req.operation not in public or not isinstance(data, dict):
+                raise ValueError('Expected a public operation and an object payload')
+            if req.operation not in ('status', 'roadmap') and (not self.held or self.releasing):
                 raise ValueError('Execution lease is not ready')
             if req.operation == 'inject_obstacle':
+                if not self.simulation:
+                    raise ValueError('Obstacle injection disabled outside simulation')
                 data['name'] = self.spawn_obstacle(data)
                 data['paths'] = self.paths
             if req.operation == 'release':
-                if not self.last or not self.last['paused'] or any(
+                self.last = self.call_host('status')
+                if not self.last['paused'] or any(
                         robot['active'] for robot in self.last['robots'].values()):
                     raise ValueError('Pause and wait for current goals before release')
                 self.releasing = True
@@ -129,7 +140,7 @@ class Station(Node):
                     self.revision = -1
                 res.message = json.dumps(state)
             res.success = True
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, OverflowError, subprocess.SubprocessError) as exc:
             res.message = str(exc)
         return res
 
@@ -143,6 +154,10 @@ class Station(Node):
             self.get_logger().error(response.message)
 
     def spawn_obstacle(self, data):
+        for key in ('xy', 'size'):
+            if (not isinstance(data[key], list) or len(data[key]) != 2
+                    or any(type(v) not in (float, int) for v in data[key])):
+                raise ValueError('Expected two numeric coordinates')
         x, y = map(float, data['xy'])
         width, length = map(float, data['size'])
         if not all(isfinite(v) for v in (x, y, width, length)) or not (
@@ -150,6 +165,13 @@ class Station(Node):
             raise ValueError('Invalid obstacle geometry')
         if not self.last:
             raise ValueError('Vehicle poses unavailable')
+        flight = self.last.get('flight')
+        if flight:
+            if flight['profile'] != 'sitl':
+                raise ValueError('Physical obstacle injection disabled for field operation')
+            hx, hy = flight['home_xy']
+            if dist((0, 0), (max(0, abs(hx - x) - width/2), max(0, abs(hy - y) - length/2))) <= 2:
+                raise ValueError('Keep the launch and landing area clear')
         if any(dist((x, y), robot['xy']) < max(width, length) / 2 + 1
                for robot in self.last['robots'].values()):
             raise ValueError('Obstacle footprint is too close to a robot')

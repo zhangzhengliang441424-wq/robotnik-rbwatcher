@@ -89,8 +89,21 @@ case ${1:-} in
     _drive) use_ros; configure_drive; exit ;;
     _platform)
         if [[ "$RB_MODE" == task8 ]]; then export RB_SIM_ODOM=1; fi
+        if [[ "${RB_HEADLESS:-}" == 1 ]]; then
+            if ! command -v Xvfb >/dev/null; then
+                echo "无头相机渲染需要 Xvfb，请重建运行镜像。" >&2
+                exit 1
+            fi
+            export DISPLAY=:91
+            Xvfb "$DISPLAY" -screen 0 1280x720x24 -nolisten tcp &
+        fi
         prepare_platform
+        mkdir -p /practice/results
         session=$(mktemp -d "/practice/results/session-${RB_MODE}-XXXXXXXX")
+        # A mapped root and the host operator can have different UIDs.
+        # Keep session directories private and let the host validate sensor files.
+        chown --reference=/practice/results "$session"
+        umask 022
         export ROS_LOG_DIR="$session/ros"
         mkdir "$ROS_LOG_DIR"
         echo "运行记录 $session"
@@ -336,7 +349,7 @@ RUN mkdir /tmp/rb-apt && \
     sed 's/^Types: deb deb-src/Types: deb/' /etc/apt/sources.list.d/ros2.sources > /tmp/rb-apt/ros2.sources && \
     sed 's/^Components:.*/Components: main/; s/ noble-backports//' /etc/apt/sources.list.d/ubuntu.sources > /tmp/rb-apt/ubuntu.sources && \
     apt-get update -o Dir::Etc::sourceparts=/tmp/rb-apt && \
-    apt-get install -y --no-install-recommends ros-jazzy-rmw-cyclonedds-cpp && \
+    apt-get install -y --no-install-recommends ros-jazzy-rmw-cyclonedds-cpp xvfb && \
     rm -rf /var/lib/apt/lists/* /tmp/rb-apt
 EOF
 }
@@ -353,6 +366,10 @@ worker_asset() (
 )
 start_sim() (
     engine
+    if [[ "$1" == platform && "$("$runner" inspect --format '{{.State.Running}}' "rb-$2" 2>/dev/null)" == true ]]; then
+        echo "rb-$2 已运行。可用 status、logs 或 stop 管理。"
+        return
+    fi
     local gui=true
     local domain=42
     local -a opts=(-v "$root/robotnik.sh:/usr/local/bin/rb-workshop:ro")
@@ -380,10 +397,6 @@ start_sim() (
         mode=$2
         name=rb-$mode
         case "$mode" in task8) domain=43 ;; fleet) domain=44 ;; esac
-        if [[ "$("$runner" inspect --format '{{.State.Running}}' "$name" 2>/dev/null)" == true ]]; then
-            echo "$name 已运行。可用 status、logs 或 stop 管理。"
-            return
-        fi
         opts+=(-d -v "$root/practice:/practice" -w /practice -e "RB_MODE=$mode" -e "GZ_PARTITION=$name")
         entry=(_platform "${@:3}")
     fi
@@ -413,7 +426,10 @@ start_sim() (
         phase=${1#phase}
         opts+=(-v "$root/experiment.py:/opt/rb-experiment.py:ro")
     fi
-    if [[ "${1:-}" == headless ]]; then gui=false
+    if [[ "$1" == platform && " $* " == *" gui:=false "* && " $* " == *" rviz:=false "* ]]; then
+        gui=false
+        opts+=(-e RB_HEADLESS=1)
+    elif [[ "${1:-}" == headless ]]; then gui=false
     else
         : "${DISPLAY:?请在 Ubuntu 桌面终端运行，或使用 headless 模式}"
         mkdir -p -m 700 "$root/.run"
@@ -471,6 +487,8 @@ case ${1:-help} in
         fi
         bash "$0" build
         exec bash "$0" start ;;
+    air-demo|air-status|air-field|algorithm|oath-test)
+        exec bash "$root/practice/oath/cli.sh" "$@" ;;
     oath-setup) exec bash "$root/practice/oath/bootstrap.sh" "${@:2}" ;;
     fetch) fetch_source ;;
     build) build 2>&1 | tee "$root/logs/build.log" ;;
@@ -529,19 +547,42 @@ case ${1:-help} in
         if (( rc != 0 )); then echo "案例八退出，状态码 $rc。" >&2; fi
         read -r -p '按回车关闭本窗口。' || true
         exit "$rc" ;;
-    oath)
+    oath|oath-air)
         engine
-        start_sim platform fleet
+        air_flags=()
+        if [[ "$1" == oath-air ]]; then
+            air_flags=(--air-plan "$root/practice/oath/fixtures/air-sitl.json"
+                       --px4-sitl "${OATH_PX4_BUILD:-$root/.run/PX4-Autopilot/build/px4_sitl_default}")
+        fi
         station_seed="$root/practice/results/oath-station-roadmap-aligned"
         station_map="${OATH_MAP:-$station_seed/occupancy.npz}"
         station_sites="${OATH_SITES:-$station_seed/targets.csv}"
         station_ref="${OATH_UPSTREAM:-$root/../references/OATH_Planner}"
         station_python="${OATH_PYTHON:-$root/../references/oath-env/bin/python}"
+        if [[ "$1" == oath-air || ( -x "$root/.run/oath-env/bin/python" && ! -e "$station_map" ) ]]; then
+            station_map="${OATH_MAP:-$root/.run/oath/occupancy.npz}"
+            station_ref="${OATH_UPSTREAM:-$root/.run/oath}"
+            station_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
+            if [[ "$1" == oath-air ]]; then
+                station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-coop.csv}"
+            else
+                station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-eight.csv}"
+            fi
+        fi
         [[ -x "$station_python" && -r "$station_map" && -r "$station_sites" ]] || {
             echo "缺少 OATH Python 环境或地图、点位文件。请看 practice/oath/README.md。" >&2
             exit 1
         }
-        "$runner" exec rb-fleet bash -lc '
+        if [[ -z "${DISPLAY:-}" ]]; then
+            start_sim platform fleet gui:=false rviz:=false
+        else
+            start_sim platform fleet
+        fi
+        "$runner" exec rb-fleet bash -ec '
+            for ((attempt=0; attempt<180; attempt++)); do
+                [[ -f /practice/fleet_ws/install/station_fleet/share/station_fleet/srv/OathCommand.srv ]] && break
+                sleep 1
+            done
             source /practice/fleet_ws/install/setup.bash
             cd /practice/fleet_ws
             flock .build.lock colcon build --symlink-install --packages-select oath_fleet_planner
@@ -554,10 +595,11 @@ case ${1:-help} in
         station_sites=$(realpath "$station_sites")
         station_ref=$(realpath "$station_ref")
         (
+            export OATH_CALLER_DIR="$PWD"
             cd "$station_socket_dir"
             exec "$station_python" "$root/practice/oath/live.py" --socket planner.sock \
                 --upstream "$station_ref" --map "$station_map" --sites "$station_sites" \
-                --out "$station_out" "${@:2}"
+                --out "$station_out" "${air_flags[@]}" "${@:2}"
         ) &
         planner_pid=$!
         cleanup_oath() {
@@ -567,6 +609,12 @@ case ${1:-help} in
             rmdir -- "$station_socket_dir"
         }
         trap cleanup_oath EXIT
+        for ((attempt=0; attempt<900; attempt++)); do
+            [[ -S "$station_socket_dir/planner.sock" ]] && break
+            kill -0 "$planner_pid" 2>/dev/null || { wait "$planner_pid"; exit 1; }
+            sleep .1
+        done
+        [[ -S "$station_socket_dir/planner.sock" ]] || { echo "OATH 启动超时" >&2; exit 1; }
         "$runner" exec rb-fleet bash -lc '
             source /practice/fleet_ws/install/setup.bash
             if [[ "$3" == 1 ]]; then
@@ -606,6 +654,9 @@ case ${1:-help} in
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
         echo "oath-setup [--sitl] 准备独立巡检环境与离线地图，可选编译 PX4 软件在环"
+        echo "oath-test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | oath-air 启动 ROS 空地调度"
+        echo "algorithm install 文件.py / algorithm list 安装或列出伴随计算机程序"
+        echo "air-status 查看串口遥测 | air-field 单次实机许可，参数见 --help"
         echo "oath 启动 OATH 调度和 ROS 2 适配器 | oathctl 操作 [JSON] 控制已启动的 OATH"
         echo "verify [task8|fleet|dynamic|static|workshop] 实测（默认四项） | shell 进入旧版练习环境 | build 构建" ;;
     *) echo "未知命令 $1" >&2; exit 2 ;;

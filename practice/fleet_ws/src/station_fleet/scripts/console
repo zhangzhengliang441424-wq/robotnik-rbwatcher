@@ -32,7 +32,8 @@ def main():
           "独立操作：1 到通道巡查点   2 一号车测试相机   3 二号车测试激光\n"
           "改派实验：8 临时下线对照   4/5 一号车下线/恢复   6/7 二号车下线/恢复\n"
           "s 查看工单及两车状态   w 中途换任务   c 取消   q 退出操作台\n"
-          "OATH 已启动时，输入 o start / o status / o pause / o resume 或 o 操作 JSON")
+          "OATH 已启动时，输入 o start / o status / o pause / o resume 或 o 操作 JSON\n"
+          '空地仿真可用 o add_task {"id":"A01","type":"aerial","site":"N01"}')
     cancel = node.create_client(ManageTask, "/fleet/cancel")
     switch = node.create_client(ManageTask, "/fleet/switch")
     stop_patrol = node.create_client(Trigger, "/fleet/stop_patrol")

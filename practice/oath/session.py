@@ -1,0 +1,278 @@
+"""One owner of inspection state. All execution backends return token-bound results."""
+from dataclasses import asdict, replace
+from math import dist
+from pathlib import Path
+from uuid import uuid4
+
+from shapely.geometry import LineString, Point, box
+
+from air.evidence import verify_proof
+from air.plan import AERIAL, AIRCRAFT, MARGIN, identifier, number, pair
+from program import API_VERSION, Program
+from records import RunRecord, artifact, check_ground
+from station_config import SENSORS, make_fleet, parse_visit
+
+
+class Experiment:
+    def __init__(self, args, *, plan=None, connection=None, source='ros', executor=None):
+        self.args, self.plan, self.source = args, plan, source
+        self.air = self.program = None
+        self.air_info = {}
+        self.permit = connection.permit if connection else None
+        self.initialize(args.out)
+        try:
+            if args.program:
+                self.program = Program(args.program, self.output, args.decision_timeout)
+            self.record.manifest(args, plan, self.program)
+            if plan:
+                if executor is None:
+                    from air.executor import AirExecutor
+                    executor = AirExecutor
+                self.air = executor(plan, connection, self.output)
+            self.save()
+        except BaseException:
+            self.close()
+            raise
+
+    def initialize(self, directory):
+        self.fleet = make_fleet(self.args, self.plan)
+        self.record = RunRecord(directory, self.source)
+        self.output = self.record.output
+        self.obstacles, self.sent, self.replanning = [], {}, {}
+        self.ground = set(self.fleet.robots) - {AIRCRAFT}
+        self.ready = set()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        if self.program:
+            self.program.close()
+        if self.air:
+            self.air.close()
+            self.air = None
+
+    def snapshot(self):
+        state = self.fleet.snapshot()
+        state.update(obstacles=self.obstacles, metrics=self.record.metrics(self.fleet),
+                     source=self.source, evidence=self.record.proofs.copy())
+        for name, robot in state['robots'].items():
+            robot['ready'] = name in self.ready and robot['online']
+        if self.plan:
+            state['flight'] = dict(profile=self.plan.profile, plan_sha256=self.plan.digest,
+                                   home_xy=self.plan.home, height_m=self.plan.height,
+                                   radius_m=self.plan.radius, keepouts=self.plan.keepouts,
+                                   permit=self.permit,
+                                   sites={k: asdict(v) for k, v in self.plan.sites.items()})
+            robot = state['robots'][AIRCRAFT]
+            robot.update({k: v for k, v in self.air_info.items()
+                          if k not in ('time', 'result', 'token', 'ready')})
+            robot.setdefault('phase', 'unknown')
+        if self.program:
+            state['algorithm'] = self.program.status()
+        return state
+
+    def save(self, *, track=False):
+        snapshot = self.snapshot()
+        self.record.persist(self.fleet, snapshot, track=track)
+        return snapshot
+
+    def command(self, operation, data):
+        if not isinstance(data, dict):
+            raise ValueError('Expected an object payload')
+        fleet = self.fleet
+        if operation == 'step':
+            return self.step(data)
+        if operation == 'status':
+            return self.snapshot()
+        if operation == 'roadmap':
+            graph = fleet.graph
+            return dict(nodes=graph.points if graph else [], edges=graph.edges if graph else [],
+                        revision=getattr(graph, 'revision', 0), frame='robot_map', obstacles=self.obstacles)
+        if operation in ('start', 'resume', 'pause'):
+            fleet.paused = operation == 'pause'
+            fleet.events.append(dict(event=operation))
+        elif operation in ('add_task', 'set_priority', 'cancel_visit'):
+            self.propose(operation, data)
+        elif operation in ('offline', 'online', 'fail_task'):
+            name = data['robot']
+            if name not in fleet.robots:
+                raise ValueError('Unknown robot')
+            if operation != 'fail_task':
+                fleet.set_online(name, operation == 'online')
+            if operation in ('offline', 'fail_task') and name in fleet.active:
+                self.replanning[name] = 'interrupted' if operation == 'offline' else 'failed'
+        elif operation == 'inject_obstacle':
+            self.inject_obstacle(data)
+        elif operation == 'reset':
+            if fleet.active or self.obstacles or self.plan or self.program:
+                raise ValueError('Reset requires an idle ground run without obstacles or a program')
+            mode = data.get('mode', fleet.mode)
+            old = self.args.mode
+            self.args.mode = mode
+            try:
+                self.initialize(self.output.parent / ('oath-reset-' + uuid4().hex[:10]))
+            except Exception:
+                self.args.mode = old
+                raise
+            self.record.manifest(self.args, None, None)
+        else:
+            raise ValueError('Unknown operation')
+        return self.save()
+
+    def propose(self, operation, data):
+        fleet = self.fleet
+        if operation == 'add_task':
+            task = parse_visit(data, fleet, self.plan, self.permit)
+            if task.kind == AERIAL and self.plan.profile == 'field' and any(
+                    visit.kind == AERIAL for visit in fleet.tasks.values()):
+                raise ValueError('One visit per local field authorization')
+            fleet.add_task(task)
+            self.record.added(task.id)
+        elif operation == 'set_priority' and set(data) == {'id', 'priority'}:
+            fleet.set_priority(identifier(data['id']), data['priority'])
+        elif operation == 'cancel_visit' and set(data) == {'robot', 'id'}:
+            name, label = data['robot'], identifier(data['id'])
+            if name not in fleet.active or fleet.active[name][0] != label:
+                raise ValueError('Task no longer active on this vehicle')
+            self.replanning[name] = 'failed'
+            fleet.events.append(dict(event='cancel_requested', task=label, robot=name))
+        else:
+            raise ValueError('Unsupported proposal')
+
+    def inject_obstacle(self, data):
+        if not self.fleet.graph or (self.plan and self.plan.profile == 'field'):
+            raise ValueError('Obstacle injection is for the simulated station only')
+        x, y = pair(data['xy'])
+        width, length = pair(data['size'])
+        if not (.1 <= width <= 6 and .1 <= length <= 6):
+            raise ValueError('Invalid obstacle dimensions')
+        polygon = box(x - width/2, y - length/2, x + width/2, y + length/2)
+        if self.plan and polygon.distance(Point(self.plan.home)) <= MARGIN:
+            raise ValueError('Keep the launch and landing area clear')
+        self.fleet.graph.add_obstacle(polygon)
+        self.fleet.geometry_changed()
+        self.obstacles.append(dict(xy=[x, y], size=[width, length], name=data.get('name', '')))
+        for name, (label, _) in self.fleet.active.items():
+            if name in self.ground:
+                path = data.get('paths', {}).get(name, [])
+                if (not self.fleet.graph.point_allowed(self.fleet.tasks[label].pickup)
+                        or (len(path) > 1 and LineString(path).intersects(polygon.buffer(.4)))):
+                    self.replanning[name] = 'interrupted'
+
+    def algorithm_input(self):
+        state = self.snapshot()
+        state.pop('allocation', None)
+        state.update(api_version=API_VERSION, pose_sim_s=self.record.last_sim,
+                     evidence={k: str(artifact(self.output, v)) for k, v in self.record.proofs.items()})
+        return state
+
+    def decide(self):
+        if not self.program or self.program.error:
+            return
+        fleet, program = self.fleet, self.program
+        try:
+            action = program.poll(len(fleet.events), self.algorithm_input, not fleet.paused)
+            if action:
+                self.propose(action['operation'], action['data'])
+                fleet.events.append(dict(event='algorithm', sha256=program.digest, **action))
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError, OverflowError) as exc:
+            program.error = str(exc)[:512]
+            program.close()
+            fleet.events.append(dict(event='algorithm_error', sha256=program.digest, reason=program.error))
+
+    def observe(self, data, sim):
+        robots, fleet = data['robots'], self.fleet
+        if set(robots) != self.ground or not isinstance(data['results'], dict):
+            raise ValueError('The ground bridge must report exactly the configured ground vehicles')
+        positions = {name: pair(info['xy']) for name, info in robots.items() if info['xy'] is not None}
+        ready = {name for name, info in robots.items()
+                 if name in positions and info['ready'] is True and info['online'] is True}
+        for name, xy in positions.items():
+            self.record.ground(name, xy, sim, fleet)
+            fleet.robots[name] = replace(fleet.robots[name], xy=xy)
+        if self.air:
+            info = self.air_info = self.air.observe()
+            if 'xy' in info:
+                fleet.robots[AIRCRAFT] = replace(fleet.robots[AIRCRAFT], xy=pair(info['xy']))
+                if info['ready']:
+                    ready.add(AIRCRAFT)
+            if self.plan.profile == 'field' and self.ground:
+                # No vehicle motion during an authorized real sortie. The site must also be cordoned.
+                if (self.ground - ready or self.ground & fleet.active.keys()
+                        or any(dist(xy, self.plan.home) <= MARGIN + 1 for xy in positions.values())):
+                    ready.discard(AIRCRAFT)
+                if AIRCRAFT in fleet.active or (AIRCRAFT in ready and any(
+                        t.kind == AERIAL and fleet.status[t.id] in ('pending', 'blocked')
+                        for t in fleet.tasks.values())):
+                    ready -= self.ground
+        self.ready = ready
+
+    def settle(self, results, sim):
+        for name, (label, token) in list(self.fleet.active.items()):
+            air = name == AIRCRAFT
+            result = self.air_info.get('result') if air else results.get(token)
+            if not result or (air and result['token'] != token):
+                if not air and sim - self.sent[token] > self.args.nav_timeout:
+                    self.replanning.setdefault(name, 'failed')
+                continue
+            if result['robot'] != name:
+                raise ValueError('Result and leased vehicle differ')
+            reason = result.get('reason', '')
+            task = self.fleet.tasks[label]
+            status, evidence = result['outcome'], result['evidence']
+            outcome = 'failed' if air else self.replanning.get(name, 'failed')
+            if (status == 'succeeded' if air else status.startswith('succeeded')):
+                try:
+                    if air:
+                        expected = self.output / 'flight' / token / 'observation.json'
+                        if Path(evidence).resolve() != expected:
+                            raise ValueError('Unexpected observation file')
+                        verify_proof(expected, token, label, self.plan.profile, plan=self.plan, visit=task)
+                        evidence = str(expected.relative_to(self.output))
+                    else:
+                        check_ground(self.output, evidence, task, token, self.source)
+                    outcome = 'succeeded'
+                except (OSError, ValueError, IndexError, KeyError, TypeError) as exc:
+                    reason, evidence = f'Invalid evidence: {exc}', ''
+            self.record.terminal(label, outcome, evidence)
+            self.fleet.finish(name, token, outcome, evidence, reason or (status if outcome != 'succeeded' else ''))
+            self.sent.pop(token)
+            self.replanning.pop(name, None)
+
+    def dispatch(self, sim):
+        fleet = self.fleet
+        if self.ready:
+            fleet.allocate(available=self.ready)
+        for name in sorted(self.ready):
+            job = fleet.next_job(name)
+            if job:
+                self.sent[job['token']] = sim
+                self.record.dispatched(name, job['task']['id'])
+        commands, sortie = [], None
+        for name, (label, token) in fleet.active.items():
+            task = fleet.tasks[label]
+            cancel = name in self.replanning
+            command = dict(operation='cancel' if cancel else 'execute', robot=name, token=token)
+            if name == AIRCRAFT:
+                sortie = dict(**command, task=label, site=task.site, review_of=task.review_of)
+            else:
+                if not cancel:
+                    command.update(skill=SENSORS[task.kind], xy=task.pickup)
+                commands.append(command)
+        if self.air:
+            self.air.dispatch(sortie)
+        return commands
+
+    def step(self, data):
+        sim = number(data['pose_sim_s'], 0, 1e11, 'pose time')
+        self.observe(data, sim)
+        self.record.begin(self.fleet, sim)
+        self.settle(data['results'], sim)
+        self.decide()
+        commands = self.dispatch(sim)
+        self.record.end(self.fleet)
+        return dict(commands=commands, snapshot=self.save(track=True))
