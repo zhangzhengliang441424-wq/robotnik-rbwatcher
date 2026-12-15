@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from air.evidence import verify_proof, write_proof
+from air.evidence import Capture, verify_proof, write_proof
 from air.flight import Flight
 from air.link import Link, serial_link
 from air.plan import AIRCRAFT, FlightPlan
@@ -299,17 +299,19 @@ class FlightTests(unittest.TestCase):
 
 class WireTests(unittest.TestCase):
     @staticmethod
-    def packet(system=1, boot=12000, flags=55):
+    def packet(system=1, boot=12000, flags=55, *, armed=False, mode=HOLD,
+               landed=ON_GROUND, ned=(0., 0., 0.)):
         stream = BytesIO()
         tx = mav.MAVLink(stream, srcSystem=system, srcComponent=1)
-        tx.heartbeat_send(mav.MAV_TYPE_QUADROTOR, mav.MAV_AUTOPILOT_PX4, 0, 4 << 16 | 3 << 24, STANDBY)
+        tx.heartbeat_send(mav.MAV_TYPE_QUADROTOR, mav.MAV_AUTOPILOT_PX4, 128 if armed else 0,
+                          mode[0] << 16 | mode[1] << 24, ACTIVE if armed else STANDBY)
         tx.home_position_send(320000000, 1180000000, 0, 0., 0., 0., (1, 0, 0, 0), 0., 0., 0.)
         tx.gps_raw_int_send(0, 3, 320000000, 1180000000, 0, 20, 50, 0, 0, 15)
         tx.global_position_int_send(boot, 320000000, 1180000000, 0, 0, 0, 0, 0, 0)
-        tx.extended_sys_state_send(0, ON_GROUND)
+        tx.extended_sys_state_send(0, landed)
         tx.estimator_status_send(0, flags, 0., 0., 0., 0., 0., 0., .32, .45)
         tx.sys_status_send(0, 0, 1 << 28, 0, 16500, 10, 88, 0, 0, 0, 0, 0, 0)
-        tx.local_position_ned_send(boot, 0., 0., 0., 0., 0., 0.)
+        tx.local_position_ned_send(boot, *ned, 0., 0., 0.)
         return stream.getvalue()
 
     def test_pty_decodes_px4_without_writing_and_ignores_other_systems(self):
@@ -329,6 +331,67 @@ class WireTests(unittest.TestCase):
             os.write(master, self.packet(boot=11999))
             self.assertTrue(select.select([link.stream.fileno()], [], [], 1.)[0])
             self.assertIn('LOCAL_POSITION_NED', link.read(1.7).problem)
+
+    def test_serial_handoff_sends_only_permitted_commands_and_locks_after_one_visit(self):
+        """A PTY contrasts wire-level output with synthetic pilot and camera feedback."""
+        plan = replace(FlightPlan.load(FIXTURE, 'sitl'), profile='field', home_gps=GPS)
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        # Exercise the same serial framing and Controller as a field link. No physical device.
+        stream = mav.MAVLink(None)
+        mode, ned, armed = HOLD, (0., 0., -4.), True
+        commands, targets = [], []
+        sample = next((HERE.parents[1] / 'docs/results/gazebo-review/flight').glob('*/frame.png'))
+
+        def camera(device, output):
+            capture = Capture(None, output)
+            capture.file.write_bytes(sample.read_bytes())
+            return capture
+
+        with tempfile.TemporaryDirectory() as folder, serial_link(os.ttyname(slave), 1, 115200) as link, \
+                mock.patch('air.worker.Capture', side_effect=camera) as frames:
+            pilot = Controller(plan, Connection(permit='N08'), Path(folder), link)
+            for tick in range(700):
+                now = tick / 20.
+                if mode == LAND:
+                    ned = (*ned[:2], min(0., ned[2] + .05))
+                    armed = ned[2] < 0
+                packet = self.packet(boot=12000 + 50 * tick, mode=mode, armed=armed, ned=ned,
+                                     landed=IN_AIR if armed else ON_GROUND)
+                self.assertEqual(os.write(master, packet), len(packet))
+                self.assertTrue(select.select([slave], [], [], .5)[0])
+                state = link.read(now)
+                if tick == 22:
+                    pilot.command(request(), state, now)
+                pilot.advance(state, now)
+                info = pilot.status(state, now)
+                if pilot.result:
+                    break
+                while select.select([master], [], [], 0.)[0]:
+                    for msg in stream.parse_buffer(os.read(master, 4096)) or ():
+                        if msg.get_type() == 'SET_POSITION_TARGET_LOCAL_NED':
+                            self.assertEqual(msg.coordinate_frame, mav.MAV_FRAME_LOCAL_NED)
+                            targets.append((msg.x, msg.y, msg.z))
+                            ned = targets[-1]  # Ideal tracking, not simulated real-world dynamics.
+                        elif msg.get_type() == 'COMMAND_LONG':
+                            commands.append(msg.command)
+                            if msg.command == mav.MAV_CMD_DO_SET_MODE:
+                                mode = OFFBOARD
+                            elif msg.command == mav.MAV_CMD_NAV_LAND:
+                                mode = LAND
+                        else:
+                            self.assertEqual(msg.get_type(), 'HEARTBEAT')
+            self.assertEqual(commands, [mav.MAV_CMD_DO_SET_MODE, mav.MAV_CMD_NAV_LAND])
+            self.assertGreater(len(targets), 100)
+            self.assertTrue(any(dist(xyz, (-4., -1.71, -4.)) < .05 for xyz in targets))
+            frames.assert_called_once()
+            self.assertEqual(info['phase'], 'locked')
+            self.assertEqual(pilot.result['outcome'], 'succeeded')
+            verify_proof(pilot.result['evidence'], 'test01', 'A08', 'field', plan=plan)
+            pilot.command(request('unexpected'), state, now + .1)
+            self.assertIsNone(pilot.flight)
+            self.assertFalse(select.select([master], [], [], .01)[0])
 
     def test_invalid_estimate_and_reboot_never_mark_ready(self):
         link = Link(BytesIO(self.packet(flags=0)), 1)

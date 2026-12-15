@@ -43,13 +43,13 @@ def read_manifest(run, state):
     return manifest, plan
 
 
-def audit(run, blocked=(), failed=(), *, require_concurrent=False, write=True):
+def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None, write=True):
     run = Path(run).resolve()
     if (run / 'archive.json').is_file():
         hashes = json.loads((run / 'archive.json').read_text())['sha256']
-        for name, expected in hashes.items():
+        for name, file_digest in hashes.items():
             path = (run / name).resolve()
-            require(path.is_relative_to(run) and sha256(path.read_bytes()).hexdigest() == expected,
+            require(path.is_relative_to(run) and sha256(path.read_bytes()).hexdigest() == file_digest,
                     f'Archived file changed: {name}')
     state = json.loads((run / 'status.json').read_text())
     manifest, plan = read_manifest(run, state)
@@ -63,6 +63,12 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, write=True):
     async_dispatches = 0
     counts = Counter()
     tasks = state['tasks']
+    require(bool(tasks), 'No tasks in this run')
+    if expected is not None:
+        labels = set(expected)
+        require(len(labels) == len(expected), 'Repeated expected task ID')
+        require(tasks.keys() == labels, f'任务集合不符合预期。缺少 {sorted(labels - tasks.keys())}，'
+                f'额外 {sorted(tasks.keys() - labels)}')
     for event in events:
         kind = event['event']
         if kind not in ('executing', 'succeeded', 'failed', 'interrupted'):
@@ -139,9 +145,10 @@ def main():
     parser.add_argument('--blocked', nargs='*', default=[])
     parser.add_argument('--failed', nargs='*', default=[])
     parser.add_argument('--require-concurrent', action='store_true')
+    parser.add_argument('--expect', nargs='+', help='Require exactly these task IDs, including generated visits')
     args = parser.parse_args()
     print(json.dumps(audit(args.run, args.blocked, args.failed,
-                           require_concurrent=args.require_concurrent), indent=2))
+                           require_concurrent=args.require_concurrent, expected=args.expect), indent=2))
 
 
 if __name__ == '__main__':

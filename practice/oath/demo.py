@@ -44,6 +44,21 @@ class Replay:
         self.time = 0.
         (experiment.output / 'replay').mkdir()
 
+    def start(self, timeout=120.):
+        """Keep the experiment paused until the simulator can accept the first bid."""
+        if self.run.air and self.run.source == 'replay':
+            deadline = monotonic() + timeout
+            while True:
+                aircraft = self.step(0.)['robots'][AIRCRAFT]
+                if aircraft['ready']:
+                    break
+                reason = aircraft.get('reason') or aircraft.get('phase')
+                if (monotonic() >= deadline or aircraft['phase'] == 'locked'
+                        or reason in ('flight process disconnected', 'flight process exited')):
+                    raise RuntimeError(f'PX4 自检未通过，实验尚未开始。{reason}')
+                sleep(.12)
+        self.run.command('start', {})
+
     def step(self, dt):
         self.time += dt
         if self.run.air and self.run.source == 'model':
@@ -81,7 +96,7 @@ def run(args):
     with Experiment(args, source='replay', **sitl_options(args)) as experiment:
         print(experiment.output, flush=True)
         replay = Replay(experiment)
-        experiment.command('start', {})
+        replay.start()
         until = monotonic() + args.timeout
         previous = None
         settled = None

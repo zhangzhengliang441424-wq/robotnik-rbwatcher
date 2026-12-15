@@ -45,7 +45,8 @@ def main():
     if args.sitl:
         run(HERE / 'lab.py', 'run', 'review', '--backend', 'sitl', '--out', out / 'sitl',
             '--program', HERE / 'programs/ground_air_review.py')
-        run(HERE / 'check_live.py', out / 'sitl', '--require-concurrent')
+        run(HERE / 'check_live.py', out / 'sitl', '--require-concurrent',
+            '--expect', 'G08', 'L01', 'A08', 'R08')
     print('Regression results', out)
 
 

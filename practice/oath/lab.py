@@ -193,7 +193,9 @@ def execute(args, *, quiet=False):
 def loop(experiment, args, quiet):
     from time import monotonic, sleep
     replay = Replay(experiment)
-    experiment.command('start', {})
+    if args.backend == 'sitl' and not quiet:
+        print('正在等待 PX4 自检，实验计时尚未开始。', flush=True)
+    replay.start()
     fleet, scenario = experiment.fleet, args.scenario
     cursor, complete_count = 0, None
     last = monotonic()
@@ -267,6 +269,7 @@ def parser_for_lab():
     archive.add_argument('--out', type=Path, required=True)
     check = sub.add_parser('check', help='核验单轮任务、令牌和证据')
     check.add_argument('folder', type=Path)
+    check.add_argument('--expect', nargs='+', help='核对完整任务编号，包括预期由算法追加的任务')
     compare = sub.add_parser('compare', help='核验并比较已有的同条件实验')
     compare.add_argument('runs', type=Path, nargs='+')
     compare.add_argument('--out', type=Path)
@@ -293,7 +296,7 @@ def main():
         print('已核验并归档', archive(args.folder, args.out))
     elif args.command == 'check':
         from check_live import audit
-        print(json.dumps(audit(args.folder), indent=2, ensure_ascii=False))
+        print(json.dumps(audit(args.folder, expected=args.expect), indent=2, ensure_ascii=False))
     elif args.command == 'batch':
         from comparison import batch
         batch(args, execute, output_name('batch'))
