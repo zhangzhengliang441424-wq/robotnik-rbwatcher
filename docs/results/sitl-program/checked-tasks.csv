@@ -1,0 +1,4 @@
+task,type,state,robot,completion_sim_s,evidence
+G08,1,completed,robot,9.536481199998889,replay/f00289ce91e34888ae9e10a1843a3930.json
+L01,2,completed,robot_2,8.184681736998755,replay/8ec833dcc7da4959928b2ffe31a34410.json
+one_view,3,completed,uav_1,49.655450928999926,flight/17dccb0d4fce4f19a5bb257cb36ea3b3/observation.json

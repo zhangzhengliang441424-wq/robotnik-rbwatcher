@@ -1,0 +1,7 @@
+{
+  "profile": "sitl",
+  "sha256": {
+    "bin/px4": "511e67bd26ef1565427a4850f3bb227d512ac5072bdcc060bba67aa041b0cc2f",
+    "etc/init.d-posix/airframes/10040_sihsim_quadx": "812ba7678498c18b05390233ca9bfb042a63e215bd70271085962131fc16008b"
+  }
+}

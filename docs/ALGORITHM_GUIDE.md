@@ -131,7 +131,7 @@ bash robotnik.sh algorithm install practice/algorithms/matching.py
 bash robotnik.sh algorithm list
 ```
 
-把下面的两个占位符分别换成前两条命令打印的完整摘要。这样每次复跑都可以对上同一份源代码。请先按 [飞行指南](PX4.md) 准备独立 PX4 软件在环。
+可先查看 [一次已核验的写入与飞行记录](results/sitl-program/)。把下面的两个占位符分别换成前两条命令打印的完整摘要。这样每次复跑都可以对上同一份源代码。请先按 [飞行指南](PX4.md) 准备独立 PX4 软件在环。
 
 ```bash
 bash robotnik.sh lab run review --backend sitl \

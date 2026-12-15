@@ -1,0 +1,13 @@
+{"sim_s": 0.0, "event": "added", "task": "G08", "status": "pending"}
+{"sim_s": 0.0, "event": "added", "task": "L01", "status": "pending"}
+{"sim_s": 0.0, "event": "start"}
+{"sim_s": 0.0, "event": "allocation", "round": 1, "bids": [], "batches": [{"robot": "robot", "tasks": ["G08"], "estimated_seconds": 9.526372935673583}, {"robot": "robot_2", "tasks": ["L01"], "estimated_seconds": 8.159462807606475}], "duration_s": 0.09643188099835243}
+{"sim_s": 0.0, "event": "executing", "robot": "robot", "task": "G08", "token": "f00289ce91e34888ae9e10a1843a3930"}
+{"sim_s": 0.0, "event": "executing", "robot": "robot_2", "task": "L01", "token": "8ec833dcc7da4959928b2ffe31a34410"}
+{"sim_s": 0.7268873889988754, "event": "added", "task": "one_view", "status": "pending"}
+{"sim_s": 0.7268873889988754, "event": "algorithm", "sha256": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe", "operation": "add_task", "data": {"id": "one_view", "type": "aerial", "site": "N08"}}
+{"sim_s": 0.7268873889988754, "event": "allocation", "round": 2, "bids": [], "batches": [{"robot": "uav_1", "tasks": ["one_view"], "estimated_seconds": 17.250306506930894}], "duration_s": 0.0029476839990820736}
+{"sim_s": 0.7268873889988754, "event": "executing", "robot": "uav_1", "task": "one_view", "token": "17dccb0d4fce4f19a5bb257cb36ea3b3"}
+{"sim_s": 8.184681736998755, "event": "succeeded", "robot": "robot_2", "task": "L01", "token": "8ec833dcc7da4959928b2ffe31a34410", "evidence": "replay/8ec833dcc7da4959928b2ffe31a34410.json", "reason": "", "sha256": "4797787b3d0e1c5f3fd85b44af1996e791c7626e72baeb6cf04940166c9b2455"}
+{"sim_s": 9.536481199998889, "event": "succeeded", "robot": "robot", "task": "G08", "token": "f00289ce91e34888ae9e10a1843a3930", "evidence": "replay/f00289ce91e34888ae9e10a1843a3930.json", "reason": "", "sha256": "b3b9e7db8087bdc663d0ca14623e096aed661bf8e18408012e2075d338146c4a"}
+{"sim_s": 49.655450928999926, "event": "succeeded", "robot": "uav_1", "task": "one_view", "token": "17dccb0d4fce4f19a5bb257cb36ea3b3", "evidence": "flight/17dccb0d4fce4f19a5bb257cb36ea3b3/observation.json", "reason": "", "sha256": "18d807ec21f4c54d1d861fe744c08f74d8a5aa8fee48db45020ce40abd157faa"}

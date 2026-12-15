@@ -1,0 +1,4 @@
+# Preserve the exact file bytes indexed by archive.json, including on Windows.
+gazebo-review/** -text
+gazebo-dynamic/** -text
+sitl-program/** -text

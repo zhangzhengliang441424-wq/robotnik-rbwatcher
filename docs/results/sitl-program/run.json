@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "upstream": "e92537df9adab63200cdb9e55116c73e2df90c23",
+  "source": "replay",
+  "software": {
+    "python": "3.12.14",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.10.0",
+    "shapely": "2.2.0",
+    "pymavlink": "2.4.50",
+    "Pillow": "13.0.0",
+    "PyYAML": "6.0.5",
+    "code_sha256": "0620a5bc9449aa85fbc6ca262ae5e0493cbd6061ae3257bd8cbe077b60509be0",
+    "commit": "e68696f9f491a876a995fb137f559dcd716235fb"
+  },
+  "scenario": "review",
+  "hashes": {
+    "map": "336547b578f05a90f77d10b27b24ae744dd5a28fa7c784869e9159f1c8f94b86",
+    "station": "495fd5a0c268a2c97e1317d56104b7772365be9af83edbaf5d4e507fcff77373",
+    "sites": "c19ac612afa711dc31154084d97261fca369066869ea59d2a5d8f2bdfcb19055",
+    "air_plan": "cf2311e28c868c5740013eaa4dd6df82bf10f0b087ef50b33061cdc9208193ae",
+    "scene": "4b6b7a26569b78aa4389e7608ba5d98cb46f54124c8e54652abb67fe091ed160",
+    "scenario": "0520fc0325fdaf475d7db43cfe6993439baa9a96a4ddf027e310f52a4e8e9bc1"
+  },
+  "mode": "external",
+  "max_batch": 1,
+  "decision_timeout_s": 5.0,
+  "nav_timeout_s": 420.0,
+  "seed": 42,
+  "allocator_sha256": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+  "program_sha256": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe",
+  "flight": "sitl",
+  "simulator_sha256": "ef63a9e8a4eae85815421d8732bbb02535065d8715346be03e69b84e41ee5a27"
+}
