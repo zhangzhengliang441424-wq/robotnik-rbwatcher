@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from math import dist, inf, isfinite
 
-import gurobipy as gp
 import numpy as np
 from scipy.spatial import Delaunay
 from shapely.geometry import LineString, Point
@@ -209,6 +208,8 @@ def solve_mapd(robot, tasks, distance, batch_size):
                 leg = 0.0 if j == end else distance(xy[i], xy[j]) / robot.speed
                 if isfinite(leg):
                     arcs[i, j] = leg
+    # ROS inspection uses SciPy/HiGHS. Only the offline pickup-delivery model needs Gurobi.
+    import gurobipy as gp
     with gp.Model('oath_mapd') as model:
         model.Params.OutputFlag = 0
         model.Params.Threads = 1

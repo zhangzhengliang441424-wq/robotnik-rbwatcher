@@ -6,6 +6,7 @@ import argparse
 import csv
 import heapq
 import json
+import os
 import sys
 from math import dist, inf, isfinite
 from pathlib import Path
@@ -23,7 +24,7 @@ from core import Robot, Task  # noqa: E402
 from inspection import InspectionFleet, PRIORITY, compatible  # noqa: E402
 from station_roadmap import StationRoadmap  # noqa: E402
 
-DEFAULT_UPSTREAM = Path("/home/liang/文档/ChatGPT/作业：找项目/references/OATH_Planner")
+DEFAULT_UPSTREAM = Path(os.environ.get("OATH_UPSTREAM", REPO_ROOT.parent / "references/OATH_Planner"))
 DEFAULT_ROADMAP_DIR = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-20261128"
 DEFAULT_OUT = REPO_ROOT / "practice" / "results" / "oath-review-stage2" / "dynamic_cases.json"
 
@@ -345,7 +346,7 @@ def run_case4(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
     fleet_a = InspectionFleet(graph_a, robots_a, tasks, source_node, batch_size=2, mode="oath")
     fleet_a.paused = False
     fleet_a.set_online("robot", False)  # only robot_2 active
-    target_high = "P01"  # furthest normal task (-4.35, -59.34), would not normally be first!
+    target_high = "P01"  # Far from both depots.
     fleet_a.set_priority(target_high, "high")
     fleet_a.allocate()
     batches_4a = fleet_a.latest.get("batches", [])
@@ -380,7 +381,7 @@ def run_case4(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
             "assigned_batches": batches_4b,
             "nonzero_bid_clusters_per_robot": nonzero_bids_per_robot,
             "starvation_observed": not dual_assigned,
-            "cause_ref": "practice/oath/inspection.py:235-254 (top_priorities masks other clusters to score=0.0 for both idle robots)",
+            "cause_ref": "practice/oath/inspection.py: InspectionFleet.cluster_and_bid",
         },
     }
 
@@ -466,9 +467,8 @@ def run_case6(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
     assert "robot" in fleet.failed_robots[failed_tid]
     fleet.set_online("robot_2", True)
     fleet.allocate()
-    # robot_2 should take failed_tid or Spec1; make sure failed_tid is NOT given back to robot while robot_2 is online
-    other_tid = "Norm2" if failed_tid == "Norm1" else "Norm1"
-    # Drain until both Norm tasks and Spec1 handled cleanly, while probing 3-fail limit on Spec1
+    # Task order depends on the map. Drain both jobs even when the three
+    # Spec1 attempts precede Norm takeover on the aligned map.
     reassigned_to_r2 = False
     for _ in range(6):
         j_r1 = fleet.next_job("robot")
@@ -482,20 +482,11 @@ def run_case6(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
                 reassigned_to_r2 = True
                 fleet.finish("robot_2", j_r2["token"], "succeeded", evidence="sim://r2_takeover.png")
             elif tid2 == "Spec1":
-                # 6b retry limit test: fail Spec1 3 times on robot_2 -> transitions to 'failed'
                 fleet.finish("robot_2", j_r2["token"], "failed")
-                break
             else:
                 fleet.finish("robot_2", j_r2["token"], "succeeded", evidence="sim://r2_other.png")
         fleet.allocate()
 
-    # Complete remaining attempts on Spec1 to verify attempts==3 -> 'failed'
-    while fleet.status["Spec1"] == "pending":
-        fleet.allocate()
-        j2 = fleet.next_job("robot_2")
-        if j2 is None:
-            break
-        fleet.finish("robot_2", j2["token"], "failed")
     spec_final = fleet.status["Spec1"]
     spec_attempts = fleet.attempts["Spec1"]
 
@@ -525,8 +516,9 @@ def run_case6(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
     fleet_c.set_online("robot", True)
     sim_c = simulate_fleet(fleet_c)
 
-    case6b_ok = reassigned_to_r2 and spec_final == "failed" and spec_attempts == 3
-    case6c_ok = sim_c["status"][interrupted_tid] == "completed" and sim_c["status"][other_tid if False else "ExtB"] == "completed"
+    case6b_ok = (reassigned_to_r2 and spec_final == "failed" and spec_attempts == 3
+                 and all(fleet.status[k] == "completed" for k in ("Norm1", "Norm2")))
+    case6c_ok = all(sim_c["status"][k] == "completed" for k in ("ExtA", "ExtB"))
     passed = case6a_ok and case6b_ok and case6c_ok
 
     return {
@@ -576,6 +568,8 @@ def main() -> None:
     args.out.write_text(json.dumps(results, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     summary = {k: v["status"] for k, v in results["cases"].items()}
     print(json.dumps(summary, indent=2, ensure_ascii=False))
+    if any(status != "PASS" for status in summary.values()):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -471,6 +471,7 @@ case ${1:-help} in
         fi
         bash "$0" build
         exec bash "$0" start ;;
+    oath-setup) exec bash "$root/practice/oath/bootstrap.sh" "${@:2}" ;;
     fetch) fetch_source ;;
     build) build 2>&1 | tee "$root/logs/build.log" ;;
     phase1|phase2)
@@ -604,6 +605,7 @@ case ${1:-help} in
     help|-h|--help)
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
+        echo "oath-setup [--sitl] 准备独立巡检环境与离线地图，可选编译 PX4 软件在环"
         echo "oath 启动 OATH 调度和 ROS 2 适配器 | oathctl 操作 [JSON] 控制已启动的 OATH"
         echo "verify [task8|fleet|dynamic|static|workshop] 实测（默认四项） | shell 进入旧版练习环境 | build 构建" ;;
     *) echo "未知命令 $1" >&2; exit 2 ;;

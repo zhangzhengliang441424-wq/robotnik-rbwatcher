@@ -6,6 +6,7 @@ import argparse
 import csv
 import heapq
 import json
+import os
 import sys
 from math import dist, inf, isfinite
 from pathlib import Path
@@ -24,7 +25,7 @@ from core import Robot, Task  # noqa: E402
 from inspection import InspectionFleet, compatible  # noqa: E402
 from station_roadmap import StationRoadmap  # noqa: E402
 
-DEFAULT_UPSTREAM = Path("/home/liang/文档/ChatGPT/作业：找项目/references/OATH_Planner")
+DEFAULT_UPSTREAM = Path(os.environ.get("OATH_UPSTREAM", REPO_ROOT.parent / "references/OATH_Planner"))
 DEFAULT_ROADMAP_DIR = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-20261128"
 DEFAULT_OUT_DIR = REPO_ROOT / "practice" / "results" / "oath-review-stage2"
 

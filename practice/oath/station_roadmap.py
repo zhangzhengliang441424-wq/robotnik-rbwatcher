@@ -14,7 +14,6 @@ from shapely.ops import unary_union
 from shapely.prepared import prep
 
 from core import Roadmap, upstream_defs
-from run import write_csv
 
 
 class StationRoadmap(Roadmap):
@@ -101,6 +100,8 @@ class StationRoadmap(Roadmap):
 
 
 def main():
+    from run import write_csv
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('snapshot', type=Path)
     parser.add_argument('tasks', type=Path)
