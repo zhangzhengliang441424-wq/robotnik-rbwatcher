@@ -1,0 +1,125 @@
+"""Cold-start one dedicated workshop world per trial. Keep the interactive CLI independent."""
+import json
+import os
+import signal
+import subprocess
+import sys
+from contextlib import suppress
+from time import monotonic, sleep
+from uuid import uuid4
+
+from archive import archive
+from prepare_station import ROOT
+from station_config import make_fleet
+
+from .lifecycle import SHELL, FleetWorld
+
+
+def control(world, operation, log):
+    world.require_owner()
+    command = [*SHELL, 'oathctl', operation]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=35)
+    log.write(result.stdout + result.stderr)
+    log.flush()
+    if result.returncode or 'success=True' not in result.stdout:
+        raise RuntimeError(f'执行 {" ".join(command[:3])} 失败，见 {log.name}')
+
+
+def bridge_command(args, raw, air):
+    command = [*SHELL, 'oath-gz' if air else 'oath', '--scenario', str(args.scenario.file),
+               '--out', str(raw), '--max-batch', str(args.max_batch), '--seed', str(args.seed),
+               '--decision-timeout', str(args.decision_timeout), '--nav-timeout', str(args.nav_timeout)]
+    command.extend(['--allocator', args.allocator] if args.allocator else ['--mode', args.mode])
+    if args.program:
+        command.extend(['--program', args.program])
+    return command
+
+
+def observe(proc, raw, deadline, log):
+    while monotonic() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f'执行器提前退出，见 {log.name}')
+        try:
+            state = json.loads((raw / 'status.json').read_text())
+        except FileNotFoundError:
+            sleep(.4)
+            continue
+        error = state.get('allocation_error') or state.get('algorithm', {}).get('error')
+        if error:
+            raise RuntimeError(error)
+        if state.get('source') != 'ros' or state.get('flight', {}).get('profile') not in (None, 'gazebo'):
+            raise RuntimeError('仅允许专用 Gazebo 仿真')
+        yield state
+        sleep(.4)
+    raise TimeoutError(f'仿真等待超时，见 {log.name} 和 {raw}')
+
+
+def completed(state, seen):
+    """Leave an idle task generator two more decisions to propose a dependent visit."""
+    if state['metrics'].get('finish_s') is None:
+        return False, None
+    if 'algorithm' not in state:
+        return True, None
+    count = state['algorithm']['decisions']
+    return (seen is not None and count >= seen + 2), (count if seen is None else seen)
+
+
+def drive(args, proc, raw, log, quiet, world):
+    for state in observe(proc, raw, monotonic() + 300, log):
+        if state['robots'] and all(r['ready'] for r in state['robots'].values()):
+            break
+    control(world, 'start', log)
+    previous = seen = None
+    horizon = args.scenario.horizon
+    for state in observe(proc, raw, monotonic() + max(600., horizon * 15), log):
+        metrics = state['metrics']
+        note = (state['round'], metrics['task_counts'], state['robots'].get('uav_1', {}).get('phase'))
+        if not quiet and note != previous:
+            print(f"{metrics['sim_seconds']:7.2f}s　分配轮次 {note[0]}　{note[1]}　{note[2] or ''}", flush=True)
+            previous = note
+        done, seen = completed(state, seen)
+        if done:
+            break
+        if metrics['sim_seconds'] >= horizon:
+            raise TimeoutError(f'达到场景时限，见 {raw}')
+        if state['robots'].get('uav_1', {}).get('phase') == 'locked':
+            raise RuntimeError(f'飞行执行器已锁定，见 {raw}/flight')
+    control(world, 'pause', log)
+    control(world, 'release', log)
+
+
+def trial(args, plan, *, quiet=False):
+    if args.step:
+        raise ValueError('单步只用于离线模型。请在 Gazebo 结束后用 lab trace --step 回放结果')
+    scenario, out = args.scenario, args.out.resolve()
+    if out.exists():
+        raise FileExistsError(f'实验目录已存在 {out}')
+    scenario.check(make_fleet(args, plan), plan)
+    world = FleetWorld()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    raw = ROOT / 'practice/results' / ('oath-live-' + uuid4().hex)
+    flags = ['truth_map_tf:=true', 'gui:=false', 'rviz:=false']
+    if plan:
+        flags.append('px4:=true')
+    env = dict(os.environ, OATH_UPSTREAM=str(args.upstream), OATH_PYTHON=os.path.abspath(sys.executable),
+               OATH_RECORD_TRUTH='0')
+    print('Gazebo 独立冷启动，原始记录', raw, flush=True)
+    with (out.parent / (out.name + '.log')).open('x') as log:
+        proc = None
+        try:
+            world.start(flags, env=env, log=log)
+            proc = subprocess.Popen(bridge_command(args, raw, plan), cwd=ROOT, env=env, stdout=log,
+                                    stderr=subprocess.STDOUT, start_new_session=True)
+            drive(args, proc, raw, log, quiet, world)
+        finally:
+            if proc and proc.poll() is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGINT)
+            try:
+                world.close()
+            finally:
+                if proc:
+                    proc.wait(timeout=30)
+    result = archive(raw, out)
+    print('已核验并归档', result, flush=True)
+    return result

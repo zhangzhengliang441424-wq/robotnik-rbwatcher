@@ -210,6 +210,20 @@ class LabTests(unittest.TestCase):
         self.assertNotIn('executing', (args.out / 'events.jsonl').read_text())
         self.assertFalse((args.out / 'flight').exists())
 
+    def test_preview_uses_backend_cost_without_starting_a_simulator(self):
+        seconds = {}
+        for backend in ('sitl', 'gazebo'):
+            args = self.args('plan', 'air-ground', 'preview-' + backend, '--backend', backend)
+            with redirect_stdout(StringIO()):
+                plan_only(args)
+            decision = json.loads((args.out / 'decision.json').read_text())
+            seconds[backend] = decision['input']['costs'][AIRCRAFT]['first_s']['A08']
+            self.assertEqual(decision['input']['flight']['profile'], backend)
+            self.assertEqual(decision['input']['source'], 'preview')
+            self.assertNotIn('executing', (args.out / 'events.jsonl').read_text())
+            self.assertFalse((args.out / 'flight').exists())
+        self.assertAlmostEqual(seconds['gazebo'] - seconds['sitl'], 14.)
+
     def test_archive_survives_move_and_detects_tampering(self):
         args = self.args('run', 'review', 'portable', '--program', str(HERE / 'programs/ground_air_review.py'))
         run = execute(args, quiet=True)

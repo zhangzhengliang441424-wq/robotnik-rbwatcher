@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -32,7 +33,14 @@ def setup(args):
     args.upstream = args.upstream or Path(os.getenv('OATH_UPSTREAM', CACHE))
     args.out = args.out or output_name(args.command)
     validate(args)
-    plan = FlightPlan.load(args.air_plan, 'sitl') if args.air_plan else None
+    gazebo = getattr(args, 'backend', None) == 'gazebo'
+    if gazebo:
+        if scenario.flight and not scenario.gazebo:
+            raise ValueError('空地场景需要 air_gazebo 飞行计划')
+        args.air_plan = scenario.gazebo
+    if getattr(args, 'backend', None) == 'sitl' and not scenario.flight:
+        raise ValueError('PX4 软件在环只适用于空地场景')
+    plan = FlightPlan.load(args.air_plan, 'gazebo' if gazebo else 'sitl') if args.air_plan else None
     return scenario, plan
 
 
@@ -60,13 +68,32 @@ def inspect_case(args):
     print('已检查输入，没有启动执行器或派单。')
 
 
+class PreviewAircraft:
+    """An idle launch pad for a first-round bid. No flight process or dispatch method."""
+    def __init__(self, plan, connection, output):
+        if plan.profile not in ('sitl', 'gazebo') or connection is not None:
+            raise ValueError('仅可预览仿真飞行计划')
+        self.home = plan.home
+
+    def observe(self):
+        return dict(phase='idle', xy=self.home, z=0., ready=True, token=None, result=None)
+
+    def close(self):
+        pass
+
+
 def plan_only(args):
     _, plan = setup(args)
-    with Experiment(args, plan=plan, source='model', executor=ModelAircraft) as run:
+    if plan:
+        print(f'按 {args.backend} 的飞行计划预览，观察点高度 {plan.height:g} m。')
+    source = 'model' if args.backend == 'model' else 'preview'
+    with Experiment(args, plan=plan, source=source, executor=PreviewAircraft) as run:
         run.command('start', {})
         fleet = run.fleet
         robots = {k: dict(xy=fleet.robots[k].xy, ready=True, online=True) for k in sorted(run.ground)}
         run.update(dict(robots=robots, results={}, pose_sim_s=0.))
+        if run.program and run.program.error:
+            raise RuntimeError(run.program.error)
         candidates = fleet.candidates(run.ready)
         if not candidates:
             raise ValueError('首轮没有处于就绪状态的可执行任务')
@@ -138,6 +165,9 @@ def trace(folder, step=False):
 
 def execute(args, *, quiet=False):
     scenario, plan = setup(args)
+    if args.backend == 'gazebo':
+        from gazebo.trial import trial
+        return trial(args, plan, quiet=quiet)
     virtual = args.backend == 'model'
     if virtual:
         options = dict(plan=plan, source='model', executor=ModelAircraft)
@@ -211,9 +241,10 @@ def parser_for_lab():
             p.set_defaults(out=None, mode='oath', nav_timeout=420., decision_timeout=5.)
         else:
             session_args(p, required=False)
+            p.add_argument('--backend', choices=['model', 'sitl', 'gazebo'], default='model',
+                           help='选择执行环境。plan 只读取对应配置，不启动仿真')
         if cmd == 'run':
             p.add_argument('--step', action='store_true', help='每次任务变化后暂停，仅离线模型')
-            p.add_argument('--backend', choices=['model', 'sitl'], default='model')
     batch = sub.add_parser('batch', help='批量对照，可组合多个场景、算法和种子')
     batch.add_argument('cases', nargs='+')
     batch.add_argument('--modes', nargs='+', choices=ALLOCATION_MODES, default=list(BASELINE_MODES))
@@ -224,7 +255,7 @@ def parser_for_lab():
     batch.add_argument('--out', type=Path)
     batch.add_argument('--upstream', type=Path)
     batch.add_argument('--decision-timeout', type=float, default=5.)
-    batch.add_argument('--backend', choices=['model', 'sitl'], default='model')
+    batch.add_argument('--backend', choices=['model', 'sitl', 'gazebo'], default='model')
     replay = sub.add_parser('trace', help='按派单顺序只读回看已保存的实验')
     replay.add_argument('folder', type=Path)
     replay.add_argument('--step', action='store_true', help='逐次查看任务变化')
@@ -272,5 +303,5 @@ if __name__ == '__main__':
         main()
     except KeyboardInterrupt:
         raise SystemExit('已停止。请保留本轮目录以便复查。')
-    except (ValueError, OSError, KeyError, TypeError, RuntimeError) as exc:
+    except (ValueError, OSError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         raise SystemExit(f'实验未完成。{exc}') from exc

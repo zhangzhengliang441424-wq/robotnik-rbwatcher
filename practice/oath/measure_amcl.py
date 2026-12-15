@@ -14,7 +14,7 @@ from time import monotonic, sleep
 REPO = Path(__file__).resolve().parents[2]
 PRACTICE = REPO / 'practice'
 sys.path.insert(0, str(PRACTICE / 'oath_review'))
-from run_gazebo_mode import run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group
+from run_gazebo_mode import ENGINE, run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group
 from summarize_gazebo_bench import summarize_mode
 from inspection import ALLOCATION_MODES
 
@@ -114,7 +114,7 @@ for robot in robot robot_2; do
     ros2 param get "/$robot/amcl" tf_broadcast || exit
 done
 '''
-        status = checked(['podman', 'exec', 'rb-fleet', 'bash', '-lc', config],
+        status = checked([ENGINE, 'exec', 'rb-fleet', 'bash', '-lc', config],
                          output / 'localization-config.txt', timeout=40)
         if args.demo and (status.count('Boolean value is: False') != 2
                           or not all(f'/{name}_map_truth' in status for name in ROBOTS)):
@@ -123,7 +123,7 @@ done
             raise RuntimeError('Expected AMCL TF broadcasts and zero truth TF publishers')
         with (output / 'pose-probe.log').open('w') as log:
             probe = subprocess.Popen(
-                ['podman', 'exec', 'rb-fleet', 'bash', '-lc',
+                [ENGINE, 'exec', 'rb-fleet', 'bash', '-lc',
                  'source /practice/fleet_ws/install/setup.bash; '
                  'exec python3 /practice/oath/amcl_pose_probe.py "$1"', 'probe', str(probe_path)],
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -162,7 +162,7 @@ done
             for label, command in (
                     ('markers', 'exec python3 /practice/oath_review/oath_rviz_viz.py'),
                     ('rviz', 'exec rviz2 -t "OATH 双车巡检" -d "$1" --ros-args -p use_sim_time:=true')):
-                checked(['podman', 'exec', '-d', 'rb-fleet', 'bash', '-lc',
+                checked([ENGINE, 'exec', '-d', 'rb-fleet', 'bash', '-lc',
                          'source /practice/fleet_ws/install/setup.bash; ' + command,
                          'demo', str(probe_path.parent / 'demo.rviz')], output / f'{label}.log')
             # Allow the RViz marker observer to receive Round-1 clusters before mission start.
@@ -197,7 +197,7 @@ done
         (output / 'error.txt').write_text(error + '\n')
     finally:
         try:
-            commands = [('gazebo-nav2.log', ['podman', 'logs', 'rb-fleet'])]
+            commands = [('gazebo-nav2.log', [ENGINE, 'logs', 'rb-fleet'])]
             if bridge and bridge.poll() is None and started is not None:
                 commands[:0] = [(f'operator-{op}.txt', ['bash', 'robotnik.sh', 'oathctl', op])
                                 for op in ('pause', 'release')]

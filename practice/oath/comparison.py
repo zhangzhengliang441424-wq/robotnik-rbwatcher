@@ -1,6 +1,7 @@
 """Audited result comparisons. A failed run stays visible and cannot win a ranking."""
 import csv
 import json
+import subprocess
 from argparse import Namespace
 from hashlib import sha256
 from pathlib import Path
@@ -144,7 +145,7 @@ def batch(args, execute, default_output):
                     if allocator:
                         row['module'] = Path(allocator).stem if len(str(allocator)) != 64 else '已安装算法'
                     print(describe(row), flush=True)
-                except (ValueError, OSError, RuntimeError, TypeError, KeyError) as exc:
+                except (ValueError, OSError, RuntimeError, TypeError, KeyError, subprocess.SubprocessError) as exc:
                     row = dict(scenario=scenario.name, seed=seed, algorithm=identity,
                                verified=False, run=path.name, error=str(exc)[:500])
                     print('未通过', path.name, row['error'], flush=True)

@@ -428,6 +428,10 @@ start_sim() (
         name=rb-$mode
         case "$mode" in task8) domain=43 ;; fleet) domain=44 ;; esac
         opts+=(-d -v "$root/practice:/practice" -w /practice -e "RB_MODE=$mode" -e "GZ_PARTITION=$name")
+        if [[ "$mode" == fleet && -n "${RB_TRIAL_TOKEN:-}" ]]; then
+            [[ "$RB_TRIAL_TOKEN" =~ ^[0-9a-f]{32}$ ]] || { echo "实验编号无效" >&2; exit 2; }
+            opts+=(--label "org.robotnik.oath.trial=$RB_TRIAL_TOKEN")
+        fi
         if [[ " ${*:3} " == *" px4:=true "* ]]; then
             [[ -s "$root/.run/px4-gazebo/revision" ]] || {
                 echo '请先运行 bash robotnik.sh oath-setup --gazebo。' >&2
@@ -707,7 +711,7 @@ case ${1:-help} in
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
         echo "oath-setup [--sitl|--gazebo] 准备巡检环境，可选编译 PX4 独立仿真或共用场景仿真"
-        echo "lab list | inspect | plan | run | check | compare | batch  分步学习与批量对照"
+        echo "lab list | inspect | plan | run | trace | check | archive | compare | batch  分步学习与批量对照"
         echo "oath-test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | oath-air 独立飞控 | oath-gz 变电站双车与 PX4 共用物理场景"
         echo "algorithm install 文件.py / algorithm list 安装或列出伴随计算机程序"
         echo "air-status 查看串口遥测 | air-field 单次实机许可，参数见 --help"

@@ -207,7 +207,7 @@ class Experiment:
             return
         fleet, program = self.fleet, self.program
         try:
-            if self.source == 'model':
+            if self.source in ('model', 'preview'):
                 action = None if fleet.paused else proposal(program.request(self.algorithm_input()))
             else:
                 action = program.poll(len(fleet.events), self.algorithm_input, not fleet.paused)

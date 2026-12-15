@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import os
 import signal
@@ -14,6 +15,9 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "practice" / "oath"))
+from gazebo.lifecycle import FleetWorld
+
 RESULTS_DIR = REPO_ROOT / "practice" / "results"
 DEFAULT_ENV_PY = Path(os.environ.get("OATH_PYTHON", sys.executable))
 DEFAULT_SITES = REPO_ROOT / "practice" / "oath" / "fixtures" / "station-eight.csv"
@@ -60,27 +64,11 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None, timeout: int = 30
     return subprocess.run(cmd, cwd=str(REPO_ROOT), env=env, text=True, capture_output=True, timeout=timeout)
 
 
-def stop_fleet() -> None:
-    run_cmd(["bash", "robotnik.sh", "stop", "fleet"], timeout=60)
-
-
-def start_fleet_and_wait(profile_args: list[str], ready_timeout: int = 120) -> tuple[str, int]:
-    """Start fleet platform with controlled profile; retry once on cold-start failure."""
-    for attempt in (1, 2):
-        stop_fleet()
-        res = run_cmd(["bash", "robotnik.sh", "start", "fleet", *profile_args], timeout=120)
-        if res.returncode != 0:
-            if attempt == 2:
-                raise RuntimeError(f"start fleet failed: {res.stdout}\n{res.stderr}")
-            continue
-        deadline = time.monotonic() + ready_timeout
-        while time.monotonic() < deadline:
-            st = run_cmd(["bash", "robotnik.sh", "status", "fleet"], timeout=20)
-            out = st.stdout + st.stderr
-            if out.count("nav=True") == 2 and "rb-fleet 运行中" in out:
-                return out, attempt
-            time.sleep(2.0)
-    raise RuntimeError("Gazebo fleet did not reach 2x nav=True after cold-start retry")
+# Retain the original Python entry points and CLI arguments for the existing runners.
+world = FleetWorld(ENGINE)
+start_fleet_and_wait = world.start_and_wait
+stop_fleet = world.close
+atexit.register(stop_fleet)
 
 
 def terminate_process_group(proc: subprocess.Popen[str]) -> None:
