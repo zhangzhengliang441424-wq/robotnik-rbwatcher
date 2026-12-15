@@ -263,7 +263,9 @@ def parser_for_lab():
     batch.add_argument('--backend', choices=BACKENDS)
     replay = sub.add_parser('trace', help='按派单顺序只读回看已保存的实验')
     replay.add_argument('folder', type=Path)
-    replay.add_argument('--step', action='store_true', help='逐次查看任务变化')
+    view = replay.add_mutually_exclusive_group()
+    view.add_argument('--step', action='store_true', help='逐次查看任务变化')
+    view.add_argument('--html', type=Path, help='从已完成的原始仿真日志导出离线轨迹地图，指定新 .html 文件')
     archive = sub.add_parser('archive', help='把本轮配置、代码快照和采样证据保存到可移动目录')
     archive.add_argument('folder', type=Path)
     archive.add_argument('--out', type=Path, required=True)
@@ -290,7 +292,11 @@ def main():
     elif args.command == 'run':
         execute(args)
     elif args.command == 'trace':
-        trace(args.folder, args.step)
+        if args.html:
+            from trace_map import export_map
+            print('轨迹回放', export_map(args.folder, args.html))
+        else:
+            trace(args.folder, args.step)
     elif args.command == 'archive':
         from archive import archive
         print('已核验并归档', archive(args.folder, args.out))
