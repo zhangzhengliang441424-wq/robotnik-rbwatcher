@@ -151,8 +151,8 @@ def batch(args, execute, default_output):
                     print('未通过', path.name, row['error'], flush=True)
                 rows.append(row)
                 save(rows, folder)
-    summarize_seeds(rows, folder)
-    render(rows, [folder / row['run'] for row in rows], folder)
+    summaries = summarize_seeds(rows, folder)
+    render(rows, [folder / row['run'] for row in rows], folder, summaries)
     print('结果', folder / 'summary.csv', '网页报告', folder / 'report.html')
     if not all(r['verified'] for r in rows):
         raise RuntimeError('存在未通过核验的实验，已保留记录')

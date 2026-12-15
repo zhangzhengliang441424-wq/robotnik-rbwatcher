@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from comparison import summarize_seeds
-from reporting import render
+from reporting import overview, render
 
 
 class Comparisons(unittest.TestCase):
@@ -24,6 +24,12 @@ class Comparisons(unittest.TestCase):
                 self.assertEqual((row['n'], row['seeds'], row['requested_seeds']), (2, '0 1', 4))
                 self.assertAlmostEqual(row['sim_s_mean'], 11.)
                 self.assertAlmostEqual(row['sim_s_sd'], 1.4142)
+            panel = overview(rows, summary)
+            self.assertIn('配对种子 2 / 4', panel)
+            self.assertIn('11.00 <small>± 1.41</small>', panel)
+            self.assertIn('href="#run-1"', panel)
+            self.assertNotIn('href="#run-2"', panel)
+            self.assertNotIn('href="#run-3"', panel)
             with (Path(output) / 'by-method.csv').open() as stream:
                 self.assertEqual(len(list(csv.DictReader(stream))), 2)
 
