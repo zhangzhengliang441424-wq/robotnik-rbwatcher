@@ -179,3 +179,7 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 `gz-cold-d` 使用装入的图像程序和匹配分配器摘要，完成 4/4。三轮分配，场景用时 85.02 秒，执行期间墙上时间约 616 秒，PX4 在观测点的真值误差 0.156 米。导航使用仿真真值，调度器累计 13.991 米，独立观测器从时间序列积分得到 13.983 米。两车各有 433 组时间对齐的位置记录。程序按正常流程释放控制权，`algorithm.log`、`allocator.log` 和启动日志均无 `KeyboardInterrupt` 或 `Traceback`。
 
 [可核验的 4 项归档](results/gazebo-program/) 包含形成本轮决策的照片、两份点云、程序、飞控摘要、定位样本和任务证据。用 `lab check --expect G08 L01 A08 R08` 重新核验复制到仓库后的归档，输出与本地实验目录一致。
+
+### 串口只读检查
+
+用 Linux 伪终端把三种合成 MAVLink 数据流接入实际的 `air-status --report` 命令，每次观察 2 秒。正常、间歇暂停和完全静默三轮，监测程序发向串口的数据均为 0 字节。暂停的一轮恢复后通过结束时检查，报告仍记录本地位置最长静默 0.6796 秒。完全静默的一轮列出全部 8 种缺失消息并以 2 退出。见[三个原始摘要](results/serial-pty.json)。这些是协议和软件测试，未测真实串口的电气连接、实际频率或抗干扰性。

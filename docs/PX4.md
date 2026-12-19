@@ -168,6 +168,10 @@ bash robotnik.sh air-status --serial /dev/serial/by-id/YOUR_PX4 \
   --system 1 --baud 921600 --seconds 10 --air-plan .run/site-field.json
 ```
 
+如需留存一份不含原始经纬度和设备路径的遥测摘要，给上面的串口命令加上 `--report .run/bench-01.json`。请使用已有目录中的新文件名。此时终端也只显示摘要。先看 `missing` 里有没有缺少的消息，再逐项检查 `exceeded_limit` 和 `max_silence_s`，最后检查 `complete_at_end`。后者只反映结束时的遥测状态，不能作为放飞依据。最长静默时间包含开头和结尾的等待。`updates_seen` 统计看到新数据的轮询次数，一次可能包含多帧。
+
+[虚拟串口实测](results/serial-pty.json)中，暂停后恢复的例子最终退出码为 0，但本地位置曾中断约 0.68 秒，超出 0.45 秒的限制。发现这种情况应先解决链路或数据流问题，延长台架观察时间后复测。
+
 也可以单独核对相机链路。以下命令用 ffmpeg 读取和验证一张 V4L2 图片，输出分辨率，退出时删除临时图像。它不打开飞控链路。设备名按台架实际情况选择。
 
 ```bash

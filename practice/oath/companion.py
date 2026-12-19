@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
+from air.diagnostics import StreamWindow
 from air.evidence import Capture, camera_device, frame_digest
 from air.link import serial_link
 from air.plan import AIRCRAFT, FlightPlan
@@ -30,8 +31,13 @@ def status(args):
     """Read onboard MAVLink only. No heartbeat, command or stream-rate changes."""
     if not 1 <= args.seconds <= 120:
         raise ValueError('Observation window must be 1..120 seconds')
+    destination = getattr(args, 'report', None)
+    if destination and not args.serial:
+        raise ValueError('--report requires a passive --serial check')
+    if destination and destination.exists():
+        raise ValueError('Choose a new path for the serial report')
     plan = FlightPlan.load(args.air_plan, 'field') if args.air_plan else None
-    if plan:
+    if plan and not destination:
         print(json.dumps(plan_summary(plan), allow_nan=False), flush=True)
     camera = getattr(args, 'camera', None)
     if camera:
@@ -41,13 +47,23 @@ def status(args):
             raise ValueError('Specify --serial, --camera or --air-plan to select a check')
         return
     with serial_link(args.serial, args.system, args.baud) as link:
-        until = monotonic() + args.seconds
+        started = monotonic()
+        window = StreamWindow(started) if destination else None
+        until = started + args.seconds
         last = 0.
-        state = None
+        read_error = False
         while monotonic() < until:
             now = monotonic()
-            state = link.read(now)
-            if now - last >= 1.:
+            try:
+                state = link.read(now)
+            except OSError:
+                if not window:
+                    raise
+                read_error = True
+                break
+            if window:
+                window.sample(link.telemetry.times)
+            elif now - last >= 1.:
                 if state and not state.problem:
                     report = asdict(state)
                     if plan:
@@ -58,6 +74,15 @@ def status(args):
                 print(json.dumps(report, allow_nan=False), flush=True)
                 last = now
             sleep(.05)
+        end = monotonic()
+        state = None if read_error else link.telemetry.snapshot(end)
+        if window:
+            summary = window.summary(end, link.telemetry.times, state, plan)
+            if read_error:
+                summary['telemetry_problem'] = 'serial read failed'
+            with destination.open('x') as stream:
+                stream.write(json.dumps(summary, indent=2, allow_nan=False) + '\n')
+            print(json.dumps(summary, allow_nan=False), flush=True)
         if not state or state.problem:
             raise RuntimeError('No complete fresh PX4 telemetry at end of observation')
 
@@ -129,6 +154,8 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     monitor = sub.add_parser('status', help='Read-only telemetry')
     monitor.add_argument('--seconds', type=float, default=10.)
+    monitor.add_argument('--report', type=Path,
+                         help='Save stream timing to a new JSON file instead of printing live GPS and poses')
     monitor.add_argument('--camera', help='Read and validate one local V4L2 frame, then discard it')
     monitor.add_argument('--air-plan', type=Path,
                          help='Validate a field plan offline. Add --serial for read-only telemetry')

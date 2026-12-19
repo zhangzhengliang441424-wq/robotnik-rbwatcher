@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from air.diagnostics import StreamWindow
 from air.evidence import Capture, verify_proof, write_proof
 from air.flight import Flight
 from air.link import Link, serial_link
@@ -334,6 +335,77 @@ class WireTests(unittest.TestCase):
         tx.sys_status_send(0, 0, 1 << 28, 0, 16500, 10, 88, 0, 0, 0, 0, 0, 0)
         tx.local_position_ned_send(boot, *ned, 0., 0., 0.)
         return stream.getvalue()
+
+    def test_passive_window_keeps_earlier_gaps_without_counting_the_same_poll_twice(self):
+        window = StreamWindow(10.)
+        window.sample({'LOCAL_POSITION_NED': 10.1})
+        window.sample({'LOCAL_POSITION_NED': 10.1})
+        window.sample({'LOCAL_POSITION_NED': 11.1})
+        report = window.summary(11.2, {'LOCAL_POSITION_NED': 11.1}, None)
+        local = report['streams']['LOCAL_POSITION_NED']
+        self.assertEqual(local['updates_seen'], 2)
+        self.assertEqual(local['max_silence_s'], 1.)
+        self.assertTrue(local['exceeded_limit'])
+        self.assertTrue(local['fresh_at_end'])
+        self.assertIn('HEARTBEAT', report['missing'])
+        self.assertFalse(report['complete_at_end'])
+        self.assertIsNone(report['streams']['HOME_POSITION']['first_s'])
+
+    def test_passive_status_saves_a_location_free_report_even_when_the_link_is_incomplete(self):
+        for missing in (True, False):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as folder:
+                self.check_passive_report(Path(folder) / 'bench.json', missing)
+
+    def check_passive_report(self, dest, missing):
+        args = SimpleNamespace(air_plan=None, serial='/dev/test', system=1, baud=115200, seconds=1., report=dest)
+        wire, output = BytesIO(), StringIO()
+        clock = 0.
+
+        def feed(delay):
+            nonlocal clock
+            clock += delay
+            if not missing:
+                wire.seek(0)
+                wire.write(self.packet(boot=12000 + int(clock * 1000)))
+                wire.seek(0)
+
+        feed(0.)
+        with (mock.patch('companion.serial_link') as device, redirect_stdout(output),
+              mock.patch('companion.sleep', side_effect=feed),
+              mock.patch('companion.monotonic', side_effect=lambda: clock)):
+            device.return_value.__enter__.return_value = Link(wire, 1)
+            if missing:
+                with self.assertRaisesRegex(RuntimeError, 'telemetry'):
+                    status(args)
+            else:
+                status(args)
+            before = dest.read_bytes()
+            text = output.getvalue()
+            report = json.loads(text)
+            self.assertEqual(report, json.loads(before))
+            self.assertEqual(report['complete_at_end'], not missing)
+            self.assertEqual(len(report['missing']), 8 if missing else 0)
+            for sensitive in ('gps_home', 'gps_position', 'ned"', '/dev/test', '118.0'):
+                self.assertNotIn(sensitive, text)
+            with self.assertRaisesRegex(ValueError, 'new path'):
+                status(args)
+            self.assertEqual(dest.read_bytes(), before)
+            device.assert_called_once()
+
+    def test_passive_report_does_not_print_location_when_port_disconnects(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dest = Path(folder) / 'interrupted.json'
+            args = SimpleNamespace(air_plan=None, serial='/dev/test', system=1, baud=115200, seconds=1., report=dest)
+            with mock.patch('companion.serial_link') as device, redirect_stdout(StringIO()) as output:
+                link = device.return_value.__enter__.return_value
+                link.telemetry.times = {}
+                link.read.side_effect = OSError('private path /dev/test')
+                with self.assertRaisesRegex(RuntimeError, 'telemetry'):
+                    status(args)
+            report = json.loads(dest.read_text())
+            self.assertFalse(report['complete_at_end'])
+            self.assertEqual(report['telemetry_problem'], 'serial read failed')
+            self.assertNotIn('/dev/test', output.getvalue())
 
     def test_pty_decodes_px4_without_writing_and_ignores_other_systems(self):
         master, slave = os.openpty()
