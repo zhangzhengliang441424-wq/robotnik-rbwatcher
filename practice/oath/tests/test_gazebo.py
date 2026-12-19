@@ -80,13 +80,18 @@ class WorkshopTests(unittest.TestCase):
         for name, air in [('ground', False), ('air-ground', True)]:
             args = parser_for_lab().parse_args(['run', name, '--backend', 'gazebo', '--localization', 'amcl'])
             _, plan = setup(args)
-            platform = dict(simulation=True, truth_map_tf=False, long_routes=True, px4=air)
-            require_platform(platform, args.localization, plan)
+            platform = dict(simulation=True, truth_map_tf=False, long_routes=True, px4=air, arrival_check="position")
+            self.assertEqual(args.arrival, "position")
+            require_platform(platform, args.localization, plan, args.arrival)
             for key in platform:
                 with self.subTest(key=key, air=air), self.assertRaisesRegex(RuntimeError, '配置不匹配'):
-                    require_platform({**platform, key: not platform[key]}, args.localization, plan)
+                    require_platform({**platform, key: not platform[key]}, args.localization, plan, args.arrival)
             with self.assertRaises(RuntimeError):
-                require_platform(platform, 'truth', plan)
+                require_platform(platform, 'truth', plan, args.arrival)
+            with self.assertRaises(RuntimeError):
+                require_platform(platform, args.localization, plan, 'pose')
+            with self.assertRaises(RuntimeError):
+                require_platform({**platform, 'px4': int(air)}, args.localization, plan, args.arrival)
 
     def test_ground_probe_aligns_samples_and_excludes_aircraft(self):
         with TemporaryDirectory() as path:

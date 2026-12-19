@@ -28,17 +28,25 @@ class BatchPlanTests(unittest.TestCase):
     def test_gazebo_localization_in_file_and_overrides(self):
         self.assertIsNone(BatchPlan.load(self.args('ground')).localization)
         self.assertEqual(BatchPlan.load(self.args('ground', '--backend', 'gazebo')).localization, 'truth')
+        self.assertEqual(BatchPlan.load(self.args('ground', '--backend', 'gazebo')).arrival, 'position')
+        with self.assertRaisesRegex(ValueError, 'Gazebo'):
+            BatchPlan.load(self.args('ground', '--arrival', 'pose'))
         with TemporaryDirectory() as path:
             config = Path(path) / 'bench.yaml'
             text = (f'version: 1\ncases: [{EXPERIMENTS / "ground.yaml"}]\nmodes: [oath]\n'
-                    'seeds: [42]\nbackend: gazebo\nlocalization: amcl\n')
+                    'seeds: [42]\nbackend: gazebo\nlocalization: amcl\narrival: pose\n')
             config.write_text(text)
             plan = BatchPlan.load(self.args('--config', config))
             self.assertEqual(plan.describe()['localization'], 'amcl')
-            override = BatchPlan.load(self.args('--config', config, '--localization', 'truth'))
+            self.assertEqual(plan.describe()['arrival'], 'pose')
+            override = BatchPlan.load(self.args('--config', config, '--localization', 'truth', '--arrival', 'position'))
+            self.assertEqual(override.arrival, 'position')
             self.assertEqual(override.localization, 'truth')
             with self.assertRaisesRegex(ValueError, 'Gazebo'):
                 BatchPlan.load(self.args('--config', config, '--backend', 'model'))
+            config.write_text(text.replace('pose', 'typo'))
+            with self.assertRaisesRegex(ValueError, 'Gazebo'):
+                BatchPlan.load(self.args('--config', config))
             config.write_text(text.replace('amcl', 'typo'))
             with self.assertRaisesRegex(ValueError, 'Gazebo'):
                 BatchPlan.load(self.args('--config', config))

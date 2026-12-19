@@ -91,6 +91,7 @@ class Dispatcher(Node):
                              simulation=self.get_parameter("use_sim_time").value)
         for key in ("truth_map_tf", "long_routes", "live_obstacles", "px4"):
             self.platform[key] = self.declare_parameter(key, False).value
+        self.platform["arrival_check"] = self.declare_parameter("arrival_check", "workshop").value
         self.robots = config["robots"]
         self.tasks = config["tasks"]
         self.area = config["inspection_area"]

@@ -127,6 +127,8 @@ def render(rows, paths, output, summaries=()):
             environment += ' 与独立 PX4 SIH'
         if head.get('localization'):
             environment += '　·　AMCL 定位' if head['localization'] == 'amcl' else '　·　真值定位'
+            if head.get('arrival_check') in ('position', 'pose'):
+                environment += '　·　只看位置' if head['arrival_check'] == 'position' else '　·　位置及朝向'
         sections.append(f"""<section id="run-{escape(group)}"><p class="meta">{escape(environment)}　·　种子 {head['seed']}</p>
 <h2>{escape(SCENARIOS.get(head['scenario'], head['scenario']))}</h2>
 <div class="scroll"><table><thead><tr><th>算法</th><th>完成</th><th>场景用时 / 秒</th>

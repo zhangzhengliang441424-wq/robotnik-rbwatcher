@@ -10,12 +10,19 @@ from scenario import Scenario, document
 
 BACKENDS = ('model', 'sitl', 'gazebo')
 LOCALIZATIONS = ('truth', 'amcl')
+ARRIVALS = ('position', 'pose')
 
 
-def localization_for(backend, value):
-    if value is not None and (backend != 'gazebo' or value not in LOCALIZATIONS):
-        raise ValueError('地面定位只能在 Gazebo 选择 truth 或 amcl')
-    return (value or 'truth') if backend == 'gazebo' else None
+def gazebo_options(backend, args, config=None):
+    """Resolve both switches independently, with the same defaults for run and batch."""
+    def setting(key, choices):
+        cli = getattr(args, key, None)
+        value = cli if cli is not None else (config or {}).get(key)
+        if value is not None and (backend != 'gazebo' or value not in choices):
+            raise ValueError(f'{key} 只能在 Gazebo 选择 {" 或 ".join(choices)}')
+        return (value or choices[0]) if backend == 'gazebo' else None
+
+    return setting('localization', LOCALIZATIONS), setting('arrival', ARRIVALS)
 
 
 @dataclass(frozen=True)
@@ -27,6 +34,7 @@ class BatchPlan:
     max_batch: int | None
     program_digest: str | None
     localization: str | None
+    arrival: str | None
     target: str | None
 
     @classmethod
@@ -35,7 +43,7 @@ class BatchPlan:
         if bool(args.config) == bool(cases):
             raise ValueError('请指定场景列表或 --config 批次文件，两者选一个')
         if args.config:
-            config = document(args.config, {'version', 'cases', 'modes', 'seeds'}, {'backend', 'max_batch', 'localization', 'target'})
+            config = document(args.config, {'version', 'cases', 'modes', 'seeds'}, {'backend', 'max_batch', 'localization', 'arrival', 'target'})
             if type(config['version']) is not int or config['version'] != 1:
                 raise ValueError('批次文件版本必须为 1')
             cases = config['cases']
@@ -45,7 +53,7 @@ class BatchPlan:
         modes = args.modes if args.modes is not None else config.get('modes', list(BASELINE_MODES))
         seeds = args.seeds if args.seeds is not None else config.get('seeds', [42])
         backend = args.backend or config.get('backend', 'model')
-        localization = localization_for(backend, args.localization or config.get('localization'))
+        localization, arrival = gazebo_options(backend, args, config)
         limit = args.max_batch if args.max_batch is not None else config.get('max_batch')
         if not isinstance(modes, list) or any(m not in ALLOCATION_MODES for m in modes):
             raise ValueError(f'未知分配算法，可用 {ALLOCATION_MODES}')
@@ -80,10 +88,11 @@ class BatchPlan:
             if len(set(values)) != len(values):
                 raise ValueError('批次中存在重复的算法、种子或场景名')
         program = resolve(args.program, entry='decide')[0] if args.program else None
-        return cls(scenarios, tuple(methods), tuple(seeds), backend, limit, program, localization, target)
+        return cls(scenarios, tuple(methods), tuple(seeds), backend, limit, program, localization, arrival, target)
 
     def describe(self):
-        return dict(version=1, backend=self.backend, localization=self.localization, seeds=self.seeds,
+        return dict(version=1, backend=self.backend, localization=self.localization, arrival=self.arrival,
+                    seeds=self.seeds,
                     program_sha256=self.program_digest,
                     cases=[dict(name=s.name, max_batch=self.max_batch or s.batch,
                                 target=s.selected(self.target)) for s in self.cases],
@@ -96,7 +105,7 @@ class BatchPlan:
         print(f'执行环境 {self.backend}，{len(self.cases)} 个场景 × {len(self.methods)} 种分配算法'
               f' × {len(self.seeds)} 个种子，共 {spec["trials"]} 轮')
         if self.localization:
-            print('地面定位', self.localization)
+            print('地面定位', self.localization, '到点规则', self.arrival)
         print('种子', *self.seeds)
         if self.program_digest:
             print('任务程序 SHA-256', self.program_digest)

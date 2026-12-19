@@ -79,10 +79,11 @@ def write_attempt_positions(run, tasks, events):
                              position['error_m'] if aligned else ''])
 
 
-def require_platform(platform, localization, air):
+def require_platform(platform, localization, air, arrival):
     """Reject a reused or misconfigured TF source before giving the planner control."""
     expected = dict(simulation=True, truth_map_tf=localization == 'truth', long_routes=True, px4=bool(air))
-    if any(platform.get(k) is not v for k, v in expected.items()):
+    expected['arrival_check'] = arrival
+    if any(type(platform.get(k)) is not type(v) or platform[k] != v for k, v in expected.items()):
         raise RuntimeError(f'地面定位或世界配置不匹配。期待 {expected}，实际 {platform}')
 
 

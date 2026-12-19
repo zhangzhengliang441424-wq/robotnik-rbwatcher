@@ -72,7 +72,7 @@ def drive(args, proc, raw, log, quiet, world):
         if state['robots'] and all(r['ready'] for r in state['robots'].values()):
             break
     platform = json.loads((raw / 'run.json').read_text()).get('platform', {})
-    require_platform(platform, args.localization, args.air_plan)
+    require_platform(platform, args.localization, args.air_plan, args.arrival)
     with pose_probe(world, raw, log, args.localization) as observer:
         if args.target and state.get('shared_goal', {}).get('task') != args.target:
             raise RuntimeError('实际协同目标与本轮实验配置不一致')
@@ -113,12 +113,13 @@ def trial(args, plan, *, quiet=False):
     out.parent.mkdir(parents=True, exist_ok=True)
     raw = ROOT / 'practice/results' / ('oath-live-' + uuid4().hex)
     truth = 'true' if args.localization == 'truth' else 'false'
-    flags = [f'truth_map_tf:={truth}', 'long_routes:=true', 'gui:=false', 'rviz:=false']
+    flags = [f'truth_map_tf:={truth}', f'arrival_check:={args.arrival}',
+             'long_routes:=true', 'gui:=false', 'rviz:=false']
     if plan:
         flags.append('px4:=true')
     env = dict(os.environ, OATH_UPSTREAM=str(args.upstream), OATH_PYTHON=os.path.abspath(sys.executable),
                OATH_RECORD_TRUTH='0')
-    print(f'Gazebo 独立冷启动，地面定位 {args.localization}，原始记录', raw, flush=True)
+    print(f'Gazebo 独立冷启动，地面定位 {args.localization}，到点规则 {args.arrival}，原始记录', raw, flush=True)
     with (out.parent / (out.name + '.log')).open('x') as log:
         proc = None
         try:

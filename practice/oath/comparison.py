@@ -43,6 +43,7 @@ def measure(directory):
         cars = list(stats['robots'].values())
         errors = [r['p95_error_m'] for r in cars if r['p95_error_m'] is not None]
         localization = dict(localization=stats['localization'],
+                            arrival_check=config['platform'].get('arrival_check'),
                             gazebo_ground_m=round(sum(r['gazebo_distance_m'] for r in cars), 4),
                             worst_ground_p95_m=round(max(errors), 4) if len(errors) == len(cars) and cars else None,
                             aligned_samples=sum(r['aligned_samples'] for r in cars))
@@ -146,7 +147,8 @@ def batch(args, execute, default_output):
                                   program=args.program, upstream=args.upstream, backend=plan.backend,
                                   allocator=allocator, mode=mode if not allocator else 'oath',
                                   step=False, decision_timeout=args.decision_timeout, nav_timeout=420.,
-                                  max_batch=plan.max_batch, localization=plan.localization, target=plan.target)
+                                  max_batch=plan.max_batch, localization=plan.localization,
+                                  arrival=plan.arrival, target=plan.target)
                 try:
                     result = execute(trial, quiet=True)
                     row = measure(result)

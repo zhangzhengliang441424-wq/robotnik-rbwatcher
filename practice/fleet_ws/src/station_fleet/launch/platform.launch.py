@@ -74,7 +74,13 @@ def start_platform(context):
     if task8 and px4:
         raise ValueError("px4 is a fleet-only option")
     truth_map_tf = not task8 and LaunchConfiguration("truth_map_tf").perform(context) == "true"
-    long_routes = px4 or truth_map_tf or LaunchConfiguration("long_routes").perform(context) == "true"
+    arrival = LaunchConfiguration("arrival_check").perform(context)
+    if task8 and arrival != "auto":
+        raise ValueError("arrival_check is a fleet-only option")
+    long_routes = (px4 or truth_map_tf or arrival != "auto" or
+                   LaunchConfiguration("long_routes").perform(context) == "true")
+    if arrival == "auto":
+        arrival = "position" if truth_map_tf else "pose"
     gazebo = "robotnik_gazebo_ignition"
     world = Path(get_package_share_directory("electrical_substation_world")) / "worlds/electrical_substation.world"
     spawn_a = include(gazebo, "spawn_robot.launch.py", robot="rbwatcher", robot_id="robot",
@@ -124,7 +130,8 @@ def start_platform(context):
                        live_obstacles=LaunchConfiguration("live_obstacles"),
                        workshop_speeds="true" if task8 else "false",
                        long_routes="true" if long_routes else "false",
-                       truth_map_tf="true" if truth_map_tf else "false")
+                       truth_map_tf="true" if truth_map_tf else "false",
+                       arrival_check=arrival)
 
     focus = ExecuteProcess(cmd=["gz", "service", "-s", "/gui/move_to", "--reqtype", "gz.msgs.StringMsg",
                                 "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", 'data: "robot"'],
@@ -158,6 +165,7 @@ def start_platform(context):
     nodes = [] if task8 else [Node(package="station_fleet", executable="dispatcher", output="screen",
                                    parameters=[{"use_sim_time": True, "policy": LaunchConfiguration("policy"),
                                                 "truth_map_tf": truth_map_tf, "long_routes": long_routes,
+                                                "arrival_check": arrival if long_routes else "workshop",
                                                 "live_obstacles": LaunchConfiguration("live_obstacles"),
                                                 "px4": px4, "result_dir": LaunchConfiguration("result_dir")}])]
     if truth_map_tf:
@@ -184,6 +192,7 @@ def generate_launch_description():
         DeclareLaunchArgument("gui", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("px4", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("truth_map_tf", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("arrival_check", default_value="auto", choices=["auto", "position", "pose"]),
         DeclareLaunchArgument("long_routes", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("result_dir", default_value="/practice/results"),
