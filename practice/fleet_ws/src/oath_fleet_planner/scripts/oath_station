@@ -7,6 +7,7 @@ import subprocess
 from uuid import uuid4
 
 import rclpy
+from geometry_msgs.msg import PointStamped
 from nav_msgs.msg import Path
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
@@ -35,12 +36,30 @@ class Station(Node):
         self.revision = -1
         self.execution_client = self.create_client(OathCommand, '/fleet/oath/execution')
         self.create_service(OathCommand, '/oath/command', self.command)
+        if self.simulation:
+            self.create_subscription(PointStamped, '/oath/target', self.select_target, 1)
         for name in self.robots:
             self.create_subscription(Path, f'/{name}/plan',
                                      lambda msg, robot=name: self.path(robot, msg), 10)
         # Gazebo can run far below real time. Poll leases and PX4 on a steady clock.
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.create_timer(.2, self.tick, clock=self.steady)
+
+    def select_target(self, msg):
+        """A click changes only the simulation's pending choice, never a vehicle setpoint."""
+        if not self.simulation or not self.held or self.releasing or not self.last:
+            return
+        choice = self.last.get('shared_goal')
+        if not choice or choice['locked'] or not self.last['paused']:
+            return
+        try:
+            point = dict(frame=msg.header.frame_id, xy=[msg.point.x, msg.point.y])
+            self.last = self.call_host('select_target', point)
+            self.state_pub.publish(String(data=json.dumps(self.last)))
+            goal = self.last['shared_goal']
+            self.get_logger().info(f"Selected {goal['task']} + {goal['site']}. Waiting for start.")
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.get_logger().warning(str(exc), throttle_duration_sec=1.)
 
     def path(self, name, msg):
         if msg.header.frame_id == 'robot_map':
@@ -116,6 +135,8 @@ class Station(Node):
             data = json.loads(req.payload_json or '{}')
             public = ('status', 'roadmap', 'start', 'resume', 'pause', 'add_task', 'set_priority',
                       'cancel_visit', 'offline', 'online', 'fail_task', 'inject_obstacle', 'reset', 'release')
+            if self.simulation:
+                public += ('select_target',)
             if req.operation not in public or not isinstance(data, dict):
                 raise ValueError('Expected a public operation and an object payload')
             if req.operation not in ('status', 'roadmap') and (not self.held or self.releasing):

@@ -12,6 +12,8 @@
 
 **验证范围**　前三层和虚拟串口已运行。没有接触实体飞机、真实相机或现场车辆。现场部分是待台架验证的伴随计算机实现，不能依据仿真结果直接进入带电变电站作业。
 
+想在地图上点选检查设备，可以先读 [RViz 共享目标指南](SHARED_GOALS.md)。该交互只用于仿真。飞行点由计划提供，算法负责派单。
+
 ## 1. 先在同一座变电站复现
 
 推荐 Ubuntu 24.04 x86-64，Python 3.12，Git，`python3-venv`，Podman 或 Docker 二选一。用当前账号确认 `podman info` 或 `docker info` 正常。两者都有时优先 Podman。首次编译涉及 ROS 2 Jazzy、Gazebo Harmonic、Robotnik workshop 和 PX4 源码，请预留多 GB 网络流量及充足的镜像、编译和日志空间。使用图形界面还需要 Ubuntu 桌面和 X11 凭据。

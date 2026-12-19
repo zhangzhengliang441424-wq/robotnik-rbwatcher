@@ -36,6 +36,7 @@ flowchart TD
 |---|---|---|
 | 选择实验、做对照 | [lab.py](../practice/oath/lab.py)、[batch_plan.py](../practice/oath/batch_plan.py) | 命令参数、预览、单步、种子和批次组合 |
 | 场地和设备 | [场景文件](../practice/experiments/scenes/)、[station_config.py](../practice/oath/station_config.py)、[station.yaml](../practice/fleet_ws/src/station_fleet/config/station.yaml) | 统一地图坐标、起点、速度、可用传感器和观察点 |
+| 协同目标 | [选点说明](SHARED_GOALS.md)、[shared_goal.py](../practice/oath/shared_goal.py) | 把设备选择解析为同一设备的地面任务和具名空中观察点。启动前可选，开始后锁定 |
 | 已知任务和突发事件 | [实验配置](../practice/experiments/)、[scenario.py](../practice/oath/scenario.py) | 读取初始 CSV，按实验开始后的秒数注入事件 |
 | 传感器触发的决策 | [program.py](../practice/oath/program.py)、[任务程序](../practice/oath/programs/) | 受信任本地程序的版本、提议、超时与过期结果 |
 | 分配和路线 | [policies.py](../practice/oath/policies.py)、[allocation_api.py](../practice/oath/allocation_api.py)、[独立分配器](../practice/algorithms/) | 内置算法、对外快照和整批方案验证 |

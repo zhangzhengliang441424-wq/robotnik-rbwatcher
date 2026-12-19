@@ -136,11 +136,24 @@ Visualization Manager:
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/PublishPoint
+      Single click: true
+      Topic:
+        Value: /oath/target
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
   Views:
     Current:
       Class: rviz_default_plugins/TopDownOrtho
       Target Frame: robot_map
       Angle: 0.0
-      Scale: 16.0
-      X: 13.5
-      Y: -18.5
+      Scale: 56.0
+      X: -1.0
+      Y: -1.6
+Window Geometry:
+  Width: 1360
+  Height: 820
+  X: 0
+  Y: 0

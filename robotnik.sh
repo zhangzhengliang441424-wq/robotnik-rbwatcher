@@ -707,6 +707,13 @@ case ${1:-help} in
                 exec ros2 launch oath_fleet_planner station.launch.py "socket:=$1"
             fi
         ' oath "/practice/$station_socket/planner.sock" "/practice/results/$(basename "$station_out")" "${OATH_RECORD_TRUTH:-0}" ;;
+    oath-map)
+        engine
+        "$runner" exec rb-fleet bash -ec '
+            source /practice/fleet_ws/install/setup.bash
+            [[ -n "${DISPLAY:-}" ]] || { echo "巡检地图需要图形桌面。无桌面时请用 oathctl select_target。" >&2; exit 1; }
+            exec ros2 launch oath_fleet_planner inspection_map.launch.py
+        ' ;;
     oathctl)
         engine
         [[ $# -ge 2 ]] || { echo "用法: bash robotnik.sh oathctl 操作 [JSON]" >&2; exit 2; }
@@ -734,6 +741,7 @@ case ${1:-help} in
         echo "algorithm install 文件.py / algorithm list 安装或列出伴随计算机程序"
         echo "air-status 查看串口遥测 | air-field 单次实机许可，参数见 --help"
         echo "oath 启动 OATH 调度和 ROS 2 适配器 | oathctl 操作 [JSON] 控制已启动的 OATH"
+        echo "oath-map 打开 RViz 巡检地图，paired 场景支持在仿真开始前选点"
         echo "verify [task8|fleet|dynamic|static|workshop] 实测（默认四项） | shell 进入旧版练习环境 | build 构建" ;;
     *) echo "未知命令 $1" >&2; exit 2 ;;
 esac

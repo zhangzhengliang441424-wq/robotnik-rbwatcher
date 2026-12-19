@@ -206,6 +206,10 @@ bash robotnik.sh lab batch ground --backend gazebo --localization amcl --seeds 4
 
 也能在批次 YAML 里设 `backend: gazebo` 和 `localization: amcl`。未指定时 Gazebo 使用 `truth`。离线模型和独立飞控不运行地面导航，不能使用 `--localization`。
 
+### 用同一个目标指挥车和无人机
+
+先运行 `bash robotnik.sh lab inspect paired`。场景会列出可选的地面任务和对应空中观察点。用 `bash robotnik.sh lab plan paired --target L01` 验证选择，随后把 `plan` 换成 `run`。按编号选择、鼠标点选与批跑的完整操作见 [共享目标指南](SHARED_GOALS.md)。
+
 ## 7. 创建自己的实验
 
 复制 [air-ground.yaml](../practice/experiments/air-ground.yaml) 到同目录，例如 `my-shift.yaml`。把 `name` 改成 `my-shift`，把二号车的恢复时间从 8 改成 9 秒，保持事件按时间升序，其余参数不变。

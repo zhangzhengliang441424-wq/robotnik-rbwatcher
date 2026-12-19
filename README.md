@@ -12,6 +12,7 @@
 |---|---|
 | 理清一次实验的顺序，自己改一项条件 | [新手实验指南](docs/EXPERIMENT_GUIDE.md) |
 | 保留原来的三个对照组，再加自己的算法 | [接口和独立算法示例](docs/ALGORITHM_GUIDE.md) |
+| 在 RViz 点选同一台设备，让车和飞机配合 | [共享选点、原项目核查和操作截图](docs/SHARED_GOALS.md) |
 | 在同一个 Gazebo 世界里看车和飞机工作 | [PX4 与变电站仿真](docs/PX4.md) |
 | 看论文复现、控制变量和验证边界 | [复核结果](docs/PLATFORM_RESULTS.md) · [原 OATH 说明](practice/oath/README.md) |
 | 理解代码如何分层、下一步怎么扩展 | [架构与改进建议](docs/PLATFORM_ARCHITECTURE.md) |
