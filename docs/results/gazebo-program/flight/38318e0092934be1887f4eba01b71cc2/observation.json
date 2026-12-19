@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "profile": "gazebo",
+  "robot": "uav_1",
+  "task": "A08",
+  "token": "38318e0092934be1887f4eba01b71cc2",
+  "site": "N08",
+  "equipment": "station_electrical_stuff_part_1",
+  "review_of": "G08",
+  "plan_sha256": "cfabc14b8ddfe57323c33b2a35a7ec6a28a82e64be0c8f9972fd1367bc66baf4",
+  "goal_xyz": [
+    -4.71,
+    -3.0,
+    11.0
+  ],
+  "observation": {
+    "xyz": [
+      -4.780450327321887,
+      -3.0400678077712655,
+      11.001648530364037
+    ],
+    "ned": [
+      -4.046597480773926,
+      -1.7649707794189453,
+      -11.121611595153809
+    ],
+    "speed_m_s": 0.10718010765135534,
+    "battery_pct": 74,
+    "boot_ms": 43168,
+    "error_m": 0.08106414430386137,
+    "elapsed_s": 19.200000000000003,
+    "truth_xyz": [
+      -4.819876923638944,
+      -3.088351038669335,
+      11.066264653127766
+    ],
+    "frame_sim_s": 43.0,
+    "dwell_end_sim_s": 42.988
+  },
+  "home_xy": [
+    -3.0,
+    1.0
+  ],
+  "landed_xyz": [
+    -2.9513951074332,
+    1.0945765217766166,
+    -0.0911802351474762
+  ],
+  "landed": true,
+  "armed": false,
+  "land_mode_seen": true,
+  "duration_s": 43.048,
+  "end_boot_ms": 67040,
+  "frame_sha256": "aa6f53e9a0828f746bdf8106c62d7541d2d45f52bd2159a486053ef9f5729a8d",
+  "landed_truth_xyz": [
+    -2.928972374367092,
+    1.0695281327327741,
+    -0.013000614447070902
+  ],
+  "start_sim_s": 24.0
+}

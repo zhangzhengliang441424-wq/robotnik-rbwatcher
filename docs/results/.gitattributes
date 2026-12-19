@@ -2,3 +2,4 @@
 gazebo-review/** -text
 gazebo-dynamic/** -text
 sitl-program/** -text
+gazebo-program/** -text

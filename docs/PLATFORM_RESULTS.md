@@ -169,3 +169,13 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 [逐次结果和 ULog 摘录](results/sitl-fresh.json) 记录运行标识、代码、程序、飞控和日志摘要、飞控相对启动时间与关键消息。最后一项是四任务回归，单独列出。五次实验的程序和飞控摘要相同。前两次的平台代码也完全相同，后三次期间调整了构建和课堂入口，平台摘要有变化。原始二进制日志不随仓库分发。
 
 第 1 次的 [PX4 控制台](results/sitl-failed-px4.txt) 记录了传感器超时和自动上锁。约 14.24 秒解锁，气压计、磁力计、电池和 GPS 的最后采样均在约 14.25 秒或更早，惯性测量仍持续到 26 秒以后。调度器记录 `PX4 or estimator unhealthy`。第 2 次也在约 14.24 秒解锁并成功着陆。单凭这些样本不能确定根因，也不能把四次成功当作可靠性保证。未调整飞控健康检查或保护阈值。若再现，先保留 `flight/sih/px4.log`、`flight/sih/log` 和 `flight/telemetry.jsonl`，分开检查模拟传感器、估计器和控制链路。
+
+### 重新构建同场仿真
+
+使用 `ros:jazzy-ros-base` 加装依赖的临时无头容器，ROS 2 Jazzy、Cyclone DDS、Gazebo Harmonic、Xvfb 和软件渲染，工作坊 27 个包全部编译通过。使用项目固定版本的 PX4 和模型源码编译并按 [构建脚本](../practice/oath/gazebo/build.sh) 打包。受磁盘和容器存储驱动限制，此处没有完整构建默认的 `osrf/ros:jazzy-desktop` 镜像，也没有使用有人值守的图形桌面。
+
+`gz-cold-c` 在首次编译 ROS 工作区时退出。服务文件先于环境脚本出现，调度器没有发出任何任务。[64f04ef](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/64f04ef) 改为等待环境脚本并在同一把编译锁内加载工作区。原始记录名预分配为 `oath-live-6924c8e09ab1420cb1eb13f61c98d108`，尚未创建目录。
+
+`gz-cold-d` 使用装入的图像程序和匹配分配器摘要，完成 4/4。三轮分配，场景用时 85.02 秒，执行期间墙上时间约 616 秒，PX4 在观测点的真值误差 0.156 米。导航使用仿真真值，调度器累计 13.991 米，独立观测器从时间序列积分得到 13.983 米。两车各有 433 组时间对齐的位置记录。程序按正常流程释放控制权，`algorithm.log`、`allocator.log` 和启动日志均无 `KeyboardInterrupt` 或 `Traceback`。
+
+[可核验的 4 项归档](results/gazebo-program/) 包含形成本轮决策的照片、两份点云、程序、飞控摘要、定位样本和任务证据。用 `lab check --expect G08 L01 A08 R08` 重新核验复制到仓库后的归档，输出与本地实验目录一致。

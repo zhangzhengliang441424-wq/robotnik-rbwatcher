@@ -1,0 +1,3 @@
+photo-23600000000.png contrast=51.67 review_priority=normal
+photo-23600000000.png contrast=51.67 review_priority=normal
+frame.png contrast=40.02 review_priority=high
