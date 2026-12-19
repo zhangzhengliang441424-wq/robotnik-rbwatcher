@@ -1,6 +1,6 @@
 # 复现结果和实验边界
 
-2026-12-15，开发分支 `codex/oath-9-air-ground`，起点 [38684e0](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/38684e087031224fb9ba1f8d842028f4c0e7b59e)。这是开发过程中完成的复测，仍需独立审查。下面每张表的任务、时钟和证据不同，请在表内做比较。
+2026-12-15，12 月 19 日在新环境复测。开发分支 `codex/oath-9-air-ground`，起点 [38684e0](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/38684e087031224fb9ba1f8d842028f4c0e7b59e)。这是开发过程中完成的复测，仍需独立审查。下面每张表的任务、时钟和证据不同，请在表内做比较。
 
 **第一次读，建议先看 [四项接力](results/gazebo-review/) 和 [11 项中断重派](results/gazebo-dynamic/)**。两份归档都可以从干净仓库离线核验。本文列出的 `practice/results/` 是开发时的本地路径，原始输出由 Git 忽略。可下载的实验材料均放在 [docs/results](results/)。重跑顺序见 [分步指南](EXPERIMENT_GUIDE.md)。
 
@@ -126,3 +126,46 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 [逐轮明细](results/roadmap-runs.csv) · [按方法统计](results/roadmap-by-method.csv) · [配对差值](results/roadmap-pairs.csv)。本地目录为独立副本的 `practice/results/roadmap-seeds-a`。
 
 **这里值得继续研究的是等待时间和绕行的取舍。** 空地场景的 OATH 比路网最近邻更早结束，同时车辆行程更长。纯地面场景的方向相反。稀缺能力保护在两个场景都降低了平均完工时间，但也增加了平均车程。20 组是同一座站内的路网变化，不能代表 20 座独立变电站。两个场景的任务集合、设备下线与追加事件不同。若研究“增加无人机能节省多少”，下一组应固定相同的设备检查目标和事件，明确地面替代检查是否可行，再开关空中资源，并同时报告覆盖率、用时和各类设备的能耗。
+
+## 8. 运行记录索引
+
+下表保留 2026-12-15 开发工作区中 `practice/results/` 下的目录名，方便把实验和汇总对应起来。Git 忽略本地仿真输出。列出的链接指向已经提交的归档或数据摘录。新建工作区请使用链接中的材料或自己复跑。完整飞控 ULog、容器镜像、全量 ROS 日志和虚拟环境不随仓库分发。
+
+| 实验 | 当时的目录名 | 可查的材料 |
+|---|---|---|
+| 取送货与站内路网 | `oath9-mapd/`、`oath9-grid12/` | [audit2.json 复核](results/mapd-audit.json)、[三组汇总](results/mapd-runs.csv) |
+| 12 点巡检与消融 | `oath9-bench-old/`、`oath9-scarcity-old/` | [原对照](results/legacy-model.csv)、[消融](results/scarcity-model.csv) |
+| 动态行为测试 | `oath9-checks-c/dynamic.json` | [cases 字段](results/dynamic-tests.json)，省略原机路径 |
+| 离线批跑 | `lab-batch-d/`、干净副本的 `roadmap-seeds-a/` | [20 轮](results/model-runs.csv)、[160 轮](results/roadmap-runs.csv) |
+| 仅两车、OATH | `oath-live-20261215-115113-87z1O2EC` | 第 4 节双车基线 |
+| 两车与独立 SIH | `oath-live-20261215-114518-yL1crTuF` | 第 4 节，不能把两种时钟混合 |
+| 同场外部匹配 | `oath-live-20261215-120910-43F4nBoE` | [空地接力](results/gazebo-review/)、[轨迹回放](results/review-replay.html) |
+| 同场动态 OATH | `oath-live-20261215-140451-BLn7wYGI` | [动态实验](results/gazebo-dynamic/)、[轨迹回放](results/dynamic-replay.html) |
+| 同场冷启动、图像程序与 OATH | `gz-cold-a/review-42-oath/`、`oath-live-dbdf8462572449e0983cf7645350066b` | 第 4 节冷启动结果 |
+| 同场冷启动、图像程序与匹配分配器 | `gz-cold-b/`、`oath-live-a1651c1f0b9c4ec7bec7dd005c57d339` | 下文的结果和退出记录 |
+| 原三种算法的动态批跑 | `original-three-a/` 与每行的 `run_dir` | [每轮指标、重派数和代价地图](results/gazebo-legacy.csv) |
+| 安装任务程序与分配器 | `sitl-install-a` 至 `sitl-install-d` | [成功和失败的尝试](results/sitl-attempts.json)、[成功的回执与输入](results/sitl-program/) |
+
+在 `gz-cold-b` 中，地面图像灰度标准差为 51.66，程序提交普通优先级 A08。航拍图像灰度标准差 40.13，低于示例阈值 45，程序提交高优先级 R08。三轮分配、4/4 完成，场景用时 85.464 秒，车辆共行驶 14.0548 米，航拍真值误差 0.1011 米。
+
+调度器释放控制权后，两个空闲的算法进程收到 Ctrl+C，分别在日志打印了 `KeyboardInterrupt`。在 [511bc93](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/511bc93) 改由父进程协调子进程退出，并增加两个回调的信号回归测试。
+
+## 9. 在新环境重建并保留失败样本
+
+12 月 19 日从 GitHub 的 [511bc93](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/511bc93) 重新克隆，没有沿用缓存地图或旧版虚拟环境。按新手流程生成地图、预览、单步运行、导出轨迹和离线归档，复核了第 4、6 节的 3 份归档。用 `three.yaml` 做的 12 轮共完成 114 项任务。另一次 [回归日志](results/regression-511bc93.txt) 包含当时的 58 个测试、动态测试、十轮离线比较和独立 PX4 空地接力，接力 4/4，飞控用时 44.04 秒。
+
+### 同一组程序连续冷启动
+
+按第 6 节写入 `single_view.py` 和 `matching.py`，使用返回的两个摘要运行 `review --backend sitl`。每轮重新启动独立 PX4。以下五次均计入，种子为 42。地面是运动回放，计时与同场 Gazebo 分开。
+
+| 目录末尾 | 完成 | 空中任务结果 | 飞控执行用时（秒） | 观测点估计误差（米） |
+|---|---:|---|---:|---:|
+| fresh-program-a | 2/3 | 健康检查中止，未起飞 | — | — |
+| fresh-program-b | 3/3 | 观测后着陆 | 44.88 | 0.232 |
+| fresh-program-c | 3/3 | 观测后着陆 | 43.00 | 0.357 |
+| fresh-program-d | 3/3 | 观测后着陆 | 43.51 | 0.301 |
+| fresh-program-e | 3/3 | 观测后着陆 | 44.16 | 0.420 |
+
+[逐次结果和 ULog 摘录](results/sitl-fresh.json) 记录运行标识、代码、程序、飞控和日志摘要、飞控相对启动时间与关键消息。最后一项是四任务回归，单独列出。五次实验的程序和飞控摘要相同。前两次的平台代码也完全相同，后三次期间调整了构建和课堂入口，平台摘要有变化。原始二进制日志不随仓库分发。
+
+第 1 次的 [PX4 控制台](results/sitl-failed-px4.txt) 记录了传感器超时和自动上锁。约 14.24 秒解锁，气压计、磁力计、电池和 GPS 的最后采样均在约 14.25 秒或更早，惯性测量仍持续到 26 秒以后。调度器记录 `PX4 or estimator unhealthy`。第 2 次也在约 14.24 秒解锁并成功着陆。单凭这些样本不能确定根因，也不能把四次成功当作可靠性保证。未调整飞控健康检查或保护阈值。若再现，先保留 `flight/sih/px4.log`、`flight/sih/log` 和 `flight/telemetry.jsonl`，分开检查模拟传感器、估计器和控制链路。
