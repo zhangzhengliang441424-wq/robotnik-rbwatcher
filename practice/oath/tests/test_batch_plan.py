@@ -1,6 +1,7 @@
 """Batch declarations are data. A preview has no file, program or flight side effects."""
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,6 +25,18 @@ class BatchPlanTests(unittest.TestCase):
         self.assertEqual(plan, original)
         self.assertEqual(plan.describe()['trials'], 12)
         self.assertEqual(BatchPlan.load(self.args('ground')).seeds, (42,))
+
+    def test_outage_experiment_changes_only_vehicle_availability(self):
+        plan = BatchPlan.load(self.args('--config', EXPERIMENTS / 'batches/outage.yaml'))
+        self.assertEqual(plan.describe()['trials'], 120)
+        normal, interrupted = plan.cases
+        changes = [e for e in interrupted.events if e['operation'] in ('offline', 'online')]
+        self.assertEqual(changes, [
+            dict(at=2, operation='offline', data=dict(robot='robot_2')),
+            dict(at=8, operation='online', data=dict(robot='robot_2')),
+        ])
+        common = tuple(e for e in interrupted.events if e not in changes)
+        self.assertEqual(replace(interrupted, name=normal.name, file=normal.file, events=common), normal)
 
     def test_gazebo_localization_in_file_and_overrides(self):
         self.assertIsNone(BatchPlan.load(self.args('ground')).localization)

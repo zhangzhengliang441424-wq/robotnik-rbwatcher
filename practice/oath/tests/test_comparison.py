@@ -1,10 +1,14 @@
 """A batch can be incomplete. Do not quietly compare unmatched seeds or task sets."""
 import csv
+import json
 import unittest
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 
-from comparison import summarize_seeds
+from check_live import audit
+from comparison import measure, summarize_seeds
+from outage_effect import summarize as outage_summary
 from reporting import overview, render
 
 
@@ -32,6 +36,51 @@ class Comparisons(unittest.TestCase):
             self.assertNotIn('href="#run-3"', panel)
             with (Path(output) / 'by-method.csv').open() as stream:
                 self.assertEqual(len(list(csv.DictReader(stream))), 2)
+
+    def test_review_archive_and_separate_arrival_rules(self):
+        # Keep old v2 archives readable, never write derived files into the repository.
+        sample = Path(__file__).resolve().parents[3] / 'docs/results/gazebo-program'
+        report = audit(sample, expected=['G08', 'L01', 'A08', 'R08'], write=False)
+        self.assertEqual(report['completed'], 4)
+        with TemporaryDirectory() as output:
+            folder = Path(output)
+            run = copytree(sample, folder / 'review')
+            original = measure(run)
+            self.assertIsNone(original['arrival_check'])
+            self.assertEqual(original['aligned_samples'], 866)
+            self.assertEqual(original['gazebo_ground_m'], 13.9834)
+            self.assertEqual(original['worst_ground_p95_m'], .004)
+            # Model the live input before packaging so we can vary one platform setting.
+            (run / 'archive.json').unlink()
+            config = json.loads((run / 'run.json').read_text())
+            rows = []
+            for arrival in ('position', 'pose'):
+                config['platform']['arrival_check'] = arrival
+                (run / 'run.json').write_text(json.dumps(config))
+                rows.append(measure(run))
+            self.assertNotEqual(rows[0]['group'], rows[1]['group'])
+            self.assertNotEqual(rows[0]['cohort'], rows[1]['cohort'])
+            render(rows, [run, run], folder)
+            page = (folder / 'report.html').read_text()
+            for text in ('只看位置', '位置及朝向', '真值定位', '定位 P95', '13.98'):
+                self.assertIn(text, page)
+
+    def test_outage_uses_paired_seeds_and_rejects_missing_or_mixed_runs(self):
+        cases = ['always-online', 'air-ground']
+        plan = dict(backend='model', seeds=[3, 5], methods=[dict(id='oath')], trials=4,
+                    cases=[dict(name=name, max_batch=1) for name in cases], program_sha256=None)
+        rows = [dict(scenario=case, seed=seed, algorithm='oath', verified='True', backend='model',
+                     flight='model', completed='11', total='11', sorties='2', sim_s=t, ground_m=3.,
+                     cohort=case, group=case + str(seed))
+                for seed, pair in [(3, (2., 6.)), (5, (12., 10.))]
+                for case, t in zip(cases, pair)]
+        result, = outage_summary(plan, reversed(rows))
+        self.assertEqual((result['slower'], result['faster'], result['mean_delta_s']), (1, 1, 1.))
+        self.assertEqual(result['sd_delta_s'], 4.2426)
+        for wrong in (rows[:-1], rows + [rows[0]], [dict(rows[0], cohort='other'), *rows[1:]],
+                      [dict(rows[0], verified='False'), *rows[1:]]):
+            with self.assertRaises(ValueError):
+                list(outage_summary(plan, wrong))
 
     def test_all_failed_html_escapes_program_message(self):
         with TemporaryDirectory() as output:
