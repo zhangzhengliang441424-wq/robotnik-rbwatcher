@@ -32,15 +32,17 @@ class AirExecutor:
             for item in receive(self.sock):
                 self.last = item
         except (EOFError, OSError):
-            return self.unknown('flight process disconnected')
+            return self.unknown('flight process disconnected', disconnected=True)
         if not self.proc.is_alive():
-            return self.unknown('flight process exited')
+            return self.unknown('flight process exited', disconnected=True)
         if not self.last or monotonic() - self.last['time'] > 1.0:
             return self.unknown('awaiting fresh flight status')
         return self.last.copy()
 
-    def unknown(self, reason):
-        return dict(phase='unknown', profile=self.plan.profile, ready=False, reason=reason)
+    def unknown(self, reason, *, disconnected=False):
+        # No lease completion can be inferred from a broken socket or a missing status.
+        return dict(phase='unknown', profile=self.plan.profile, ready=False, reason=reason,
+                    worker_disconnected=disconnected)
 
     def dispatch(self, command):
         if command and command['robot'] != AIRCRAFT:

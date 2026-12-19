@@ -17,6 +17,8 @@ def main():
     parser.add_argument('--upstream', type=Path, default=CACHE)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--sitl', action='store_true')
+    parser.add_argument('--bench', action='store_true',
+                        help='Use a synthetic PTY and a substituted camera for one companion visit')
     args = parser.parse_args()
     upstream, out = args.upstream.resolve(), args.out.resolve()
     verify_sources(upstream)
@@ -49,6 +51,9 @@ def main():
             '--program', HERE / 'programs/ground_air_review.py')
         run(HERE / 'check_live.py', out / 'sitl', '--require-concurrent',
             '--expect', 'G08', 'L01', 'A08', 'R08')
+    if args.bench:
+        with (out / 'companion-bench.json').open('x') as stream:
+            subprocess.run([sys.executable, HERE / 'tests/companion_bench.py'], cwd=ROOT, check=True, stdout=stream)
     print('Regression results', out)
 
 

@@ -79,6 +79,9 @@ class Replay:
         data = dict(robots={k: dict(xy=xy, ready=True, online=True) for k, xy in self.positions.items()},
                     results=self.results, pose_sim_s=self.time)
         frame = self.run.step(data)
+        air = frame['snapshot']['robots'].get(AIRCRAFT, {})
+        if air.get('worker_disconnected'):
+            raise RuntimeError(f"PX4 执行进程已断开，任务未确认。{air['reason']}，见 {self.run.output / 'flight'}")
         for cmd in frame['commands']:
             name, token = cmd['robot'], cmd['token']
             if cmd['operation'] == 'cancel':

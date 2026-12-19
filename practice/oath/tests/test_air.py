@@ -486,6 +486,17 @@ class WireTests(unittest.TestCase):
             self.assertIsNone(pilot.flight)
             self.assertFalse(select.select([master], [], [], .01)[0])
 
+    def test_interrupted_serial_write_is_not_retried_or_reported_as_success(self):
+        from serial import SerialTimeoutException
+
+        stream = mock.Mock()
+        stream.write.side_effect = SerialTimeoutException('Write timeout')
+        link = Link(stream, 1)
+        with self.assertRaises(SerialTimeoutException):
+            link.send((0., 0., -4.), 'offboard', 12000)
+        stream.write.assert_called_once()
+        self.assertIsNone(link.pending)
+
     def test_invalid_estimate_and_reboot_never_mark_ready(self):
         link = Link(BytesIO(self.packet(flags=0)), 1)
         self.assertFalse(link.read(1.).estimation_ok)

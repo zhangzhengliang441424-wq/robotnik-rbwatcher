@@ -47,6 +47,8 @@ def observe(proc, raw, deadline, log):
         except FileNotFoundError:
             sleep(.4)
             continue
+        if state.get('robots', {}).get('uav_1', {}).get('worker_disconnected'):
+            raise RuntimeError(f'PX4 执行进程已断开，任务未确认。见 {raw / "flight"}')
         error = state.get('allocation_error') or state.get('algorithm', {}).get('error')
         if error:
             raise RuntimeError(error)

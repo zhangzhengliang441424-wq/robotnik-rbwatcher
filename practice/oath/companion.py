@@ -120,8 +120,12 @@ def standalone(experiment):
         if current != previous:
             print(*current, flush=True)
             previous = current
-        if state.get('algorithm', {}).get('error'):
-            raise RuntimeError(state['algorithm']['error'])
+        if aircraft.get('worker_disconnected'):
+            raise RuntimeError(f'飞行进程已断开，无法确认降落。请飞手立即确认接管和机载保护。'
+                               f'诊断目录 {experiment.output / "flight"}')
+        error = state.get('allocation_error') or state.get('algorithm', {}).get('error')
+        if error:
+            raise RuntimeError(error)
         if 'completed' in experiment.fleet.status.values():
             print('Confirmed landing and observation', experiment.output)
             return

@@ -1,14 +1,18 @@
 """Do not conclude an experiment before a slow simulator is available."""
 import json
+import socket
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from air.executor import AirExecutor
 from air.worker import record_simulator
 from check_live import audit, read_manifest
+from companion import standalone
 from demo import Replay
+from gazebo.trial import observe
 from program import Program
 from records import RunRecord
 
@@ -40,6 +44,46 @@ class StartTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'flight process disconnected'):
                 replay.start()
         replay.run.command.assert_not_called()
+
+    def test_worker_disconnect_differs_from_waiting_for_first_sample(self):
+        air = AirExecutor.__new__(AirExecutor)
+        air.plan = SimpleNamespace(profile='field')
+        air.proc = Mock()
+        air.proc.is_alive.return_value = True
+        air.last = {}
+        air.sock, peer = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.addCleanup(air.sock.close)
+        self.addCleanup(peer.close)
+        air.sock.setblocking(False)
+        self.assertFalse(air.observe()['worker_disconnected'])
+        peer.close()
+        lost = air.observe()
+        self.assertTrue(lost['worker_disconnected'])
+        self.assertFalse(lost['ready'])
+        self.assertEqual(lost['phase'], 'unknown')
+        self.assertNotIn('result', lost)
+
+    def test_automated_runners_stop_on_disconnection_without_waiting_for_horizon(self):
+        replay = self.replay()
+        raw = replay.run.output
+        lost = dict(phase='unknown', ready=False, reason='flight process disconnected', worker_disconnected=True)
+        state = dict(robots=dict(uav_1=lost), source='ros', flight=dict(profile='gazebo'))
+        (raw / 'status.json').write_text(json.dumps(state))
+        (raw / 'flight').mkdir()
+        process = Mock()
+        process.poll.return_value = None
+        with self.assertRaisesRegex(RuntimeError, '已断开'):
+            next(observe(process, raw, float('inf'), Mock()))
+        replay.run.fleet = Mock()
+        replay.run.step = Mock(return_value=dict(snapshot=state, commands=[]))
+        with self.assertRaisesRegex(RuntimeError, '已断开'):
+            replay.step(.1)
+        replay.run.program = True
+        with patch('companion.signal.signal'), patch('builtins.print'), patch('companion.sleep', side_effect=AssertionError) as wait:
+            with self.assertRaisesRegex(RuntimeError, '飞手'):
+                standalone(replay.run)
+            wait.assert_not_called()
+        self.assertEqual(replay.run.step.call_count, 2)
 
     def test_running_firmware_is_part_of_comparison_and_audit(self):
         with TemporaryDirectory() as folder:
