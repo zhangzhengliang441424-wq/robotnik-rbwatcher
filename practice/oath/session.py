@@ -246,11 +246,10 @@ class Experiment:
             if self.plan.profile == 'field' and self.ground:
                 # No vehicle motion during an authorized real sortie. The site must also be cordoned.
                 if (self.ground - ready or self.ground & fleet.active.keys()
+                        or not all(fleet.online[name] for name in self.ground)
                         or any(dist(xy, self.plan.home) <= MARGIN + 1 for xy in positions.values())):
                     ready.discard(AIRCRAFT)
-                if AIRCRAFT in fleet.active or (AIRCRAFT in ready and any(
-                        t.kind == AERIAL and fleet.status[t.id] in ('pending', 'blocked')
-                        for t in fleet.tasks.values())):
+                if AIRCRAFT in fleet.active:
                     ready -= self.ground
         self.ready = ready
 
@@ -296,6 +295,13 @@ class Experiment:
 
     def dispatch(self, sim):
         fleet = self.fleet
+        if self.plan and self.plan.profile == 'field' and self.ground:
+            # Recheck after the timeline and decide(). A new visit can appear in this very tick.
+            # Restrict both allocation and the release of previously queued ground visits.
+            if AIRCRAFT in fleet.active or (AIRCRAFT in self.ready and fleet.online[AIRCRAFT] and any(
+                    t.kind == AERIAL and fleet.status[t.id] in ('pending', 'blocked', 'assigned')
+                    for t in fleet.tasks.values())):
+                self.ready -= self.ground
         if self.ready:
             try:
                 fleet.allocate(available=self.ready)

@@ -4,10 +4,13 @@ import signal
 import time
 import unittest
 from contextlib import redirect_stdout
+from dataclasses import replace
 from io import StringIO
 from math import dist
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import mock
 
 from air.plan import AIRCRAFT, FlightPlan
 from allocation_api import AllocationError, ExternalAllocator, cost_table
@@ -294,6 +297,39 @@ class LabTests(unittest.TestCase):
                 for n in (42, 43)]
         with self.assertRaises(ValueError):
             compare(runs, self.root / 'invalid')
+
+    def test_field_program_cannot_release_a_ground_job_and_sortie_in_the_same_tick(self):
+        args = self.args('run', 'review', 'handoff')
+        _, plan = setup(args)
+        aircraft = mock.Mock()
+        aircraft.observe.return_value = dict(ready=True, xy=plan.home, phase='idle')
+        with Experiment(args, plan=replace(plan, profile='field'), source='field',
+                        connection=SimpleNamespace(permit='N08'), executor=lambda *_: aircraft) as run:
+            run.command('start', {})
+            frame = dict(robots={k: dict(xy=run.fleet.robots[k].xy, ready=True, online=True)
+                                 for k in run.ground}, results={}, pose_sim_s=0.,
+                         platform=dict(station_sha256=run.record.config['hashes']['station'], simulation=False))
+            # The ground bridge can report a pose even if this scheduler disabled the car.
+            run.fleet.set_online('robot', False)
+            run.observe(frame, 0.)
+            self.assertNotIn(AIRCRAFT, run.ready)
+            run.fleet.set_online('robot', True)
+            original = frame['robots']['robot']['xy']
+            frame['robots']['robot']['xy'] = plan.home
+            run.observe(frame, 0.)
+            self.assertNotIn(AIRCRAFT, run.ready)
+            frame['robots']['robot']['xy'] = original
+
+            def add_view():
+                run.propose('add_task', dict(id='one_view', type='aerial', site='N08'))
+
+            with mock.patch.object(run, 'decide', side_effect=add_view):
+                self.assertEqual(run.step(frame)['commands'], [])
+            self.assertEqual(set(run.fleet.active), {AIRCRAFT})
+            self.assertEqual(aircraft.dispatch.call_args.args[0]['site'], 'N08')
+            aircraft.observe.return_value = dict(ready=False, phase='unknown')
+            self.assertEqual(run.step(frame)['commands'], [])
+            self.assertEqual(set(run.fleet.active), {AIRCRAFT})
 
     def test_synthetic_air_result_from_ground_bridge_is_ignored(self):
         args = self.args('run', 'air-ground', 'spoof')
