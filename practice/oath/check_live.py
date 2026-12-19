@@ -14,6 +14,7 @@ from gazebo.localization import position_summary
 from model_air import check_model
 from records import INPUT_FILES, artifact, check_ground
 from records import check_sample as check_sample
+from shared_goal import verify_selection
 
 
 def require(condition, message):
@@ -63,6 +64,7 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
     require(not state.get('allocation_error') and not state.get('algorithm', {}).get('error'),
             'A program reported an error')
     events = [json.loads(line) for line in (run / 'events.jsonl').read_text().splitlines()]
+    verify_selection(manifest, state, events, plan)
     active, completed = {}, {}
     tokens, flights = set(), []
     async_dispatches = 0

@@ -27,6 +27,7 @@ class BatchPlan:
     max_batch: int | None
     program_digest: str | None
     localization: str | None
+    target: str | None
 
     @classmethod
     def load(cls, args):
@@ -34,7 +35,7 @@ class BatchPlan:
         if bool(args.config) == bool(cases):
             raise ValueError('请指定场景列表或 --config 批次文件，两者选一个')
         if args.config:
-            config = document(args.config, {'version', 'cases', 'modes', 'seeds'}, {'backend', 'max_batch', 'localization'})
+            config = document(args.config, {'version', 'cases', 'modes', 'seeds'}, {'backend', 'max_batch', 'localization', 'target'})
             if type(config['version']) is not int or config['version'] != 1:
                 raise ValueError('批次文件版本必须为 1')
             cases = config['cases']
@@ -55,7 +56,9 @@ class BatchPlan:
         if not isfinite(args.decision_timeout) or not .1 <= args.decision_timeout <= 60.:
             raise ValueError('程序决策时限必须为 0.1 到 60 秒')
         scenarios = tuple(Scenario.load(path) for path in cases)
+        target = args.target if args.target is not None else config.get('target')
         for case in scenarios:
+            case.selected(target)
             if backend == 'sitl' and not case.flight:
                 raise ValueError('PX4 软件在环只适用于空地场景')
             if backend == 'gazebo' and case.flight and not case.gazebo:
@@ -77,12 +80,13 @@ class BatchPlan:
             if len(set(values)) != len(values):
                 raise ValueError('批次中存在重复的算法、种子或场景名')
         program = resolve(args.program, entry='decide')[0] if args.program else None
-        return cls(scenarios, tuple(methods), tuple(seeds), backend, limit, program, localization)
+        return cls(scenarios, tuple(methods), tuple(seeds), backend, limit, program, localization, target)
 
     def describe(self):
         return dict(version=1, backend=self.backend, localization=self.localization, seeds=self.seeds,
                     program_sha256=self.program_digest,
-                    cases=[dict(name=s.name, max_batch=self.max_batch or s.batch) for s in self.cases],
+                    cases=[dict(name=s.name, max_batch=self.max_batch or s.batch,
+                                target=s.selected(self.target)) for s in self.cases],
                     methods=[dict(name=Path(p).stem if p and len(str(p)) != 64 else m, id=digest)
                              for m, p, digest in self.methods],
                     trials=len(self.methods) * len(self.seeds) * len(self.cases))
@@ -99,6 +103,8 @@ class BatchPlan:
         for case, settings in zip(self.cases, spec['cases']):
             print(f"{case.name}　初始任务 {case.sites.name}　定时事件 {len(case.events)} 项"
                   f"　每轮每台最多 {settings['max_batch']} 项")
+            if settings['target']:
+                print('协同目标', settings['target'], '→', case.shared_goal.views[settings['target']])
         for method in spec['methods']:
             suffix = '' if method['name'] == method['id'] else '　SHA-256 ' + method['id']
             print('分配器', method['name'] + suffix)

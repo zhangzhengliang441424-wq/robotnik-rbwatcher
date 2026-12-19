@@ -5,6 +5,7 @@ from pathlib import Path
 import yaml
 from air.plan import identifier, number
 from prepare_station import ROOT
+from shared_goal import SharedGoal
 from station_config import parse_visit
 
 EXPERIMENTS = ROOT / 'practice/experiments'
@@ -43,6 +44,7 @@ class Scenario:
     batch: int
     tick: float
     horizon: float
+    shared_goal: SharedGoal | None = None
 
     @classmethod
     def load(cls, name):
@@ -50,7 +52,8 @@ class Scenario:
         if not source.is_file():
             source = EXPERIMENTS / (identifier(str(name)) + '.yaml')
         source = source.resolve()
-        data = document(source, SCHEMA)
+        data = document(source, SCHEMA, {'shared_goal'})
+        shared = SharedGoal.load(data['shared_goal']) if 'shared_goal' in data else None
         scene = (source.parent / data['scene']).resolve()
         cfg = document(scene, {'map', 'fleet', 'air', 'frame'}, ('air_gazebo',))
         if type(data['version']) is not int or data['version'] != 1 or cfg['frame'] != 'robot_map':
@@ -73,10 +76,18 @@ class Scenario:
                    (scene.parent / cfg['fleet']).resolve(), (source.parent / data['tasks']).resolve(),
                    (scene.parent / cfg['air']).resolve() if cfg['air'] is not None else None,
                    (scene.parent / cfg['air_gazebo']).resolve() if cfg.get('air_gazebo') else None,
-                   tuple(data['events']), batch, tick, horizon)
+                   tuple(data['events']), batch, tick, horizon, shared)
+
+    def selected(self, target):
+        if self.shared_goal:
+            return self.shared_goal.select(target if target is not None else self.shared_goal.default)
+        if target is not None:
+            raise ValueError('此场景没有 shared_goal。可先试试 paired')
+        return None
 
     def configure(self, args):
         args.scenario = self
+        args.target = self.selected(getattr(args, 'target', None))
         args.map, args.station, args.sites = self.grid, self.station, self.sites
         if getattr(args, 'max_batch', None) is None:
             args.max_batch = self.batch
@@ -84,13 +95,17 @@ class Scenario:
 
     def check(self, fleet, plan):
         labels = set(fleet.tasks)
+        reserved = set()
+        if self.shared_goal:
+            self.shared_goal.check(fleet, plan)
+            reserved = {self.shared_goal.air_id(k) for k in self.shared_goal.views}
         for event in self.events:
             data = event['data']
             if event['operation'] == 'add_task':
                 if 'review_of' in data:
                     raise ValueError('Use decide(snapshot) for evidence-dependent reviews')
                 task = parse_visit(data, fleet, plan)
-                if task.id in labels or task.priority not in ('low', 'normal', 'high'):
+                if task.id in labels or task.id in reserved or task.priority not in ('low', 'normal', 'high'):
                     raise ValueError(f'Invalid or repeated scheduled visit {task.id}')
                 labels.add(task.id)
             elif event['operation'] == 'set_priority':

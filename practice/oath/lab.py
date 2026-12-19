@@ -60,6 +60,10 @@ def inspect_case(args):
     print(f'开局任务来自 {scenario.sites.name}')
     for t in fleet.tasks.values():
         print(f'  {t.id}  {SKILLS[t.kind]}  {t.pickup}')
+    if scenario.shared_goal:
+        for task, site in scenario.shared_goal.views.items():
+            suffix = '（本轮选择）' if args.target == task else ''
+            print(f'协同目标 {task} → {site}　{fleet.tasks[task].equipment}{suffix}')
     if plan:
         print(f'空中观测点 {", ".join(plan.sites)}，模型与独立飞控高度 {plan.height:g} m，单架次往返')
         if scenario.gazebo:
@@ -126,6 +130,8 @@ def describe(events, now):
             items = [f"{b['robot']} → {' → '.join(b['tasks'])}（预计 {b['estimated_seconds']:.1f} 秒）"
                      for b in event['batches']]
             lines.append(f"第 {event['round']} 轮分配　" + '，'.join(items))
+        if kind == 'shared_goal':
+            lines.append(f"协同目标 {event['task']}，生成 {event['aerial']} 在 {event['site']} 观测")
         if kind == 'priority':
             lines.append(f"{event['task']} 优先级改为 {event['priority']}")
         if kind == 'algorithm' and event['operation'] == 'add_task':
@@ -236,11 +242,13 @@ def parser_for_lab():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('list', help='查看示例场景与内置算法')
+    target_help = '选择协同目标的地面任务编号，例如 paired --target L01'
     localization_help = 'Gazebo 地面定位。truth 使用仿真真值（默认），amcl 使用激光和里程计估计位置'
     for cmd, help_text in (('inspect', '查看环境与时间表'), ('plan', '预览首轮分配，不发执行命令'),
                            ('run', '执行一轮实验，可按事件单步推进')):
         p = sub.add_parser(cmd, help=help_text)
         p.add_argument('case', help='示例名或自定义 YAML 文件')
+        p.add_argument('--target', help=target_help)
         if cmd == 'inspect':
             p.add_argument('--upstream', type=Path)
             p.add_argument('--seed', type=int, default=42)
@@ -261,6 +269,7 @@ def parser_for_lab():
     batch.add_argument('--seeds', nargs='+', type=int)
     batch.add_argument('--max-batch', type=int, help='覆盖每轮每车任务上限，默认读取各场景 YAML')
     batch.add_argument('--program')
+    batch.add_argument('--target', help=target_help)
     batch.add_argument('--out', type=Path)
     batch.add_argument('--upstream', type=Path)
     batch.add_argument('--decision-timeout', type=float, default=5.)

@@ -110,12 +110,15 @@ def main():
     backend.add_argument('--px4-sitl', type=Path)
     backend.add_argument('--gazebo-engine', choices=['podman', 'docker'])
     parser.add_argument('--scenario')
+    parser.add_argument('--target', help='Shared ground task ID in an enabled simulation scenario')
     parser.set_defaults(max_batch=None)
     args = parser.parse_args()
     if args.scenario:
         from scenario import Scenario
         path = Path(os.environ.get('OATH_CALLER_DIR', '.')) / args.scenario
         Scenario.load(path if path.is_file() else args.scenario).configure(args)
+    elif args.target is not None:
+        parser.error('--target requires a shared-goal scenario')
     elif args.max_batch is None:
         args.max_batch = 1
     validate(args)

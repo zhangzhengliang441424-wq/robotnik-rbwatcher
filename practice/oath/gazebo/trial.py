@@ -33,6 +33,8 @@ def bridge_command(args, raw, air):
     command.extend(['--allocator', args.allocator] if args.allocator else ['--mode', args.mode])
     if args.program:
         command.extend(['--program', args.program])
+    if args.target:
+        command.extend(['--target', args.target])
     return command
 
 
@@ -72,6 +74,8 @@ def drive(args, proc, raw, log, quiet, world):
     platform = json.loads((raw / 'run.json').read_text()).get('platform', {})
     require_platform(platform, args.localization, args.air_plan)
     with pose_probe(world, raw, log, args.localization) as observer:
+        if args.target and state.get('shared_goal', {}).get('task') != args.target:
+            raise RuntimeError('实际协同目标与本轮实验配置不一致')
         control(world, 'start', log)
         follow(args, proc, raw, log, quiet, observer)
         control(world, 'pause', log)
@@ -131,6 +135,10 @@ def trial(args, plan, *, quiet=False):
             finally:
                 if proc:
                     proc.wait(timeout=30)
+    if args.target:
+        goal = json.loads((raw / 'run.json').read_text()).get('shared_goal')
+        if goal != scenario.shared_goal.describe(args.target):
+            raise RuntimeError(f'实际协同目标与计划不同，保留原始记录 {raw}')
     summary = report_positions(raw, args.localization)
     if not quiet:
         for name, values in summary['robots'].items():

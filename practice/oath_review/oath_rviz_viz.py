@@ -354,6 +354,8 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                 text=f"[R1] {spec.text.splitlines()[0]}"))
 
     # 3. Tasks (kind shape + state color + high-priority halo ring)
+    goal = status_msg.get("shared_goal")
+    choosing = goal and not goal["locked"]
     t_mid = 0
     for tid, tinfo in sorted(tasks.items()):
         tx, ty = float(tinfo["pickup"][0]), float(tinfo["pickup"][1])
@@ -375,6 +377,8 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
             )
         )
         t_mid += 1
+        if choosing and tid in goal["views"]:
+            continue
         if priority == "high":
             layers["tasks"].append(
                 MarkerSpec(
@@ -404,6 +408,20 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
             )
         )
         t_mid += 1
+
+    # Shared equipment choice. Show the pair as labels only, not a straight-line flight path.
+    if choosing:
+        for i, (task_id, site) in enumerate(sorted(goal["views"].items())):
+            tx, ty = tasks[task_id]["pickup"]
+            selected = task_id == goal["task"]
+            color = (0.22, 1.0, 0.59, 1.0) if selected else (0.46, 0.81, 1.0, 0.94)
+            layers["tasks"].append(MarkerSpec(
+                "goal_candidates", i, "LINE_STRIP", frame, scale_xyz=(.07 if selected else .035, 0., 0.),
+                color_rgba=color, points=_circle_ring(tx, ty, .75, z=.33)))
+            layers["tasks"].append(MarkerSpec(
+                "goal_views", i, "TEXT_VIEW_FACING", frame, pose_xyz=(tx, ty - 1.10, .48),
+                scale_xyz=(0., 0., .37), color_rgba=color,
+                text=f"{task_id}/{site}"))
 
     # 4. Robots & 5. Assignment order arrows
     latest_bid_by_robot: dict[str, dict[str, Any]] = {}
@@ -443,6 +461,13 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         z = float(rinfo.get("z", 0.)) if air else 0.
         if air and status_msg.get("flight"):
             layers["robots"].extend(aircraft_specs(frame, rinfo, status_msg["flight"], r_color))
+        if choosing:
+            layers["robots"].append(MarkerSpec(
+                "robot_labels", r_mid, "TEXT_VIEW_FACING", frame,
+                pose_xyz=(rx, ry + .78, z + .6), scale_xyz=(0., 0., .31),
+                color_rgba=r_color, text=rid))
+            r_mid += 1
+            continue
         best_bid = latest_bid_by_robot.get(rid)
         bid_note = (
             f"bid C{best_bid['cluster']} g={best_bid['gamma']:.2f} s={best_bid['score']:.1f}"
@@ -516,6 +541,13 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
     ]
     hud_x = min((p[0] for p in all_xy), default=0.0) - 1.5
     hud_y = max((p[1] for p in all_xy), default=0.0) + 2.5
+    if choosing:
+        center = (min(x for x, _ in all_xy) + max(x for x, _ in all_xy)) / 2.
+        layers["hud"].append(MarkerSpec(
+            "goal_choice", 0, "TEXT_VIEW_FACING", frame, pose_xyz=(center, hud_y, 2.2),
+            scale_xyz=(0., 0., .42), color_rgba=(.93, .98, 1., 1.),
+            text=f"PAUSED  |  {goal['task']} + {goal['site']}"))
+        return layers
     counts = metrics.get("task_counts", {})
     dist_map = metrics.get("distance_m", {})
     dist_txt = ", ".join(f"{k}:{v:.1f}m" for k, v in sorted(dist_map.items())) or "0.0m"

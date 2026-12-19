@@ -9,7 +9,8 @@ METHODS = {'oath': 'OATH', 'oath_scarcity': 'OATH 稀缺能力保护',
 SOURCES = {'model': '离线运动模型', 'ros': 'ROS 2', 'replay': '地面回放与 PX4 软件在环',
            'field': '现场'}
 STATES = {'succeeded': '完成', 'failed': '失败', 'interrupted': '中断'}
-SCENARIOS = {'ground': '双车八点巡检', 'air-ground': '空地动态巡检', 'review': '空地接力复检'}
+SCENARIOS = {'ground': '双车八点巡检', 'air-ground': '空地动态巡检', 'review': '空地接力复检',
+             'paired': '同一设备空地协同'}
 
 
 def label(row):

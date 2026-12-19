@@ -48,6 +48,11 @@ class Experiment:
         self.fleet = make_fleet(self.args, self.plan)
         scenario = getattr(self.args, 'scenario', None)
         self.timeline = Timeline(scenario)
+        self.goals = scenario.shared_goal if scenario else None
+        self.target = getattr(self.args, 'target', None)
+        self.selection_locked = False
+        if self.goals and self.source == 'field':
+            raise ValueError('Shared map goals are restricted to simulation')
         if scenario:
             scenario.check(self.fleet, self.plan)
         self.record = RunRecord(directory, self.source)
@@ -88,6 +93,9 @@ class Experiment:
                           if k not in ('time', 'result', 'token', 'ready')})
             robot.setdefault('phase', 'unknown')
             robot['trail_xyz'] = list(self.trail)
+        if self.goals:
+            state['shared_goal'] = dict(**self.goals.describe(self.target), views=self.goals.views,
+                                        locked=self.selection_locked)
         if self.program:
             state['algorithm'] = self.program.status()
         if self.allocator:
@@ -113,9 +121,17 @@ class Experiment:
             graph = fleet.graph
             return dict(nodes=graph.points if graph else [], edges=graph.edges if graph else [],
                         revision=getattr(graph, 'revision', 0), frame='robot_map', obstacles=self.obstacles)
-        if operation in ('start', 'resume', 'pause'):
+        if operation == 'select_target':
+            if not self.goals or self.selection_locked or not fleet.paused or self.source == 'field':
+                raise ValueError('只能在协同选点仿真首次开始前修改目标')
+            self.target = self.goals.resolve(data, fleet)
+            fleet.events.append(dict(event='target_selected', **self.goals.describe(self.target)))
+        elif operation in ('start', 'resume', 'pause'):
             if self.allocation_error and operation != 'pause':
                 raise ValueError('Restart with a valid allocator')
+            if self.goals and not self.selection_locked and operation != 'pause':
+                self.goals.activate(self, self.target)
+                self.selection_locked = True
             fleet.paused = operation == 'pause'
             fleet.events.append(dict(event=operation))
         elif operation in ('add_task', 'set_priority', 'cancel_visit', 'offline', 'online', 'fail_task'):

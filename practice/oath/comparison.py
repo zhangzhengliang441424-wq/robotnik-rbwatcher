@@ -30,6 +30,8 @@ def measure(directory):
     controls = {k: config[k] for k in ('source', 'seed', 'hashes', 'max_batch', 'program_sha256', 'flight')}
     controls.update({k: config.get(k) for k in ('platform', 'nav_timeout_s', 'decision_timeout_s', 'upstream')})
     controls['simulator_sha256'] = config.get('simulator_sha256')
+    if 'shared_goal' in config:
+        controls['shared_goal'] = config['shared_goal']
     controls['software'] = {k: v for k, v in config.get('software', {}).items() if k != 'commit'}
     controls['tasks'] = {name: {k: v for k, v in t.items() if k != 'state'}
                          for name, t in state['tasks'].items()}
@@ -144,7 +146,7 @@ def batch(args, execute, default_output):
                                   program=args.program, upstream=args.upstream, backend=plan.backend,
                                   allocator=allocator, mode=mode if not allocator else 'oath',
                                   step=False, decision_timeout=args.decision_timeout, nav_timeout=420.,
-                                  max_batch=plan.max_batch, localization=plan.localization)
+                                  max_batch=plan.max_batch, localization=plan.localization, target=plan.target)
                 try:
                     result = execute(trial, quiet=True)
                     row = measure(result)
