@@ -14,7 +14,9 @@ from time import monotonic, sleep
 REPO = Path(__file__).resolve().parents[2]
 PRACTICE = REPO / 'practice'
 sys.path.insert(0, str(PRACTICE / 'oath_review'))
-from run_gazebo_mode import ENGINE, run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group
+from run_gazebo_mode import (
+    DEFAULT_MAP, DEFAULT_SITES, ENGINE, run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group,
+)
 from summarize_gazebo_bench import summarize_mode
 from inspection import ALLOCATION_MODES
 
@@ -96,6 +98,8 @@ def run_trial(args):
     output.mkdir(parents=True, exist_ok=False)
     profile = (['truth_map_tf:=true', 'long_routes:=true', 'rviz:=false'] if args.demo
                else ['truth_map_tf:=false', 'long_routes:=true'])
+    if args.headless:
+        profile.extend(['gui:=false', 'rviz:=false'])
     (output / 'trial.json').write_text(json.dumps(dict(
         mode=args.mode, sites=str(args.sites.resolve()), map=str(args.map.resolve()),
         profile=profile, max_batch=1, timeout_wall_s=args.timeout,
@@ -222,7 +226,7 @@ done
     blocked = [tid for tid, task in state['tasks'].items() if task['state'] == 'blocked']
     failed = [tid for tid, task in state['tasks'].items() if task['state'] == 'failed']
     if outcome == 'terminal':
-        check = run_cmd([sys.executable, str(PRACTICE / 'oath/check_live.py'), str(output),
+        check = run_cmd([sys.executable, str(PRACTICE / 'oath/check_live.py'), str(run_dir),
                          '--blocked', *blocked, '--failed', *failed], timeout=40)
         (output / 'verification.log').write_text(check.stdout + check.stderr)
         if check.returncode:
@@ -254,14 +258,20 @@ done
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--demo', action='store_true', help='Open the live OATH inspection map')
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument('--demo', action='store_true', help='Open the live OATH inspection map using truth TF')
+    display.add_argument('--headless', action='store_true', help='Run AMCL without Gazebo GUI or RViz')
     parser.add_argument('--mode', choices=ALLOCATION_MODES, default='oath')
-    parser.add_argument('--sites', type=Path, required=True)
-    parser.add_argument('--map', type=Path, required=True)
+    parser.add_argument('--sites', type=Path, default=Path(os.getenv('OATH_SITES', DEFAULT_SITES)))
+    parser.add_argument('--map', type=Path, default=Path(os.getenv('OATH_MAP', DEFAULT_MAP)))
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--timeout', type=float, default=420)
     parser.add_argument('--nav-timeout', type=float, default=420)
     args = parser.parse_args()
+    if not args.sites.is_file() or not args.map.is_file():
+        parser.error(f'找不到点位 {args.sites} 或地图 {args.map}。请先运行 bash robotnik.sh oath-setup')
+    if not args.out.resolve().is_relative_to(PRACTICE):
+        parser.error('结果目录需在共享的 practice/ 内，如 practice/results/amcl-01')
     if args.timeout <= 0 or args.nav_timeout <= 0:
         parser.error('Timeouts must be positive')
     return 0 if run_trial(args)['passed'] else 1

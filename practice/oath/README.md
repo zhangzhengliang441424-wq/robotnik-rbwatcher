@@ -6,11 +6,13 @@
 
 ## 给老师现场演示
 
-在 VS Code 打开仓库根目录 `robotnik-rbwatcher`，选择“终端 → 新建终端”，运行一条命令。
+先按[分步指南](../../docs/EXPERIMENT_GUIDE.md)准备 Python 环境和仿真镜像（`bash robotnik.sh oath-setup`、`bash robotnik.sh build`）。在有图形桌面的机器上打开仓库根目录，选择“终端 → 新建终端”，运行以下命令。
 
 ```bash
 bash 演示.sh
 ```
+
+默认优先使用项目内的 `.run/oath-env`，也兼容旧版 `../references/oath-env`。地图优先沿用已有的对齐快照，找不到时改用 `.run/oath/occupancy.npz`。需要指定时设置 `OATH_PYTHON` 和 `OATH_MAP`。
 
 课堂演示使用 Gazebo 真值定位，展示重点是 OATH 任务分配。保持终端打开。先看 **Gazebo Sim** 里的两台巡检车，再用 **Alt+Tab** 切到 **OATH 双车巡检** 地图。地图上的 P01 至 P08 是本轮的八个任务点，一号车和二号车协作拍照，P03、P06 的激光扫描由二号车完成。终端每隔一段时间显示完成数。
 
@@ -162,20 +164,18 @@ out="practice/results/oath-scarcity-$(date +%Y%m%d-%H%M%S)"
 在 VS Code 打开仓库根目录。从集成终端运行以下命令。试验脚本冷启动双车平台、检查两套 AMCL 及其 TF 发布状态、执行一轮巡检，并在试验结束时关闭平台。
 
 ```bash
-v="$(realpath ../references/oath-env)/bin/python"
+v=.run/oath-env/bin/python
 out="practice/results/oath-amcl-$(date +%Y%m%d-%H%M%S)"
-"$v" -u practice/oath/measure_amcl.py \
+"$v" -u practice/oath/measure_amcl.py --headless \
   --sites practice/oath/fixtures/station-eight.csv \
-  --map practice/results/oath-station-roadmap-aligned/occupancy.npz \
-  --out "$out/eight"
+  --map .run/oath/occupancy.npz --out "$out/eight" --timeout 1200
 
-long="practice/results/oath-station-roadmap-aligned"
-"$v" -u practice/oath/measure_amcl.py \
-  --sites "$long/targets.csv" --map "$long/occupancy.npz" \
-  --out "$out/twelve" --timeout 600
+"$v" -u practice/oath/measure_amcl.py --headless \
+  --sites practice/oath/fixtures/station-twelve-offline.csv \
+  --map .run/oath/occupancy.npz --out "$out/twelve" --timeout 1200
 ```
 
-运行使用 `truth_map_tf:=false long_routes:=true`。 `localization.csv` 记录只读的 Gazebo 实际位置、AMCL 输出与导航所用地图 TF。 `summary.json` 中 Gazebo 行驶里程取自实际位置逐段积分。定位误差分位数只用时间戳相差不超过 0.20 秒的样本。 `trajectory.csv` 则是原调度器使用的地图 TF 轨迹，估计误差和跳变也会影响其累计里程。
+两条命令分别运行八点和十二点实验，可以单独运行。需要图形界面时去掉 `--headless`。运行使用 `truth_map_tf:=false long_routes:=true`。 `localization.csv` 记录只读的 Gazebo 实际位置、AMCL 输出与导航所用地图 TF。 `summary.json` 中 Gazebo 行驶里程取自实际位置逐段积分。定位误差分位数只用时间戳相差不超过 0.20 秒的样本。 `trajectory.csv` 则是原调度器使用的地图 TF 轨迹，估计误差和跳变也会影响其累计里程。
 
 `attempt_positions.csv` 用时间戳最接近执行终态的 Gazebo 位姿计算实际到点误差与 TF 偏差。试验时限内未全数完成时保留任务状态、轨迹、执行日志及已完成的采样文件，命令返回非零。
 
