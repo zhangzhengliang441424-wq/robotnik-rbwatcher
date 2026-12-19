@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from air.plan import FlightPlan
 from allocation_api import cost_table
-from batch_plan import BACKENDS
+from batch_plan import BACKENDS, LOCALIZATIONS, localization_for
 from demo import Replay
 from inspection import ALLOCATION_MODES
 from live import session_args, validate
@@ -34,12 +34,14 @@ def setup(args):
     args.upstream = args.upstream or Path(os.getenv('OATH_UPSTREAM', CACHE))
     args.out = args.out or output_name(args.command)
     validate(args)
-    gazebo = getattr(args, 'backend', None) == 'gazebo'
+    backend = getattr(args, 'backend', None)
+    args.localization = localization_for(backend, getattr(args, 'localization', None))
+    gazebo = backend == 'gazebo'
     if gazebo:
         if scenario.flight and not scenario.gazebo:
             raise ValueError('空地场景需要 air_gazebo 飞行计划')
         args.air_plan = scenario.gazebo
-    if getattr(args, 'backend', None) == 'sitl' and not scenario.flight:
+    if backend == 'sitl' and not scenario.flight:
         raise ValueError('PX4 软件在环只适用于空地场景')
     plan = FlightPlan.load(args.air_plan, 'gazebo' if gazebo else 'sitl') if args.air_plan else None
     return scenario, plan
@@ -234,6 +236,7 @@ def parser_for_lab():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('list', help='查看示例场景与内置算法')
+    localization_help = 'Gazebo 地面定位。truth 使用仿真真值（默认），amcl 使用激光和里程计估计位置'
     for cmd, help_text in (('inspect', '查看环境与时间表'), ('plan', '预览首轮分配，不发执行命令'),
                            ('run', '执行一轮实验，可按事件单步推进')):
         p = sub.add_parser(cmd, help=help_text)
@@ -248,6 +251,7 @@ def parser_for_lab():
                            help='选择执行环境。plan 只读取对应配置，不启动仿真')
         if cmd == 'run':
             p.add_argument('--step', action='store_true', help='每次任务变化后暂停，仅离线模型')
+            p.add_argument('--localization', choices=LOCALIZATIONS, help=localization_help)
     batch = sub.add_parser('batch', help='批量对照，可组合多个场景、算法和种子')
     batch.add_argument('cases', nargs='*', help='一个或多个场景名，也可改用 --config')
     batch.add_argument('--config', type=Path, help='批次 YAML。命令行指定的种子、算法、后端和派单上限优先')
@@ -261,6 +265,7 @@ def parser_for_lab():
     batch.add_argument('--upstream', type=Path)
     batch.add_argument('--decision-timeout', type=float, default=5.)
     batch.add_argument('--backend', choices=BACKENDS)
+    batch.add_argument('--localization', choices=LOCALIZATIONS, help=localization_help)
     replay = sub.add_parser('trace', help='按派单顺序只读回看已保存的实验')
     replay.add_argument('folder', type=Path)
     view = replay.add_mutually_exclusive_group()

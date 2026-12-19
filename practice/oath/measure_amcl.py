@@ -2,11 +2,9 @@
 import argparse
 import csv
 import json
-from math import hypot
 import os
 from pathlib import Path
 import shutil
-from statistics import median, quantiles
 import subprocess
 import sys
 from time import monotonic, sleep
@@ -18,71 +16,10 @@ from run_gazebo_mode import (
     DEFAULT_MAP, DEFAULT_SITES, ENGINE, run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group,
 )
 from summarize_gazebo_bench import summarize_mode
+from gazebo.localization import ROBOTS, summarize_localization, write_attempt_positions
 from inspection import ALLOCATION_MODES
 
 TERMINAL = {'completed', 'failed', 'blocked', 'impossible'}
-ROBOTS = ('robot', 'robot_2')
-
-
-def summarize_localization(run, events, elapsed_sim_s=None):
-    """Compare aligned estimates and integrate observed Gazebo motion during the mission."""
-    starts = [event['sim_s'] for event in events if event['event'] == 'executing']
-    stops = [event['sim_s'] for event in events
-             if event['event'] in ('succeeded', 'failed', 'interrupted')]
-    if not starts or (not stops and elapsed_sim_s is None):
-        return {}
-    start = min(starts)
-    stop = start + elapsed_sim_s if elapsed_sim_s is not None else max(stops)
-    with (run / 'localization.csv').open() as stream:
-        rows = list(csv.DictReader(stream))
-    report = {}
-    for name in ROBOTS:
-        samples = [row for row in rows if row['robot'] == name
-                   and start <= float(row['sim_s']) <= stop]
-        aligned = [float(row['error_m']) for row in samples
-                   if abs(float(row['sim_s']) - float(row['tf_sim_s'])) <= .20]
-        pairs = list(zip(samples, samples[1:]))
-        motion = sum(hypot(float(a['truth_x']) - float(b['truth_x']),
-                           float(a['truth_y']) - float(b['truth_y'])) for a, b in pairs)
-        report[name] = dict(gazebo_distance_m=motion, samples=len(samples),
-                            aligned_samples=len(aligned),
-                            max_sample_gap_s=max(
-                                (float(b['sim_s']) - float(a['sim_s']) for a, b in pairs),
-                                default=None),
-                            median_error_m=median(aligned) if aligned else None,
-                            p95_error_m=(quantiles(aligned, n=20, method='inclusive')[-1]
-                                         if len(aligned) > 1 else None),
-                            max_error_m=max(aligned, default=None))
-    return report
-
-
-def write_attempt_positions(run, tasks, events):
-    """Attach the nearest Gazebo pose to each terminal execution event."""
-    with (run / 'localization.csv').open() as stream:
-        poses = {name: [] for name in ROBOTS}
-        for row in csv.DictReader(stream):
-            poses[row['robot']].append(row)
-    starts = {event['token']: event['sim_s'] for event in events if event['event'] == 'executing'}
-    with (run / 'attempt_positions.csv').open('w', newline='') as stream:
-        writer = csv.writer(stream)
-        writer.writerow(('task', 'robot', 'outcome', 'token', 'start_sim_s', 'end_sim_s',
-                         'sample_sim_s', 'sample_age_s', 'goal_x', 'goal_y',
-                         'gazebo_x', 'gazebo_y', 'distance_to_goal_m', 'tf_error_m'))
-        for event in events:
-            if event['event'] not in ('succeeded', 'failed', 'interrupted'):
-                continue
-            task, robot, stamp = event['task'], event['robot'], event['sim_s']
-            goal = tasks[task]['pickup']
-            position = min(poses[robot], key=lambda row: abs(float(row['sim_s']) - stamp),
-                           default=None)
-            fields = [task, robot, event['event'], event['token'], starts[event['token']], stamp]
-            if position is None or abs(float(position['sim_s']) - stamp) > .20:
-                writer.writerow([*fields, '', '', *goal, '', '', '', ''])
-                continue
-            actual = float(position['truth_x']), float(position['truth_y'])
-            writer.writerow([*fields, position['sim_s'], abs(float(position['sim_s']) - stamp),
-                             *goal, *actual, hypot(actual[0] - goal[0], actual[1] - goal[1]),
-                             position['error_m']])
 
 
 def checked(command, log, timeout=30):

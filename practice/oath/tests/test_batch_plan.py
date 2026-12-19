@@ -25,6 +25,24 @@ class BatchPlanTests(unittest.TestCase):
         self.assertEqual(plan.describe()['trials'], 12)
         self.assertEqual(BatchPlan.load(self.args('ground')).seeds, (42,))
 
+    def test_gazebo_localization_in_file_and_overrides(self):
+        self.assertIsNone(BatchPlan.load(self.args('ground')).localization)
+        self.assertEqual(BatchPlan.load(self.args('ground', '--backend', 'gazebo')).localization, 'truth')
+        with TemporaryDirectory() as path:
+            config = Path(path) / 'bench.yaml'
+            text = (f'version: 1\ncases: [{EXPERIMENTS / "ground.yaml"}]\nmodes: [oath]\n'
+                    'seeds: [42]\nbackend: gazebo\nlocalization: amcl\n')
+            config.write_text(text)
+            plan = BatchPlan.load(self.args('--config', config))
+            self.assertEqual(plan.describe()['localization'], 'amcl')
+            override = BatchPlan.load(self.args('--config', config, '--localization', 'truth'))
+            self.assertEqual(override.localization, 'truth')
+            with self.assertRaisesRegex(ValueError, 'Gazebo'):
+                BatchPlan.load(self.args('--config', config, '--backend', 'model'))
+            config.write_text(text.replace('amcl', 'typo'))
+            with self.assertRaisesRegex(ValueError, 'Gazebo'):
+                BatchPlan.load(self.args('--config', config))
+
     def test_preview_overrides_file_and_never_imports_plugin(self):
         with TemporaryDirectory() as path:
             allocator = Path(path) / 'mock.py'

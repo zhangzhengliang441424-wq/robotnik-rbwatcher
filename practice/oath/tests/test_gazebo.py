@@ -1,13 +1,16 @@
 """The tests run no containers, connect to no vehicles and read only archived simulation data."""
+import csv
 import json
 import unittest
 from pathlib import Path
+from shutil import copytree, ignore_patterns
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from check_live import audit
 from gazebo.lifecycle import LABEL, FleetWorld, owner
+from gazebo.localization import observed, report_positions, require_platform
 from gazebo.trial import bridge_command, completed
 from lab import parser_for_lab, setup
 from program import Program
@@ -69,6 +72,72 @@ class WorkshopTests(unittest.TestCase):
             self.assertEqual(command[2], expected)
             for key, value in (('--seed', '57'), ('--max-batch', '2'), ('--mode', 'oath_scarcity')):
                 self.assertEqual(command[command.index(key) + 1], value)
+
+    def test_ground_localization_requires_matching_simulation_before_start(self):
+        args = parser_for_lab().parse_args(['run', 'ground', '--localization', 'amcl'])
+        with self.assertRaisesRegex(ValueError, 'Gazebo'):
+            setup(args)
+        for name, air in [('ground', False), ('air-ground', True)]:
+            args = parser_for_lab().parse_args(['run', name, '--backend', 'gazebo', '--localization', 'amcl'])
+            _, plan = setup(args)
+            platform = dict(simulation=True, truth_map_tf=False, long_routes=True, px4=air)
+            require_platform(platform, args.localization, plan)
+            for key in platform:
+                with self.subTest(key=key, air=air), self.assertRaisesRegex(RuntimeError, '配置不匹配'):
+                    require_platform({**platform, key: not platform[key]}, args.localization, plan)
+            with self.assertRaises(RuntimeError):
+                require_platform(platform, 'truth', plan)
+
+    def test_ground_probe_aligns_samples_and_excludes_aircraft(self):
+        with TemporaryDirectory() as path:
+            raw = Path(path)
+            samples = raw / 'localization.csv'
+            samples.write_text('sim_s,robot,truth_x,truth_y,tf_sim_s,error_m,amcl_sim_s\n'
+                               '1,robot,0,0,1,.2,.9\n2,robot,3,4,2,.4,1.9\n'
+                               '3,robot,3,4,1,200,2.9\n1,robot_2,0,0,1,.1,\n')
+            self.assertTrue(observed(samples, 'truth'))
+            self.assertFalse(observed(samples, 'amcl'))
+            with samples.open('a') as stream:
+                stream.write('2,robot_2,0,0,2,.1,1.9\n')
+            self.assertTrue(observed(samples, 'amcl'))
+            events = [dict(robot=r, task=t, token=t, event=e, sim_s=s)
+                      for r, t in [('robot', 'G08'), ('uav_1', 'A08')]
+                      for e, s in [('executing', 1.), ('succeeded', 3.)]]
+            (raw / 'events.jsonl').write_text('\n'.join(map(json.dumps, events)))
+            (raw / 'status.json').write_text(json.dumps(dict(tasks=dict(G08=dict(pickup=[3., 5.])))))
+            report = report_positions(raw, 'amcl')
+            self.assertEqual(report, json.loads((raw / 'localization.json').read_text()))
+            robot = report['robots']['robot']
+            self.assertEqual(robot['gazebo_distance_m'], 5.)
+            self.assertEqual(robot['aligned_samples'], 2)
+            self.assertEqual(robot['max_error_m'], .4)
+            self.assertEqual(robot['amcl_updates'], 3)
+            with (raw / 'attempt_positions.csv').open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual([row['task'] for row in rows], ['G08'])
+            self.assertEqual(rows[0]['distance_to_goal_m'], '1.0')
+            self.assertEqual(rows[0]['tf_error_m'], '')
+
+    def test_audit_recomputes_pose_metrics_and_confirms_tf_mode(self):
+        with TemporaryDirectory() as path:
+            raw = Path(path) / 'raw'
+            copytree(SAMPLE, raw, ignore=ignore_patterns('archive.json'))
+            config = json.loads((raw / 'run.json').read_text())
+            config['platform'] = dict(simulation=True, truth_map_tf=False)
+            (raw / 'run.json').write_text(json.dumps(config))
+            samples = raw / 'localization.csv'
+            samples.write_text('sim_s,robot,truth_x,truth_y,tf_sim_s,error_m,amcl_sim_s\n'
+                               '60,robot,0,0,60,.2,60\n61,robot,3,4,61,.4,61\n'
+                               '60,robot_2,1,0,60,.2,60\n')
+            summary = report_positions(raw, 'amcl')
+            self.assertEqual(audit(raw, write=False)['localization'], summary)
+            report_positions(raw, 'truth')
+            with self.assertRaisesRegex(ValueError, 'Localization'):
+                audit(raw, write=False)
+            report_positions(raw, 'amcl')
+            samples.write_text(samples.read_text().replace('61,.4', '61,.8'))
+            with self.assertRaisesRegex(ValueError, 'Localization'):
+                audit(raw, write=False)
 
     def test_program_waits_for_post_completion_decisions(self):
         state = dict(metrics=dict(finish_s=17.), algorithm=dict(decisions=9))

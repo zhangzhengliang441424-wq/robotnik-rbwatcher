@@ -57,6 +57,12 @@ bash robotnik.sh lab batch air-ground --backend gazebo \
 
 批跑输出目录含每轮的独立日志、归档和汇总报告。失败时保留原始记录和错误，先查 `*.log`、`status.json`、`flight/gazebo/px4.log`，再换新目录重跑。不支持在飞行中按回车暂停仿真，使用 `trace --step` 做事后分析。
 
+### 小车用哪种定位
+
+`lab run` 和 `lab batch` 可加 `--localization amcl` 切换地面定位。默认 `truth` 把 Gazebo 真值位置提供给导航。两种设置都先确认双车位姿、仿真时钟和平台配置，AMCL 还要收到两车定位估计。额外的只读进程记录 Gazebo 位姿和地图 TF，定位结果不改变 PX4 的飞行坐标。参见[定位对照实验](EXPERIMENT_GUIDE.md#单独验证小车的定位)。
+
+每轮保留 `localization.csv`、`localization.json` 和 `attempt_positions.csv`。`lab check` 根据原始位姿和任务事件重新计算定位统计。两次定位时间相差超过 0.20 秒的样本不计算定位误差。汇总表中的 `ground_m` 来自调度器接收的定位轨迹，`gazebo_ground_m` 来自场景中的真实轨迹，采样频率和起止点也可能影响两者之差。`worst_ground_p95_m` 是两台车各自第 95 百分位定位误差中的较大者。
+
 ### 自己控制实验的开始与结束
 
 **第一步**，启动场景。为了把定位误差与分配算法分开，这里先用仿真真值定位。无桌面的电脑在行尾加 `gui:=false rviz:=false`。

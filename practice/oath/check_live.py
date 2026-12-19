@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from air.evidence import verify_proof
 from air.plan import AERIAL, AIRCRAFT, FlightPlan, identifier
+from gazebo.localization import position_summary
 from model_air import check_model
 from records import INPUT_FILES, artifact, check_ground
 from records import check_sample as check_sample
@@ -130,6 +131,15 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
     report = dict(tasks=len(tasks), completed=len(completed), blocked=list(blocked), failed=list(failed),
                   concurrent_dispatches=async_dispatches, event_counts=dict(counts), source=source,
                   flights=flights)
+    if (run / 'localization.json').is_file():
+        platform = manifest.get('platform', {})
+        require(source == 'ros' and platform.get('simulation') is True
+                and type(platform.get('truth_map_tf')) is bool, 'Missing simulation localization profile')
+        actual = 'truth' if platform['truth_map_tf'] else 'amcl'
+        summary = position_summary(run, events, actual)
+        require(summary == json.loads((run / 'localization.json').read_text()),
+                'Localization metrics do not match the recorded poses and platform')
+        report['localization'] = summary
     if not write:
         return report
     with (run / 'checked-tasks.csv').open('w', newline='') as stream:

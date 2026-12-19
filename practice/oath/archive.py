@@ -20,7 +20,8 @@ def archive(directory, destination):
         bundle = Path(scratch) / 'experiment'
         bundle.mkdir()
         for name in ('run.json', 'allocator.py', 'algorithm.py', *INPUT_FILES.values(),
-                     'flight/revision', 'flight/simulator.json'):
+                     'flight/revision', 'flight/simulator.json', 'localization.csv', 'localization.json',
+                     'attempt_positions.csv'):
             src = run / name
             if src.is_file():
                 if not src.resolve().is_relative_to(run):

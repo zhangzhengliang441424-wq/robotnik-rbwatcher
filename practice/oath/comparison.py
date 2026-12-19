@@ -35,6 +35,15 @@ def measure(directory):
                          for name, t in state['tasks'].items()}
     cohort = fingerprint({k: v for k, v in controls.items() if k != 'seed'})
     method = config.get('allocator_sha256') or config['mode']
+    localization = {}
+    if 'localization' in report:
+        stats = report['localization']
+        cars = list(stats['robots'].values())
+        errors = [r['p95_error_m'] for r in cars if r['p95_error_m'] is not None]
+        localization = dict(localization=stats['localization'],
+                            gazebo_ground_m=round(sum(r['gazebo_distance_m'] for r in cars), 4),
+                            worst_ground_p95_m=round(max(errors), 4) if len(errors) == len(cars) and cars else None,
+                            aligned_samples=sum(r['aligned_samples'] for r in cars))
     return dict(scenario=config.get('scenario') or 'custom', seed=config['seed'], backend=config['source'],
                 group=fingerprint(controls), cohort=cohort, flight=config['flight'], algorithm=method,
                 verified=True, completed=report['completed'],
@@ -46,7 +55,7 @@ def measure(directory):
                 interruptions=report['event_counts'].get('interrupted', 0),
                 failures=metrics['execution_failures'], reassignments=metrics['reassignments'],
                 rounds=len(durations), mean_allocation_ms=round(mean(durations), 4),
-                max_allocation_ms=round(max(durations), 4), run=run.name, error='')
+                max_allocation_ms=round(max(durations), 4), run=run.name, error='', **localization)
 
 
 def save(rows, folder):
@@ -135,7 +144,7 @@ def batch(args, execute, default_output):
                                   program=args.program, upstream=args.upstream, backend=plan.backend,
                                   allocator=allocator, mode=mode if not allocator else 'oath',
                                   step=False, decision_timeout=args.decision_timeout, nav_timeout=420.,
-                                  max_batch=plan.max_batch)
+                                  max_batch=plan.max_batch, localization=plan.localization)
                 try:
                     result = execute(trial, quiet=True)
                     row = measure(result)

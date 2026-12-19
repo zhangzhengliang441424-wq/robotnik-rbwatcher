@@ -102,11 +102,20 @@ def render(rows, paths, output, summaries=()):
     for group, trials in groups.items():
         head = trials[0][0]
         entries, charts = [], []
+        has_poses = any('localization' in row for row, _ in trials)
+        pose_header = '<th>真值里程 / 米</th><th>两车中较大的定位 P95 / 米</th>' if has_poses else ''
         longest = max(max(r['sim_s'] for r, _ in trials), .001)
         for row, path in sorted(trials, key=lambda item: item[0]['sim_s']):
             size = 100 * row['sim_s'] / longest
+            poses = ''
+            if has_poses:
+                error = row.get('worst_ground_p95_m')
+                distance = row.get('gazebo_ground_m')
+                truth = '—' if distance is None else f'{distance:.2f}'
+                p95 = '—' if error is None else f'{error:.3f}'
+                poses = f'<td>{truth}</td><td>{p95}</td>'
             entries.append(f"""<tr><th>{label(row)}</th><td>{row['completed']}/{row['total']}</td>
-<td class="bar" style="--size:{size:.3f}%">{row['sim_s']:.2f}</td><td>{row['ground_m']:.2f}</td>
+<td class="bar" style="--size:{size:.3f}%">{row['sim_s']:.2f}</td><td>{row['ground_m']:.2f}</td>{poses}
 <td>{row['sorties']}</td><td>{row['interruptions']} / {row['failures']}</td>
 <td>{row['mean_allocation_ms']:.2f}</td></tr>""")
             charts.append(timeline(path, row))
@@ -115,10 +124,12 @@ def render(rows, paths, output, summaries=()):
             environment += ' 与 PX4 共用 Gazebo'
         elif head.get('flight') == 'sitl' and head['backend'] == 'ros':
             environment += ' 与独立 PX4 SIH'
+        if head.get('localization'):
+            environment += '　·　AMCL 定位' if head['localization'] == 'amcl' else '　·　真值定位'
         sections.append(f"""<section id="run-{escape(group)}"><p class="meta">{escape(environment)}　·　种子 {head['seed']}</p>
 <h2>{escape(SCENARIOS.get(head['scenario'], head['scenario']))}</h2>
 <div class="scroll"><table><thead><tr><th>算法</th><th>完成</th><th>场景用时 / 秒</th>
-<th>地面合计 / 米</th><th>架次</th><th>中断 / 失败</th><th>平均分配 / 毫秒</th></tr></thead>
+<th>地面合计 / 米</th>{pose_header}<th>架次</th><th>中断 / 失败</th><th>平均分配 / 毫秒</th></tr></thead>
 <tbody>{''.join(entries)}</tbody></table></div>{''.join(charts)}</section>""")
     if failures:
         sections.append(f'<section><h2>未通过核验</h2><ul>{"".join(failures)}</ul></section>')

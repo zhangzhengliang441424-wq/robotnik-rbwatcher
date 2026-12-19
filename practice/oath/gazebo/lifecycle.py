@@ -61,8 +61,10 @@ class FleetWorld:
             raise
 
     def require_owner(self):
-        if not owner(self.engine, self.token):
+        identifier = owner(self.engine, self.token)
+        if not identifier:
             raise RuntimeError('无法确认本轮容器归属，不发送任务')
+        return identifier
 
     def close(self):
         if not self.token:

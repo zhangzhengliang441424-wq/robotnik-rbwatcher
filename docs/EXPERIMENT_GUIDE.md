@@ -187,6 +187,25 @@ bash robotnik.sh lab batch ground air-ground \
 
 如果打算研究对路网采样的敏感性，可以参考 [20 组种子配置](../practice/experiments/batches/roadmap-seeds.yaml) 和 [160 轮结果](PLATFORM_RESULTS.md)。保留场景和任务不变，先按种子配对再计算时间差与距离差。
 
+### 单独验证小车的定位
+
+先按 [Gazebo 准备步骤](PX4.md) 安装仿真。想知道结果受定位误差影响多大，先用相同的场景、种子和算法运行两轮。第一轮小车直接用仿真位置，第二轮让 AMCL 根据激光、地图和里程计估计位置。两轮都能看见真值作为评估依据，第二轮不会把它交给导航。
+
+```bash
+bash robotnik.sh lab run ground --backend gazebo --localization truth --seed 42 --out practice/results/ground-truth-01
+bash robotnik.sh lab run ground --backend gazebo --localization amcl --seed 42 --out practice/results/ground-amcl-01
+```
+
+打开每轮的 `localization.json`。先看 `aligned_samples` 有多少时间对齐的记录，再看 `p95_error_m`。例如 0.30 表示约 95% 的对齐样本误差不超过 30 厘米。再打开 `attempt_positions.csv`，看每项地面任务结束时实际离目标还有多远。空白表示没有足够接近的观测，不要填成零。无人机的三维误差在 `audit.json` 的 `flights` 中单独记录。
+
+只在固定定位方式内排名。例如想比较三种算法在 AMCL 下的表现，先预览，再去掉 `--dry-run` 执行。
+
+```bash
+bash robotnik.sh lab batch ground --backend gazebo --localization amcl --seeds 42 --dry-run
+```
+
+也能在批次 YAML 里设 `backend: gazebo` 和 `localization: amcl`。未指定时 Gazebo 使用 `truth`。离线模型和独立飞控不运行地面导航，不能使用 `--localization`。
+
 ## 7. 创建自己的实验
 
 复制 [air-ground.yaml](../practice/experiments/air-ground.yaml) 到同目录，例如 `my-shift.yaml`。把 `name` 改成 `my-shift`，把二号车的恢复时间从 8 改成 9 秒，保持事件按时间升序，其余参数不变。
