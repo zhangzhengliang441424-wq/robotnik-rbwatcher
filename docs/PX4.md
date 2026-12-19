@@ -63,6 +63,8 @@ bash robotnik.sh lab batch air-ground --backend gazebo \
 
 `lab run` 和 `lab batch` 可加 `--localization amcl` 切换地面定位。默认 `truth` 把 Gazebo 真值位置提供给导航。两种设置都先确认双车位姿、仿真时钟和平台配置，AMCL 还要收到两车定位估计。额外的只读进程记录 Gazebo 位姿和地图 TF，定位结果不改变 PX4 的飞行坐标。参见[定位对照实验](EXPERIMENT_GUIDE.md#单独验证小车的定位)。
 
+小车的到点规则独立选择。`lab` 的 `--arrival position` 是默认值，Nav2 位置容差 0.30 米，规划器目标容差 0.15 米，无车头要求。`--arrival pose` 要求 0.20 米与 0.18 弧度，规划器目标容差 0 米。它们不改变空中到点条件。手工 `start fleet` 可指定 `arrival_check:=position` 或 `arrival_check:=pose`。手工启动省略参数时沿用旧演示的 `auto`，长路线仿真使用真值时只检查位置，使用 AMCL 时还检查车头，普通课堂短路线保留原配置。
+
 每轮保留 `localization.csv`、`localization.json` 和 `attempt_positions.csv`。`lab check` 根据原始位姿和任务事件重新计算定位统计。两次定位时间相差超过 0.20 秒的样本不计算定位误差。汇总表中的 `ground_m` 来自调度器接收的定位轨迹，`gazebo_ground_m` 来自场景中的真实轨迹，采样频率和起止点也可能影响两者之差。`worst_ground_p95_m` 是两台车各自第 95 百分位定位误差中的较大者。
 
 ### 自己控制实验的开始与结束

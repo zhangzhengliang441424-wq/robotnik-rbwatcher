@@ -37,6 +37,8 @@ def main():
         shutil.copyfile(CACHE / 'occupancy.npz', fixture / 'occupancy.npz')
         shutil.copyfile(HERE / 'fixtures' / (name + '.csv'), fixture / 'targets.csv')
     run(HERE / 'test_inspection.py', out / 'station-eight', upstream)
+    run(HERE.parent / 'oath_review/test_rviz_viz.py', '--export', out / 'rviz-input.json',
+        '--out', out / 'rviz.json')
     run(HERE.parent / 'oath_review/test_oath_dynamic.py', '--upstream', upstream, '--roadmap-dir',
         out / 'station-twelve-offline', '--out', out / 'dynamic.json')
     run(HERE / 'lab.py', 'batch', 'ground', 'air-ground', '--out', out / 'comparison',

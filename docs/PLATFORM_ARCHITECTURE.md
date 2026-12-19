@@ -77,3 +77,27 @@ flowchart TD
 | 5. 扩展空域与车队 | 当前配置是一架飞机、固定停机点、已勘察直线航段。没有通用的多机避碰和动态净空模型 | 为设备建立唯一标识和时空资源预约，加入限行区、续航、起降点占用与冲突案例。先验收同场仿真，再做硬件在环和隔离试飞 |
 
 建议下一篇论文先选**任务分配**或**动态补检**中的一个问题。第一个实验固定地图、任务、飞行计划和种子，只替换一个函数。写出“我更快了多少、代价是什么、哪些情况下失败”之后，再扩大实验变量。
+
+## 改动后怎样验证
+
+先在项目根目录完成 `oath-setup`。选一个新目录，在宿主机运行。
+
+```bash
+bash robotnik.sh oath-test --out practice/results/check-01
+```
+
+核对 `rviz.json`、`dynamic.json` 和 `comparison/report.html`。其中 [RViz 测试](../practice/oath_review/test_rviz_viz.py) 使用当前地图和 [11 项记录](results/gazebo-dynamic/) 构造一张同时包含障碍、分簇、紧急任务、队列和空中航迹的测试画面。它混合了不同时间的信息，专门检查图层和几何，实际时序请看 [原始事件](results/gazebo-dynamic/events.jsonl)。这一步不需要安装 ROS。
+
+已按[仿真指南](PX4.md)启动 `fleet` 并确认就绪时，可另开终端进入容器。
+
+```bash
+bash robotnik.sh shell fleet
+```
+
+以下两项在**容器内**执行。第一项在临时目录中生成两台车的 Nav2 文件，逐项比对定位、到点参数和旧版默认值。第二项把刚才导出的测试画面编码成 ROS 消息后再解码，检查标记、颜色和坐标。两项都不向机器人发送指令。
+
+```bash
+python3 -B /practice/oath_review/check_navigation_profiles.py
+python3 -B /practice/oath_review/test_rviz_viz.py --ros \
+  --snapshot /practice/results/check-01/rviz-input.json --out /tmp/rviz-ros.json
+```

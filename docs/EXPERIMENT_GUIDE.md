@@ -192,9 +192,18 @@ bash robotnik.sh lab batch ground air-ground \
 先按 [Gazebo 准备步骤](PX4.md) 安装仿真。想知道结果受定位误差影响多大，先用相同的场景、种子和算法运行两轮。第一轮小车直接用仿真位置，第二轮让 AMCL 根据激光、地图和里程计估计位置。两轮都能看见真值作为评估依据，第二轮不会把它交给导航。
 
 ```bash
-bash robotnik.sh lab run ground --backend gazebo --localization truth --seed 42 --out practice/results/ground-truth-01
-bash robotnik.sh lab run ground --backend gazebo --localization amcl --seed 42 --out practice/results/ground-amcl-01
+bash robotnik.sh lab run ground --backend gazebo --localization truth --arrival position --seed 42 --out practice/results/ground-truth-01
+bash robotnik.sh lab run ground --backend gazebo --localization amcl --arrival position --seed 42 --out practice/results/ground-amcl-01
 ```
+
+两次都用 `--arrival position` 固定了地面到点规则。这里有两个独立的选择。
+
+| 选项 | 想回答的问题 | 可以怎样选 |
+|---|---|---|
+| `--localization` | 车根据什么判断自己在哪儿？ | `truth` 用仿真位置，`amcl` 用传感器估计 |
+| `--arrival` | 车靠多近才算到，需不需要摆正车头？ | `position` 只看平面距离，容差 0.30 米。选 `pose` 则要求 0.20 米以内，且朝向误差不超过 0.18 弧度，约 10° |
+
+Nav2 用导航估计的位置判断是否到达。哪怕任务显示成功，车的实际位置也可能偏得更远。检查设备朝向时还要考虑相机安装角和取景范围。
 
 打开每轮的 `localization.json`。先看 `aligned_samples` 有多少时间对齐的记录，再看 `p95_error_m`。例如 0.30 表示约 95% 的对齐样本误差不超过 30 厘米。再打开 `attempt_positions.csv`，看每项地面任务结束时实际离目标还有多远。空白表示没有足够接近的观测，不要填成零。无人机的三维误差在 `audit.json` 的 `flights` 中单独记录。
 
@@ -204,7 +213,7 @@ bash robotnik.sh lab run ground --backend gazebo --localization amcl --seed 42 -
 bash robotnik.sh lab batch ground --backend gazebo --localization amcl --seeds 42 --dry-run
 ```
 
-也能在批次 YAML 里设 `backend: gazebo` 和 `localization: amcl`。未指定时 Gazebo 使用 `truth`。离线模型和独立飞控不运行地面导航，不能使用 `--localization`。
+批次 YAML 支持 `backend: gazebo`、`localization: amcl` 和 `arrival: position`。在 `lab` 里，Gazebo 默认为 `truth` 和 `position`。离线模型和独立飞控不运行地面导航，不能使用 `--localization` 或 `--arrival`。
 
 ### 用同一个目标指挥车和无人机
 
