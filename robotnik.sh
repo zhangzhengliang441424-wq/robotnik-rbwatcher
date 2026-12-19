@@ -70,6 +70,10 @@ DRIVE
 
 prepare_platform() {
     use_ros
+    if ! ros2 pkg prefix diff_drive_controller >/dev/null 2>&1; then
+        echo "运行镜像缺少双车差速控制器，请先运行 bash robotnik.sh build 更新镜像。" >&2
+        exit 1
+    fi
     configure_drive
     if [[ ! -x /practice/fleet_ws/install/station_fleet/lib/station_fleet/sim_odometry ||
           ! -r /practice/fleet_ws/install/station_fleet/share/station_fleet/config/equipment-inspection.xml ||
@@ -168,7 +172,8 @@ case ${1:-} in
             keys+=("${key//-/_}")
         done < <(find /ws/src -type f -name '*ros-jazzy-robotnik*.deb' -print0)
         (( ${#debs[@]} )) || { echo "Missing Robotnik packages for $arch"; exit 1; }
-        apt-get install -y "${debs[@]}"
+        # configure_drive uses this plugin even when the upstream workshop omits it.
+        apt-get install -y ros-jazzy-diff-drive-controller "${debs[@]}"
         if [[ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]]; then rosdep init; fi
         rosdep update --rosdistro jazzy
         packages=$(colcon list --base-paths src --paths-only)
@@ -181,6 +186,7 @@ case ${1:-} in
         source /opt/ros/jazzy/setup.bash
         MAKEFLAGS=-j2 CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --parallel-workers 2 --cmake-args -DBUILD_TESTING=OFF
         source install/setup.bash
+        ros2 pkg prefix diff_drive_controller >/dev/null
         test -s "$(ros2 pkg prefix --share electrical_substation_world)/worlds/electrical_substation.world"
         test -s "$(ros2 pkg prefix --share rbwatcher_behaviors)/config/default_tree.xml"
         for launch in robotnik_gazebo_ignition/launch/{spawn_world,spawn_robot}.launch.py \
@@ -354,11 +360,16 @@ ENTRYPOINT ["/bin/bash", "/usr/local/bin/rb-workshop"]
 EOF
     printf '%s\n' '*' '!src' '!src/**' '**/.git' '!.build-context' '!.build-context/robotnik.sh' > "$root/.dockerignore"
     "$runner" build -t "$image" -f "$ctx/Containerfile" "$root"
+    if "$runner" image inspect "$runtime_image" >/dev/null 2>&1; then
+        build_runtime --refresh
+    fi
     git -C "$root/src/workshop" rev-parse HEAD > "$root/logs/upstream-commit.txt"
     git -C "$root/src/workshop" submodule status --recursive >> "$root/logs/upstream-commit.txt"
 }
 build_runtime() {
-    "$runner" image inspect "$runtime_image" >/dev/null 2>&1 && return 0
+    if [[ ${1:-} != --refresh ]] && "$runner" image inspect "$runtime_image" >/dev/null 2>&1; then
+        return 0
+    fi
     "$runner" build -t "$runtime_image" -f - "$root/.build-context" <<EOF
 FROM $image
 RUN mkdir /tmp/rb-apt && \
