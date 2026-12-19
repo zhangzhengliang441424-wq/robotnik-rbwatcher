@@ -75,7 +75,8 @@ prepare_platform() {
         exit 1
     fi
     configure_drive
-    if [[ ! -x /practice/fleet_ws/install/station_fleet/lib/station_fleet/sim_odometry ||
+    if [[ ! -s /practice/fleet_ws/install/setup.bash ||
+          ! -x /practice/fleet_ws/install/station_fleet/lib/station_fleet/sim_odometry ||
           ! -r /practice/fleet_ws/install/station_fleet/share/station_fleet/config/equipment-inspection.xml ||
           ! -r /practice/fleet_ws/install/station_fleet/share/station_fleet/srv/OathCommand.srv ]]; then
         (cd /practice/fleet_ws && flock .build.lock colcon build --packages-select station_fleet --symlink-install)
@@ -647,13 +648,19 @@ case ${1:-help} in
             exit 1
         fi
         "$runner" exec rb-fleet bash -ec '
+            cd /practice/fleet_ws
+            # A symlinked .srv appears before colcon has finished the ROS overlay.
             for ((attempt=0; attempt<180; attempt++)); do
-                [[ -f /practice/fleet_ws/install/station_fleet/share/station_fleet/srv/OathCommand.srv ]] && break
+                if [[ -s install/setup.bash && -s install/station_fleet/share/station_fleet/srv/OathCommand.srv ]]; then
+                    exec 9>.build.lock
+                    flock 9
+                    source install/setup.bash
+                    exec colcon build --symlink-install --packages-select oath_fleet_planner
+                fi
                 sleep 1
             done
-            source /practice/fleet_ws/install/setup.bash
-            cd /practice/fleet_ws
-            flock .build.lock colcon build --symlink-install --packages-select oath_fleet_planner
+            echo "等待 station_fleet 编译超时，请检查仿真日志。" >&2
+            exit 1
         '
         station_socket_dir=$(mktemp -d "$root/practice/.oath-XXXXXXXX")
         station_socket=$(basename "$station_socket_dir")
