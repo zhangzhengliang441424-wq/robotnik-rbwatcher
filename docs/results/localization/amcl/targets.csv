@@ -1,0 +1,3 @@
+task,type,x,y,equipment
+G08,normal,-3.2,-3.342,station_electrical_stuff_part_1
+L01,special,0,-4,station_electrical_stuff_part_1
