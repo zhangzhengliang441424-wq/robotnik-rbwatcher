@@ -1,15 +1,1 @@
-{
-  "profile": "field",
-  "frame": "robot_map",
-  "home_wgs84": [null, null],
-  "home_xy": [null, null],
-  "map_yaw_deg": null,
-  "height_m": null,
-  "radius_m": null,
-  "ceiling_m": null,
-  "speed_m_s": null,
-  "dwell_s": null,
-  "min_battery_pct": null,
-  "keepouts": [{"xy": [null, null], "radius_m": null}],
-  "sites": [{"id": "surveyed_view", "xy": [null, null], "equipment": "asset_id"}]
-}
+../../drone/plans/air-field.template.json

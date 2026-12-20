@@ -86,7 +86,7 @@ class FlightTests(unittest.TestCase):
         path.write_text(json.dumps(dict(json.loads(FIXTURE.read_text()), profile='field', home_wgs84=GPS)))
         args = SimpleNamespace(air_plan=path, serial=None, seconds=10.)
         output = StringIO()
-        with mock.patch('companion.serial_link') as link, redirect_stdout(output):
+        with mock.patch('air.preflight.serial_link') as link, redirect_stdout(output):
             status(args)
             report = json.loads(output.getvalue())
             self.assertEqual(report['check'], 'plan_only')
@@ -110,9 +110,9 @@ class FlightTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             check_camera(FIXTURE)
-        with mock.patch('companion.camera_device', return_value='dummy'), \
-                mock.patch('companion.Capture', side_effect=camera), \
-                mock.patch('companion.serial_link') as link, redirect_stdout(StringIO()) as output:
+        with mock.patch('air.preflight.camera_device', return_value='dummy'), \
+                mock.patch('air.preflight.Capture', side_effect=camera), \
+                mock.patch('air.preflight.serial_link') as link, redirect_stdout(StringIO()) as output:
             status(SimpleNamespace(seconds=10, serial=None, camera='dummy', air_plan=None))
             self.assertEqual(json.loads(output.getvalue()), dict(check='camera_only', width=640, height=480,
                                                                  frame_saved=False))
@@ -378,9 +378,9 @@ class WireTests(unittest.TestCase):
                 wire.seek(0)
 
         feed(0.)
-        with (mock.patch('companion.serial_link') as device, redirect_stdout(output),
-              mock.patch('companion.sleep', side_effect=feed),
-              mock.patch('companion.monotonic', side_effect=lambda: clock)):
+        with (mock.patch('air.preflight.serial_link') as device, redirect_stdout(output),
+              mock.patch('air.preflight.sleep', side_effect=feed),
+              mock.patch('air.preflight.monotonic', side_effect=lambda: clock)):
             device.return_value.__enter__.return_value = Link(wire, 1)
             if missing:
                 with self.assertRaisesRegex(RuntimeError, 'telemetry'):
@@ -404,7 +404,7 @@ class WireTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             dest = Path(folder) / 'interrupted.json'
             args = SimpleNamespace(air_plan=None, serial='/dev/test', system=1, baud=115200, seconds=1., report=dest)
-            with mock.patch('companion.serial_link') as device, redirect_stdout(StringIO()) as output:
+            with mock.patch('air.preflight.serial_link') as device, redirect_stdout(StringIO()) as output:
                 link = device.return_value.__enter__.return_value
                 link.telemetry.times = {}
                 link.read.side_effect = OSError('private path /dev/test')

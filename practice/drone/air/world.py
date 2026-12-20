@@ -3,12 +3,15 @@ from collections import deque
 from math import dist
 from time import monotonic
 
-from PIL import Image
-
 from .plan import AIRCRAFT
 
 WORLD = '/world/default/'
 CAMERA = f'model/{AIRCRAFT}/link/camera_link/sensor/imager/image'
+
+
+def map_xyz(position):
+    """The workshop places the origin of robot_map at (-19, 6, 0) in Gazebo ENU."""
+    return position.x + 19., position.y - 6., position.z
 
 
 def seconds(stamp):
@@ -44,8 +47,7 @@ class World:
     def _pose(self, message):
         for model in message.pose:
             if model.name == AIRCRAFT:
-                p = model.position
-                self.poses.append((seconds(message.header.stamp), (p.x + 19., p.y - 6., p.z)))
+                self.poses.append((seconds(message.header.stamp), map_xyz(model.position)))
                 break
 
     def _frame(self, message):
@@ -87,6 +89,7 @@ class Camera:
         # gz.msgs.PixelFormatType.RGB_INT8, tightly packed.
         if msg.pixel_format_type != 3 or msg.step != 3 * msg.width or len(msg.data) != msg.step * msg.height:
             return False
+        from PIL import Image
         with Image.frombytes('RGB', (msg.width, msg.height), msg.data) as image:
             image.save(self.file, compress_level=1)
         self.sample = dict(truth_xyz=point, frame_sim_s=stamp, dwell_end_sim_s=self.start)

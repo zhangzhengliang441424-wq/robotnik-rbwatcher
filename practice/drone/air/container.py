@@ -30,7 +30,7 @@ class GazeboProcess:
             server.bind(str(practice / stub))
             server.listen(1)
             server.settimeout(.25)
-            cmd = [engine, 'exec', '-w', '/practice/oath', 'rb-fleet', 'bash', '-ec', ENTER, 'oath',
+            cmd = [engine, 'exec', '-w', '/practice/drone', 'rb-fleet', 'bash', '-ec', ENTER, 'drone',
                    engine, '/practice/' + stub, '/practice/results/' + run_name.name, digest]
             self.process = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
             deadline = monotonic() + 35.

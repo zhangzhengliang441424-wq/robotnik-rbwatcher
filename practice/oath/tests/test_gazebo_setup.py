@@ -28,8 +28,8 @@ class GazeboSetup(unittest.TestCase):
         (self.root / '.run/workshop-actor.dae').write_text('cached')
         (self.root / 'src/workshop/.git').mkdir(parents=True)
         shutil.copytree(ROOT / 'containers', self.root / 'containers')
-        for name in ('robotnik.sh', 'practice/oath/px4-revisions.txt', 'practice/oath/gazebo/build.sh',
-                     'practice/oath/gazebo/runtime.py'):
+        for name in ('robotnik.sh', 'practice/drone/px4-revisions.txt', 'practice/drone/gazebo/build.sh',
+                     'practice/drone/gazebo/runtime.py'):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)

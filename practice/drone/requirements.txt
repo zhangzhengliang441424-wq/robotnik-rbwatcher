@@ -1,0 +1,4 @@
+# No task allocation package or ROS Python client is required on the host.
+Pillow>=10,<14
+pymavlink==2.4.50
+pyserial==3.5

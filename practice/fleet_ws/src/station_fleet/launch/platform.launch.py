@@ -55,7 +55,7 @@ def after_localization(robot, next_actions, *, required=True):
 def add_multicopter(scene):
     """Place a single PX4 vehicle in the station scene, before the first physics step."""
     if scene.get("name") != "default" or not Path("/opt/rb-px4/models/x500_mono_cam_down").is_dir():
-        raise RuntimeError("Expected the workshop world and the oath-setup --gazebo runtime")
+        raise RuntimeError("Expected the workshop world and the drone setup runtime")
     scene.find("physics/max_step_size").text = "0.004"
     scene.find("physics/real_time_update_rate").text = "250"
     for library, name in [("air-pressure", "AirPressure"), ("magnetometer", "Magnetometer")]:
@@ -98,6 +98,13 @@ def start_platform(context):
                 tracker["Topic"]["Value"] = "/person_detector/image_annotated"
                 layout["Visualization Manager"]["Displays"].append(tracker)
                 break
+    if px4:
+        layout["Visualization Manager"]["Displays"].extend([
+            {"Class": "rviz_default_plugins/Pose", "Name": "X500 Gazebo pose",
+             "Enabled": True, "Topic": {"Value": "/uav_1/ground_truth/pose"}, "Color": "255; 145; 40"},
+            {"Class": "rviz_default_plugins/Image", "Name": "X500 down camera", "Enabled": True,
+             "Topic": {"Value": "/uav_1/camera/image_raw", "Reliability Policy": "Best Effort"}},
+        ])
     layout_dir = TemporaryDirectory(prefix="station_rviz_")
     layout_path = Path(layout_dir.name) / "workshop.rviz"
     layout_path.write_text(yaml.safe_dump(layout, sort_keys=False))
@@ -168,6 +175,8 @@ def start_platform(context):
                                                 "arrival_check": arrival if long_routes else "workshop",
                                                 "live_obstacles": LaunchConfiguration("live_obstacles"),
                                                 "px4": px4, "result_dir": LaunchConfiguration("result_dir")}])]
+    if px4:
+        nodes.append(ExecuteProcess(cmd=["python3", "-m", "drone.ros_sensors"], cwd="/practice", output="screen"))
     if truth_map_tf:
         nodes.extend(Node(package="station_fleet", executable="sim_odometry", output="screen",
                           name=f"{robot}_map_truth", parameters=[{

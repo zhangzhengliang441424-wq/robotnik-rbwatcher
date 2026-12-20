@@ -398,7 +398,7 @@ build_runtime() {
 }
 build_gazebo_px4() (
     engine
-    local target="$root/.run/px4-gazebo" code="$root/practice/oath" stage
+    local target="$root/.run/px4-gazebo" code="$root/practice/drone" stage
     local -a download_args
     exec 9>"$root/.run/px4-gazebo.lock"
     flock -n 9 || { echo "另一项 PX4 构建正在进行。" >&2; return 1; }
@@ -489,8 +489,8 @@ start_sim() (
             opts+=(--label "org.robotnik.oath.trial=$RB_TRIAL_TOKEN")
         fi
         if [[ " ${*:3} " == *" px4:=true "* ]]; then
-            python3 "$root/practice/oath/gazebo/runtime.py" "$root/.run/px4-gazebo" || {
-                echo '请先运行 bash robotnik.sh oath-setup --gazebo。' >&2
+            python3 "$root/practice/drone/gazebo/runtime.py" "$root/.run/px4-gazebo" || {
+                echo '请先运行 bash robotnik.sh drone setup。' >&2
                 exit 1
             }
             opts+=(-v "$root/.run/px4-gazebo:/opt/rb-px4:ro")
@@ -584,6 +584,34 @@ case ${1:-help} in
         fi
         bash "$0" build
         exec bash "$0" start ;;
+    drone)
+        shift
+        drone_python="$root/.run/drone-env/bin/python"
+        if [[ "${1:-}" == setup ]]; then
+            case "${2:-}" in
+                --help|-h) echo 'drone setup [--gazebo|--sitl|--host]'; exit 0 ;;
+                --gazebo|--sitl|--host|"") ;;
+                *) echo 'drone setup [--gazebo|--sitl|--host]' >&2; exit 2 ;;
+            esac
+            [[ $# -le 2 ]] || { echo '一次只选一个准备环境。' >&2; exit 2; }
+            mkdir -p "$root/.run"
+            [[ -x "$drone_python" ]] || python3 -m venv "$root/.run/drone-env"
+            "$drone_python" -m pip install -r "$root/practice/drone/requirements.txt"
+            case "${2:-}" in
+                --host) exit 0 ;;
+                --sitl) exec bash "$root/practice/drone/setup_sitl.sh" ;;
+                *) build_gazebo_px4; exit ;;
+            esac
+        fi
+        if [[ ! -x "$drone_python" ]]; then
+            case "${1:-}" in
+                --help|-h|sites|status|setup|"") drone_python=python3 ;;
+                *) echo '请先执行 bash robotnik.sh drone setup，离线核查只需 setup --host。' >&2; exit 1 ;;
+            esac
+        fi
+        export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
+        if [[ $# == 0 ]]; then set -- --help; fi
+        exec "$drone_python" -m practice.drone "$@" ;;
     lab|air-demo|air-status|air-field|algorithm|oath-test)
         host_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
         [[ -x "$host_python" ]] || { echo '请先运行 bash robotnik.sh oath-setup。' >&2; exit 1; }
@@ -781,6 +809,7 @@ case ${1:-help} in
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
         echo "oath-setup [--sitl|--gazebo] 准备巡检环境，可选编译 PX4 独立仿真或共用场景仿真"
         echo "lab list | inspect | plan | run | trace | check | archive | compare | batch  分步学习与批量对照"
+        echo "drone 独立 PX4 无人机 | drone setup 准备 | drone start 启动 | drone status 状态 | drone fly N08 仿真飞行"
         echo "oath-test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | oath-air 独立飞控 | oath-gz 变电站双车与 PX4 共用物理场景"
         echo "algorithm install 文件.py / algorithm list 安装或列出伴随计算机程序"
         echo "air-status 查看串口遥测 | air-field 单次实机许可，参数见 --help"
