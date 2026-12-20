@@ -37,16 +37,18 @@ def measure(directory):
                          for name, t in state['tasks'].items()}
     cohort = fingerprint({k: v for k, v in controls.items() if k != 'seed'})
     method = config.get('allocator_sha256') or config['mode']
-    localization = {}
+    runtime = {}
     if 'localization' in report:
         stats = report['localization']
         cars = list(stats['robots'].values())
         errors = [r['p95_error_m'] for r in cars if r['p95_error_m'] is not None]
-        localization = dict(localization=stats['localization'],
-                            arrival_check=config['platform'].get('arrival_check'),
-                            gazebo_ground_m=round(sum(r['gazebo_distance_m'] for r in cars), 4),
-                            worst_ground_p95_m=round(max(errors), 4) if len(errors) == len(cars) and cars else None,
-                            aligned_samples=sum(r['aligned_samples'] for r in cars))
+        runtime.update(localization=stats['localization'],
+                       arrival_check=config['platform'].get('arrival_check'),
+                       gazebo_ground_m=round(sum(r['gazebo_distance_m'] for r in cars), 4),
+                       worst_ground_p95_m=round(max(errors), 4) if len(errors) == len(cars) and cars else None,
+                       aligned_samples=sum(r['aligned_samples'] for r in cars))
+    if 'fleet_image_sha256' in controls['software']:
+        runtime['fleet_image_sha256'] = controls['software']['fleet_image_sha256']
     return dict(scenario=config.get('scenario') or 'custom', seed=config['seed'], backend=config['source'],
                 group=fingerprint(controls), cohort=cohort, flight=config['flight'], algorithm=method,
                 verified=True, completed=report['completed'],
@@ -58,7 +60,7 @@ def measure(directory):
                 interruptions=report['event_counts'].get('interrupted', 0),
                 failures=metrics['execution_failures'], reassignments=metrics['reassignments'],
                 rounds=len(durations), mean_allocation_ms=round(mean(durations), 4),
-                max_allocation_ms=round(max(durations), 4), run=run.name, error='', **localization)
+                max_allocation_ms=round(max(durations), 4), run=run.name, error='', **runtime)
 
 
 def save(rows, folder):
@@ -111,6 +113,8 @@ def compare(runs, folder):
     if len(runs) < 2 or len(set(p.resolve() for p in runs)) != len(runs):
         raise ValueError('至少选择两个不同的实验目录')
     rows = [measure(run) for run in runs]
+    if len({row.get('fleet_image_sha256') for row in rows}) != 1:
+        raise ValueError('仿真容器镜像不同或只有部分实验记录了镜像 ID，请核对 run.json 中的 software.fleet_image_sha256')
     if len({row['group'] for row in rows}) != 1:
         raise ValueError('场景、种子、批量上限、任务、程序或执行环境不一致，不能直接比较')
     folder.mkdir(parents=True, exist_ok=False)

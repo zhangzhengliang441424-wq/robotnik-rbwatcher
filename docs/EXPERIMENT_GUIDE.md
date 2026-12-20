@@ -115,6 +115,7 @@ bash robotnik.sh lab archive practice/results/first-oath --out practice/results/
 | 想查什么 | 从结果目录打开 |
 |---|---|
 | 用了哪个版本、种子、输入、算法 | `run.json` 和各输入快照 |
+| 这一轮仿真实际用了哪个镜像 | 新版 Gazebo 运行的 `run.json` 中，查看 `software.fleet_image_sha256` |
 | 为什么派给它、哪个任务被中断 | `events.jsonl`，一行一个事件 |
 | 当前任务、轨迹、进度 | `status.json`、`trajectory.csv` |
 | 自定义算法读到了什么 | `allocations.jsonl`，仅外部分配器的原始运行目录 |
@@ -136,6 +137,8 @@ bash robotnik.sh lab compare practice/results/first-oath practice/results/first-
 ```
 
 在打印的目录里打开 `report.html`，点击算法名展开时间线。先核对完成数、中断和失败，再看场景用时与地面总行程。示例中 OATH 用时 86 秒，地面合计 53.37 米。路网最近邻用时 99.5 秒，地面合计 45.45 米。选择最短完工时间和选择最短地面行程，会得到不同答案。单个种子无法说明普遍优劣。
+
+如果两次 Gazebo 用的标签都叫 `jazzy-cyclone`，但期间重新构建过镜像，先检查 `software.fleet_image_sha256`。这里记录的是运行中容器使用的完整镜像 ID。不同 ID 可能来自依赖、构建时间或工作坊代码变化。为了保证对照条件相同，`lab compare` 会拒绝混比两个不同的 ID，也会拒绝把缺少 ID 的旧记录与有 ID 的新记录混在一起。旧归档仍可单独核验。批跑在 `summary.csv` 保留各轮结果，仅按相同条件统计配对样本。
 
 ## 6. 熟悉后，一条命令批量比较
 

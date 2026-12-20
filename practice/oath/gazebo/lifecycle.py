@@ -21,6 +21,16 @@ def inspect_fleet(engine):
     return json.loads(result.stdout)[0]
 
 
+def fleet_image_id(engine):
+    """Use the image of the actual container, even if its local tag has moved."""
+    info = inspect_fleet(engine)
+    image = (info or {}).get('Image')
+    match = isinstance(image, str) and re.fullmatch(r'(?:sha256:)?([0-9a-f]{64})', image)
+    if not match:
+        raise RuntimeError('无法核对 rb-fleet 所用镜像的完整 ID，请确认容器正在运行')
+    return match.group(1)
+
+
 def owner(engine, token):
     """Return only the immutable ID of the simulation started by this invocation."""
     info = inspect_fleet(engine)

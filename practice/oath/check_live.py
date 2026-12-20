@@ -2,6 +2,7 @@
 import argparse
 import csv
 import json
+import re
 from collections import Counter
 from hashlib import sha256
 from math import dist
@@ -30,6 +31,11 @@ def read_manifest(run, state):
         if expected:
             require(sha256((run / name).read_bytes()).hexdigest() == expected, f'Changed {name}')
     if manifest.get('version') == 2:
+        recorded = manifest.get('software', {})
+        if 'fleet_image_sha256' in recorded:
+            image = recorded['fleet_image_sha256']
+            require(isinstance(image, str) and re.fullmatch('[0-9a-f]{64}', image),
+                    'Invalid fleet image ID')
         for key, expected in manifest['hashes'].items():
             actual = sha256((run / INPUT_FILES[key]).read_bytes()).hexdigest()
             require(actual == expected, 'Changed experiment input ' + key)

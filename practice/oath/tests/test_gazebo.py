@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from check_live import audit
-from gazebo.lifecycle import LABEL, FleetWorld, owner
+from comparison import measure
+from gazebo.lifecycle import LABEL, FleetWorld, fleet_image_id, owner
 from gazebo.localization import observed, report_positions, require_platform
 from gazebo.trial import bridge_command, completed
 from lab import parser_for_lab, setup
@@ -20,6 +21,18 @@ SAMPLE = HERE.parents[1] / 'docs/results/gazebo-review'
 
 
 class WorkshopTests(unittest.TestCase):
+    def test_fleet_image_uses_running_image_not_mutable_tag_or_container_id(self):
+        tag = 'localhost/liang-rbwatcher:jazzy-cyclone'
+        image = 'a3' * 32
+        for engine, value in (('docker', 'sha256:' + image), ('podman', image)):
+            info = dict(Image=value, Id='b' * 64, Config={'Image': tag})
+            with patch('gazebo.lifecycle.inspect_fleet', return_value=info):
+                self.assertEqual(fleet_image_id(engine), image)
+        for entry in (None, {}, dict(Image=tag), dict(Image=image[:12]), dict(Image=41)):
+            with patch('gazebo.lifecycle.inspect_fleet', return_value=entry):
+                with self.assertRaisesRegex(RuntimeError, '镜像'):
+                    fleet_image_id('docker')
+
     def test_owner_matches_unique_label_and_full_id_only(self):
         def info(label, cid):
             return SimpleNamespace(returncode=0, stdout=json.dumps([{'Config': {'Labels': {LABEL: label}},
@@ -129,6 +142,7 @@ class WorkshopTests(unittest.TestCase):
             copytree(SAMPLE, raw, ignore=ignore_patterns('archive.json'))
             config = json.loads((raw / 'run.json').read_text())
             config['platform'] = dict(simulation=True, truth_map_tf=False)
+            config.setdefault('software', {})['fleet_image_sha256'] = '2' * 64
             (raw / 'run.json').write_text(json.dumps(config))
             samples = raw / 'localization.csv'
             samples.write_text('sim_s,robot,truth_x,truth_y,tf_sim_s,error_m,amcl_sim_s\n'
@@ -136,6 +150,8 @@ class WorkshopTests(unittest.TestCase):
                                '60,robot_2,1,0,60,.2,60\n')
             summary = report_positions(raw, 'amcl')
             self.assertEqual(audit(raw, write=False)['localization'], summary)
+            row = measure(raw)
+            self.assertEqual((row['localization'], row['fleet_image_sha256']), ('amcl', '2' * 64))
             report_positions(raw, 'truth')
             with self.assertRaisesRegex(ValueError, 'Localization'):
                 audit(raw, write=False)

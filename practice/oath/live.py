@@ -106,6 +106,7 @@ def main():
     for name in ('map', 'sites'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--socket', required=True)
+    parser.add_argument('--fleet-engine', choices=['podman', 'docker'], help=argparse.SUPPRESS)
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument('--px4-sitl', type=Path)
     backend.add_argument('--gazebo-engine', choices=['podman', 'docker'])
@@ -122,6 +123,11 @@ def main():
     elif args.max_batch is None:
         args.max_batch = 1
     validate(args)
+    if args.fleet_engine and args.gazebo_engine and args.fleet_engine != args.gazebo_engine:
+        parser.error('地面与空中执行器必须使用同一个仿真容器')
+    if engine := args.fleet_engine or args.gazebo_engine:
+        from gazebo.lifecycle import fleet_image_id
+        args.fleet_image_sha256 = fleet_image_id(engine)
     with Experiment(args, **sitl_options(args)) as experiment:
         serve(experiment, args.socket)
 

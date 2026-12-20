@@ -292,6 +292,27 @@ class LabTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'platform changed'):
                 experiment.step(dict(data, platform=dict(data['platform'], truth_map_tf=False)))
 
+    def test_comparison_groups_by_image_and_keeps_legacy_runs_readable(self):
+        runs = []
+        for label in ('a', 'b'):
+            args = self.args('run', 'ground', label)
+            args.fleet_image_sha256 = label * 64
+            runs.append(execute(args, quiet=True))
+        manifest = runs[0] / 'run.json'
+        config = json.loads(manifest.read_text())
+        self.assertEqual(config['software']['fleet_image_sha256'], 'a' * 64)
+        with self.assertRaisesRegex(ValueError, '镜像'):
+            compare(runs, self.root / 'different')
+        config['software']['fleet_image_sha256'] = 'jazzy-cyclone'
+        manifest.write_text(json.dumps(config))
+        with self.assertRaisesRegex(ValueError, 'image ID'):
+            audit(runs[0])
+        del config['software']['fleet_image_sha256']
+        manifest.write_text(json.dumps(config))
+        audit(runs[0])
+        with self.assertRaisesRegex(ValueError, '镜像'):
+            compare(runs, self.root / 'unknown')
+
     def test_different_seeds_not_compared(self):
         runs = [execute(self.args('run', 'ground', str(n), '--seed', str(n)), quiet=True)
                 for n in (42, 43)]

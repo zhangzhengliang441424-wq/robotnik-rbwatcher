@@ -716,7 +716,7 @@ case ${1:-help} in
         (
             export OATH_CALLER_DIR="$PWD"
             cd "$station_socket_dir"
-            exec "$station_python" "$root/practice/oath/live.py" --socket planner.sock \
+            exec "$station_python" "$root/practice/oath/live.py" --socket planner.sock --fleet-engine "$runner" \
                 --upstream "$station_ref" --map "$station_map" --sites "$station_sites" \
                 --out "$station_out" "${air_flags[@]}" "${@:2}"
         ) &

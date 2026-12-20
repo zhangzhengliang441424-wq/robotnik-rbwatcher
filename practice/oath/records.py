@@ -126,6 +126,8 @@ class RunRecord:
                            seed=args.seed, allocator_sha256=allocator.digest if allocator else None,
                            program_sha256=program.digest if program else None,
                            flight=('model' if self.source == 'model' else plan.profile) if plan else None)
+        if image_id := getattr(args, 'fleet_image_sha256', None):
+            self.config['software']['fleet_image_sha256'] = image_id
         self.write_manifest()
 
     def write_manifest(self):
