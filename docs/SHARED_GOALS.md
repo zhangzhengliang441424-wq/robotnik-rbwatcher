@@ -25,13 +25,23 @@ bash robotnik.sh lab inspect paired
 bash robotnik.sh lab plan paired --target L01 --mode oath
 ```
 
+在默认种子 42 上，你会看到下面这份分工。先试着回答，为什么二号车能拍照，最后一号车接到了 G08？
+
+| 任务 | 一号车 | 二号车 | 无人机 | 首轮交给谁 |
+|---|---:|---:|---:|---|
+| G08 拍照 | 9.53 秒 | 14.19 秒 | — | 一号车 |
+| L01 扫描 | — | 8.16 秒 | — | 二号车 |
+| AIR_L01 到 N01 观测 | — | — | 17.45 秒 | 无人机 |
+
+横线表示不能接这项任务。一号车没有扫描能力，二号车是唯一能做 L01 的车。这一轮把高优先级的 L01 交给二号车，一号车同时去 G08。航拍时间包含往返，地面时间估算到达首个任务点。它们是离线模型的预估值。
+
 3. 每个任务什么时候被提交、执行、完成？
 
 ```bash
 bash robotnik.sh lab run paired --target L01 --step --out practice/results/paired-01
 ```
 
-按回车逐步推进。看到 `AIR_L01` 后再看它被派给了哪台设备。按 `c` 跑完，核对任务编号。
+按回车逐步推进。默认离线步长是 0.5 秒，所以预估的 8.16 秒要到第 8.5 秒才会确认完成。接着是第 10 秒的 G08，最后是第 17.5 秒的 AIR_L01。按 `c` 可以一次跑完。最后核对任务编号。
 
 ```bash
 bash robotnik.sh lab check practice/results/paired-01 --expect G08 L01 AIR_L01
@@ -106,7 +116,7 @@ shared_goal:
 
 ## 上游核查和复用依据
 
-2026-12-19 核对了公开仓库、工作坊子模块和本地可见远端分支。不包含未公开仓库或未发布的硬件集成。
+2026-12-19 至 20 日核对了公开仓库、工作坊子模块和本地可见远端分支。不包含未公开仓库或未发布的硬件集成。
 
 - [RobotnikAutomation 工作坊](https://github.com/RobotnikAutomation/roscon2025_rbwatcher_workshop/tree/9ef92fb7e652293c9c66a713c4d937700023ea96) 使用 [electrical_substation_world](https://github.com/RobotnikAutomation/robotnik_gazebo_worlds/tree/92dba6aa0a25fe24eded378c01c945e0c558f533/electrical_substation_world)。原项目已通过子模块取得这个世界，沿用它的完整场景、RB-Watcher 和已有地图对齐。核对了场景库 8 个、仿真库 15 个、描述库 36 个可见远端分支的文件名，未定位到可直接启用的电站 PX4 多旋翼包。官方其他仓库里的 [PX4 入口示例](https://github.com/RobotnikAutomation/robot_localization_utils/blob/e9c2ad4516f7ebf1782f6852f3baa3c6e30bd5c4/launch/px4.launch) 是 ROS 1 MAVROS 连接配置。
 - 另一个作者的 [swarmbots](https://github.com/leonarpro68-cmd/swarmbots/tree/8a03f8d4ca424b7672ef438e59c97db289b59dba) 有裁剪过的电站和可选 X3。[启动器](https://github.com/leonarpro68-cmd/swarmbots/blob/8a03f8d4ca424b7672ef438e59c97db289b59dba/swarm_ws/src/swarm_worlds/launch/sim_summit.launch.py) 默认 `n_drones=0`，使用 Gazebo 的 `MulticopterVelocityControl` 和速度命令。[目标控制器](https://github.com/leonarpro68-cmd/swarmbots/blob/8a03f8d4ca424b7672ef438e59c97db289b59dba/swarm_ws/src/swarm_behavior/swarm_behavior/drone_go_to_goal.py) 与地面车共用 RViz 目标。这里借鉴了共享选点的交互，在 [SharedGoal](../practice/oath/shared_goal.py) 中独立实现，保留 PX4 X500、MAVLink、下视相机和现有的任务证据。
