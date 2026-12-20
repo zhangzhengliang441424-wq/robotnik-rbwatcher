@@ -16,6 +16,7 @@
 | 在同一个 Gazebo 世界里看车和飞机工作 | [PX4 与变电站仿真](docs/PX4.md) |
 | 看算法怎样读取真实渲染的航拍图并触发地面补检 | [同场实验、照片与可核验回执](docs/results/gazebo-program/) |
 | 跟着做一组对照实验，弄清二号车掉线为什么有时反而更快 | [20 个种子的配对结果和任务顺序](docs/results/outage/) |
+| 查某一次实验的照片、曲线或失败记录 | [全部 7 份归档与批量对照索引](docs/results/) |
 | 看论文复现、控制变量和验证边界 | [复核结果](docs/PLATFORM_RESULTS.md) · [原 OATH 说明](practice/oath/README.md) |
 | 理解代码如何分层、下一步怎么扩展 | [架构与改进建议](docs/PLATFORM_ARCHITECTURE.md) |
 
