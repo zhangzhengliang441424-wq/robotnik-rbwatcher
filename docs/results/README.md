@@ -34,6 +34,8 @@ bash robotnik.sh lab check docs/results/paired-selection --expect G08 L01 AIR_L0
 
 ## 批次数据和失败记录
 
+- **复测日志**　[完整输出、所用提交和重跑命令](verification/)
+
 - **原论文**　[多机器人取送货结果](mapd-runs.csv) · [核验摘要](mapd-audit.json) · [建模差别](../PLATFORM_RESULTS.md)
 - **分配算法**　[第一批离线时间线](model-report.html) · [换 20 个种子的 160 轮](roadmap-runs.csv) · [只改变掉线事件的 120 轮](outage/) · [原三种 Gazebo 对照](gazebo-legacy.csv)
 - **飞控与通信**　[5 次冷启动](sitl-fresh.json) · [其中一次失败的飞控日志](sitl-failed-px4.txt) · [只读串口检查](serial-pty.json) · [虚拟串口写超时](companion-bench/timeout.txt) · [联合接口测试](companion-bench/joint.json)
