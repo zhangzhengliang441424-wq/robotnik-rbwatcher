@@ -41,6 +41,7 @@ flowchart TD
 | 传感器触发的决策 | [program.py](../practice/oath/program.py)、[任务程序](../practice/oath/programs/) | 受信任本地程序的版本、提议、超时与过期结果 |
 | 分配和路线 | [policies.py](../practice/oath/policies.py)、[allocation_api.py](../practice/oath/allocation_api.py)、[独立分配器](../practice/algorithms/) | 内置算法、对外快照和整批方案验证 |
 | 移动成本 | [routing.py](../practice/oath/routing.py)、[station_roadmap.py](../practice/oath/station_roadmap.py) | 地面图路径和巡检 MILP，空中单观察点往返 |
+| 现场联合互锁 | [air/interlock.py](../practice/oath/air/interlock.py) | 根据飞控状态限制地面任务，分配计算后复查，等待停车确认和人工恢复 |
 | 任务状态与归属 | [inspection.py](../practice/oath/inspection.py)、[session.py](../practice/oath/session.py) | 任务状态、在线状态、执行令牌、中断重派与回执核验 |
 | 地面设备 | [oath_station](../practice/fleet_ws/src/oath_fleet_planner/scripts/oath_station)、[dispatcher](../practice/fleet_ws/src/station_fleet/scripts/dispatcher) | ROS 2 适配、控制权、Nav2 和实测传感器采样接口 |
 | 空中设备 | [air/](../practice/oath/air/)、[companion.py](../practice/oath/companion.py) | 飞行计划、坐标换算、MAVLink 遥测、状态机、相机、落地确认 |

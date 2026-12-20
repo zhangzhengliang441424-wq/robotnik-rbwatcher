@@ -52,8 +52,10 @@ def main():
         run(HERE / 'check_live.py', out / 'sitl', '--require-concurrent',
             '--expect', 'G08', 'L01', 'A08', 'R08')
     if args.bench:
-        with (out / 'companion-bench.json').open('x') as stream:
-            subprocess.run([sys.executable, HERE / 'tests/companion_bench.py'], cwd=ROOT, check=True, stdout=stream)
+        for filename, options in [('companion-bench.json', []), ('joint-bench.json', ['--joint'])]:
+            with (out / filename).open('x') as stream:
+                subprocess.run([sys.executable, HERE / 'tests/companion_bench.py', *options],
+                               cwd=ROOT, check=True, stdout=stream)
     print('Regression results', out)
 
 

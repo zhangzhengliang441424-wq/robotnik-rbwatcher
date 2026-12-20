@@ -206,6 +206,8 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 
 [第一次](results/companion-bench/first.json) 完成，发出 227 条位置设定。一次与 Gazebo 和批量实验同时运行的[复测](results/companion-bench/timeout.txt) 在准备进入 Offboard 时触发串口写超时，执行进程退出。没有确认完成或降落，不能从并行负载直接断定根因。保留 40 毫秒写超时，未放宽飞行检查。现在若执行进程断开，自动实验会报错，实机流程提醒飞手接管。[单独复测](results/companion-bench/isolated.json) 完成，发出 230 条位置设定。
 
+[联合接口测试](results/companion-bench/joint.json) 再加上两辆车的模拟适配器。程序通过私有 Unix 套接字提交车辆状态，飞手等待交接和飞行期间没有收到地面执行命令。N01 取图、确认落地上锁后，地面端才先后收到 G08、L01，完成 3/3。重放临时记录时，分别删除放行事件、把地面派单移入飞行时段，核验程序两次都拒绝。当前测试代替了 ROS 端和车辆运动，地面照片和扫描数据取自同场仿真。它验证的是接口顺序、空地互锁和记录核验。
+
 在实际机载电脑上先做无桨台架测试，记录摄像、模型推理和日志写入同时进行时的串口时延。需要实测断链、独立接管、定位偏差和电量保护。详见 [PX4 分级检查](PX4.md)。
 
 ## 13. 开始前从地图改选，开始后锁定
