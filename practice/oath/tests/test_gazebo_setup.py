@@ -25,7 +25,9 @@ class GazeboSetup(unittest.TestCase):
                 file.chmod(0o700)
         shutil.copyfile(REVISIONS, self.package / 'revision')
         shutil.copytree(self.package, self.target)
+        (self.root / '.run/workshop-actor.dae').write_text('cached')
         (self.root / 'src/workshop/.git').mkdir(parents=True)
+        shutil.copytree(ROOT / 'containers', self.root / 'containers')
         for name in ('robotnik.sh', 'practice/oath/px4-revisions.txt', 'practice/oath/gazebo/build.sh',
                      'practice/oath/gazebo/runtime.py'):
             target = self.root / name
@@ -46,11 +48,17 @@ case "$1" in
   image) test -e "${3##*:}" ;;
   build)
     test -d .build-context
+    [[ -f "${@: -2:1}" ]]
     touch "${3##*:}"
     echo "build $3" >> actions ;;
   run)
     echo run >> actions
     [[ "$*" == *":/px4-revisions.txt:ro"* ]]
+    if [[ -n "$RB_BUILD_CA" ]]; then
+        [[ "$*" == *"$RB_BUILD_CA:/run/rb-build-ca.pem:ro"* ]]
+        [[ "$*" == *"GIT_SSL_CAINFO=/run/rb-build-ca.pem"* ]]
+        [[ "$*" == *"PIP_CERT=/run/rb-build-ca.pem"* ]]
+    fi
     for item in "$@"; do
       if [[ "$item" == *:/opt/rb-px4 ]]; then
         cp -a package/. "${item%:*}"
@@ -70,8 +78,9 @@ esac
         executable.write_text('#!/bin/bash\nset -e\n' + body)
         executable.chmod(0o700)
 
-    def setup_command(self, fail=False):
-        env = dict(os.environ, PATH=f'{self.root}:{os.environ["PATH"]}', FAIL='yes' if fail else 'no')
+    def setup_command(self, fail=False, bundle=''):
+        env = dict(os.environ, PATH=f'{self.root}:{os.environ["PATH"]}', FAIL='yes' if fail else 'no',
+                   RB_BUILD_CA=str(bundle))
         process = subprocess.run(['bash', 'robotnik.sh', 'oath-setup', '--gazebo'], cwd=self.root,
                                  env=env, capture_output=True, text=True, timeout=10)
         self.assertEqual(process.returncode, 37 if fail else 0, process.stdout + process.stderr)
@@ -89,6 +98,62 @@ esac
         self.assertEqual(self.log.read_text().splitlines(), ['build localhost/liang-rbwatcher:jazzy-cyclone'])
         self.setup_command()
         self.assertEqual(len(self.log.read_text().splitlines()), 1)
+
+    def test_setup_downloads_actor_once_and_scopes_the_ca_to_build_steps(self):
+        actor = self.root / '.run/workshop-actor.dae'
+        actor.unlink()
+        bundle = self.root / 'public bundle.pem'
+        bundle.write_text('illustrative public certificate')
+        (self.target / 'revision').write_text('stale')
+        self.script('curl', """
+[[ "$1" == --cacert && "$2" == "$RB_BUILD_CA" ]]
+echo download >> actions
+head -c 120000 /dev/zero
+""")
+        self.setup_command(bundle=bundle)
+        self.assertEqual(actor.stat().st_size, 120000)
+        self.setup_command()
+        self.assertEqual(self.log.read_text().splitlines().count('download'), 1)
+        self.assertEqual(self.log.read_text().splitlines().count('run'), 1)
+
+    def test_docker_vfs_reuses_one_desktop_layer_and_recovers_its_runtime_tag(self):
+        # Restrict PATH so a real Podman or Docker on the test machine can never be called.
+        (self.root / 'podman').rename(self.root / 'unused')
+        for name in ('mkdir', 'touch', 'cp', 'python3', 'flock', 'dirname', 'bash'):
+            (self.root / name).symlink_to(shutil.which(name))
+        self.script('docker', """
+case "$1" in
+  info) echo vfs ;;
+  image)
+    if [[ "$3" == --format ]]; then echo 1; else test -e "${3##*:}"; fi ;;
+  build)
+    [[ "$*" == *"-t localhost/liang-rbwatcher:jazzy -t localhost/liang-rbwatcher:jazzy-cyclone"* ]]
+    [[ "${@: -2:1}" == */containers/WorkshopVfs.Containerfile ]]
+    test -s "${@: -2:1}"
+    if [[ -n "$RB_BUILD_CA" ]]; then
+        [[ "$*" == *"--secret id=build_ca,src=$RB_BUILD_CA"* ]]
+    else
+        [[ "$*" != *"--secret"* ]]
+    fi
+    touch jazzy jazzy-cyclone
+    echo single >> actions ;;
+  tag)
+    [[ "$3" == localhost/liang-rbwatcher:jazzy-cyclone ]]
+    touch jazzy-cyclone
+    echo recovered >> actions ;;
+  *) exit 4 ;;
+esac
+""")
+        bundle = self.root / 'example-ca'
+        bundle.write_text('test only')
+        for ca in ('', str(bundle)):
+            env = dict(os.environ, PATH=str(self.root), RB_BUILD_CA=ca)
+            for _ in range(2):
+                subprocess.run(['bash', 'robotnik.sh', 'oath-setup', '--gazebo'], cwd=self.root,
+                               env=env, capture_output=True, text=True, timeout=10, check=True)
+                (self.root / 'jazzy-cyclone').unlink()
+            (self.root / 'jazzy').unlink()
+        self.assertEqual(self.log.read_text().splitlines(), ['single', 'recovered'] * 2)
 
     def test_partial_or_stale_package_replaced_only_after_success(self):
         (self.target / 'revision').write_text('stale')

@@ -341,28 +341,40 @@ fetch_source() {
         git -C "$src/src/$module" apply "$patch"
     done
 }
+# Only disposable download steps may see an explicitly supplied public CA bundle.
+download_options() {
+    download_args=()
+    [[ -n "${RB_BUILD_CA:-}" ]] || return 0
+    local bundle
+    bundle=$(realpath -e -- "$RB_BUILD_CA")
+    [[ -f "$bundle" && -s "$bundle" ]] || { echo "找不到构建用公共 CA 文件。" >&2; return 1; }
+    download_args=(-v "$bundle:/run/rb-build-ca.pem:ro" -e SSL_CERT_FILE=/run/rb-build-ca.pem
+                   -e PIP_CERT=/run/rb-build-ca.pem -e GIT_SSL_CAINFO=/run/rb-build-ca.pem
+                   -e CURL_CA_BUNDLE=/run/rb-build-ca.pem -e REQUESTS_CA_BUNDLE=/run/rb-build-ca.pem)
+}
 build() {
     engine
     fetch_source
     local ctx="$root/.build-context"
     mkdir -p "$ctx"
     cp "${BASH_SOURCE[0]}" "$ctx/robotnik.sh"
-    cat > "$ctx/Containerfile" <<'EOF'
-FROM docker.io/osrf/ros:jazzy-desktop
-SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
-ENV DEBIAN_FRONTEND=noninteractive
-WORKDIR /ws
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential python3-colcon-common-extensions python3-rosdep ros-jazzy-ros-gz ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-slam-toolbox libgl1-mesa-dri && rm -rf /var/lib/apt/lists/*
-COPY src/ /ws/src/
-COPY .build-context/robotnik.sh /usr/local/bin/rb-workshop
-RUN ["/bin/bash", "/usr/local/bin/rb-workshop", "_build_deps"]
-RUN ["/bin/bash", "/usr/local/bin/rb-workshop", "_compile"]
-ENTRYPOINT ["/bin/bash", "/usr/local/bin/rb-workshop"]
-EOF
-    printf '%s\n' '*' '!src' '!src/**' '**/.git' '!.build-context' '!.build-context/robotnik.sh' > "$root/.dockerignore"
-    "$runner" build -t "$image" -f "$ctx/Containerfile" "$root"
-    if "$runner" image inspect "$runtime_image" >/dev/null 2>&1; then
-        build_runtime --refresh
+    local -a options=()
+    local files="$root/containers" storage=
+    if [[ "$runner" == docker ]]; then
+        storage=$("$runner" info --format '{{.Driver}}')
+    fi
+    if [[ "$runner" == docker && ( "$storage" == vfs || -n "${RB_BUILD_CA:-}" ) ]]; then
+        # Both tags use the same image, so no extra desktop-sized copy is needed.
+        if [[ -n "${RB_BUILD_CA:-}" ]]; then
+            [[ -f "$RB_BUILD_CA" && -s "$RB_BUILD_CA" ]] || { echo "找不到构建用公共 CA 文件。" >&2; return 1; }
+            options+=(--secret "id=build_ca,src=$RB_BUILD_CA")
+        fi
+        "$runner" build "${options[@]}" -t "$image" -t "$runtime_image" -f "$files/WorkshopVfs.Containerfile" "$root"
+    else
+        "$runner" build -t "$image" -f "$files/Workshop.Containerfile" "$root"
+        if "$runner" image inspect "$runtime_image" >/dev/null 2>&1; then
+            build_runtime --refresh
+        fi
     fi
     git -C "$root/src/workshop" rev-parse HEAD > "$root/logs/upstream-commit.txt"
     git -C "$root/src/workshop" submodule status --recursive >> "$root/logs/upstream-commit.txt"
@@ -372,19 +384,20 @@ build_runtime() {
         return 0
     fi
     mkdir -p "$root/.build-context"
-    "$runner" build -t "$runtime_image" -f - "$root/.build-context" <<EOF
-FROM $image
-RUN mkdir /tmp/rb-apt && \
-    sed 's/^Types: deb deb-src/Types: deb/' /etc/apt/sources.list.d/ros2.sources > /tmp/rb-apt/ros2.sources && \
-    sed 's/^Components:.*/Components: main/; s/ noble-backports//' /etc/apt/sources.list.d/ubuntu.sources > /tmp/rb-apt/ubuntu.sources && \
-    apt-get update -o Dir::Etc::sourceparts=/tmp/rb-apt && \
-    apt-get install -y --no-install-recommends ros-jazzy-rmw-cyclonedds-cpp xvfb && \
-    rm -rf /var/lib/apt/lists/* /tmp/rb-apt
-EOF
+    if [[ "$runner" == docker ]] && [[ "$("$runner" image inspect \
+            --format '{{ index .Config.Labels "org.robotnik.oath.cyclone" }}' "$image" 2>/dev/null)" == 1 ]]; then
+        "$runner" tag "$image" "$runtime_image"
+    else
+        "$runner" build -t "$runtime_image" --build-arg "BASE_IMAGE=$image" \
+            -f "$root/containers/Cyclone.Containerfile" "$root/.build-context"
+    fi
 }
 build_gazebo_px4() (
     engine
     local target="$root/.run/px4-gazebo" code="$root/practice/oath" stage
+    local -a download_args
+    exec 9>"$root/.run/px4-gazebo.lock"
+    flock -n 9 || { echo "另一项 PX4 构建正在进行。" >&2; return 1; }
     # Host assets, image tags and the PX4 package have independent lifetimes.
     if ! "$runner" image inspect "$image" >/dev/null 2>&1; then
         build
@@ -393,8 +406,7 @@ build_gazebo_px4() (
         fetch_source
     fi
     build_runtime
-    exec 9>"$root/.run/px4-gazebo.lock"
-    flock -n 9 || { echo "另一项 PX4 构建正在进行。" >&2; return 1; }
+    worker_asset
     if [[ -d "$target" ]] && python3 "$code/gazebo/runtime.py" "$target"; then
         echo "已有 Gazebo 飞控 $target"
         return
@@ -403,7 +415,8 @@ build_gazebo_px4() (
     stage=$(mktemp -d "$root/.run/px4-build.XXXXXXXX")
     echo "正在准备 PX4 仿真包 $stage"
     mkdir "$stage/new"
-    "$runner" run --rm --init --entrypoint /bin/bash \
+    download_options
+    "$runner" run --rm --init "${download_args[@]}" --entrypoint /bin/bash \
         -v "$code/gazebo/build.sh:/build-px4.sh:ro" -v "$code/px4-revisions.txt:/px4-revisions.txt:ro" \
         -v "$stage/new:/opt/rb-px4" -e OATH_BUILD_JOBS="${OATH_BUILD_JOBS:-2}" "$runtime_image" /build-px4.sh
     python3 "$code/gazebo/runtime.py" "$stage/new"
@@ -420,7 +433,14 @@ worker_asset() (
     mkdir -p -m 700 "$root/.run"
     download=$(mktemp "$root/.run/workshop-actor.XXXXXXXX")
     trap 'rm -f -- "$download"' EXIT
-    "$runner" run --rm --entrypoint curl "$image" -fsSL --retry 2 --max-time 300 \
+    local -a download_args fetch=(curl)
+    if command -v curl >/dev/null; then
+        if [[ -n "${RB_BUILD_CA:-}" ]]; then fetch+=(--cacert "$RB_BUILD_CA"); fi
+    else
+        download_options
+        fetch=("$runner" run --rm "${download_args[@]}" --entrypoint curl "$image")
+    fi
+    "${fetch[@]}" -fsSL --retry 2 --max-time 300 \
         'https://fuel.gazebosim.org/1.0/Mingfei/models/actor/tip/files/meshes/walk.dae' > "$download"
     test "$(wc -c < "$download")" -gt 100000
     mv -- "$download" "$mesh"
@@ -437,6 +457,7 @@ start_sim() (
     local phase=0
     local -a entry=(_bringup)
     local run_image="$image" mode cookie=
+    if [[ "$1" != platform && "$1" != verify && "$1" != shell ]]; then opts+=(-w /ws); fi
     if [[ "$1" == platform || "$1" == verify || ( "$1" == shell && -n "${2:-}" ) ]]; then
         build_runtime
         run_image="$runtime_image"
