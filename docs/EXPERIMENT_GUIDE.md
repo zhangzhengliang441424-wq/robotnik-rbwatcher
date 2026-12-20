@@ -187,6 +187,16 @@ bash robotnik.sh lab batch ground air-ground \
 
 如果打算研究对路网采样的敏感性，可以参考 [20 组种子配置](../practice/experiments/batches/roadmap-seeds.yaml) 和 [160 轮结果](PLATFORM_RESULTS.md)。保留场景和任务不变，先按种子配对再计算时间差与距离差。
 
+### 只改一个条件，二号车掉线会怎样
+
+研究“掉线造成的影响”时，先把地图、设备、任务和发布时间固定。`always-online` 与 `air-ground` 只差二号车的离线与恢复事件。先挑两个用时变化方向相反的种子，看将要运行的 12 轮。
+
+```bash
+bash robotnik.sh lab batch --config practice/experiments/batches/outage.yaml --seeds 120 124 --dry-run
+```
+
+去掉 `--dry-run` 运行这 12 轮。再去掉 `--seeds 120 124` 就会按文件中的 20 个种子跑 120 轮。先在相同条件下比较算法，再固定算法看同一个种子前后差多少。[打开完整对照实验](results/outage/)，按步骤追踪 P06、P02 最后由谁完成。
+
 ### 单独验证小车的定位
 
 先按 [Gazebo 准备步骤](PX4.md) 安装仿真。想知道结果受定位误差影响多大，先用相同的场景、种子和算法运行两轮。第一轮小车直接用仿真位置，第二轮让 AMCL 根据激光、地图和里程计估计位置。两轮都能看见真值作为评估依据，第二轮不会把它交给导航。

@@ -1,6 +1,6 @@
 # 复现结果和实验边界
 
-2026-12-15，12 月 19 日在新环境复测。开发分支 `codex/oath-9-air-ground`，起点 [38684e0](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/38684e087031224fb9ba1f8d842028f4c0e7b59e)。这是开发过程中完成的复测，仍需独立审查。下面每张表的任务、时钟和证据不同，请在表内做比较。
+2026-12-15 开始，12 月 19–20 日在新环境复测。开发分支 `codex/oath-9-air-ground`，起点 [38684e0](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/38684e087031224fb9ba1f8d842028f4c0e7b59e)。这是开发过程中完成的复测，仍需独立审查。下面每张表的任务、时钟和证据不同，请在表内做比较。
 
 **第一次读，建议先看 [四项接力](results/gazebo-review/) 和 [11 项中断重派](results/gazebo-dynamic/)**。两份归档都可以从干净仓库离线核验。本文列出的 `practice/results/` 是开发时的本地路径，原始输出由 Git 忽略。可下载的实验材料均放在 [docs/results](results/)。重跑顺序见 [分步指南](EXPERIMENT_GUIDE.md)。
 
@@ -191,3 +191,23 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 两轮都使用位置到点规则，固定路网种子 42。任务和派单一致，配置文件仅 `platform.truth_map_tf` 不同。真值组 43.444 秒，AMCL 组 44.232 秒。AMCL 组两车定位误差的第 95 百分位为 0.488 和 0.393 米，到点时实际离目标 0.086 和 0.105 米。到点距离小不能证明沿途定位准确。每种设置只有一轮，不能用这两个数给定位方法排名。
 
 旧版演示同时切换了定位方式和到点条件。现在用 `--localization` 选择定位方式，用 `--arrival` 独立指定到点规则。实际运行参数进入清单。新 [Nav2 配置测试](../practice/oath_review/check_navigation_profiles.py) 在 Jazzy 容器内通过，两辆车在固定到点规则时生成的规划器和控制器参数都不随定位来源变化。旧课堂入口保留原默认值。
+
+## 11. 固定相同任务，只改变二号车的在线时间
+
+把 `always-online` 和 `air-ground` 配对，两者的 11 项任务、传感器、速度、任务发布时间和路网种子都相同。干预是二号车在仿真第 2 秒离线、第 8 秒恢复。三种算法、20 个新种子（120–139），两种条件共 120 轮全部通过，完成 1,320 项任务和 240 架次模型观测。
+
+两种最近邻在所有种子上的调度事件都相同，掉线后 20 轮均变慢，平均增加 9.225 秒。OATH 有 15 轮变慢、5 轮变快，平均增加 18.575 秒，地面总里程平均增加 4.226 米。OATH 的中断组平均完工时间仍然最短，90.300 秒，两种最近邻均为 99.625 秒。这两个指标分别回答“谁先做完”和“谁受中断的影响较小”。
+
+[图表、逐次派单和复现步骤](results/outage/) 对比了两个具体例子。种子 120 中，只有二号车能做的 P06 排到最后，整轮从 61 秒变为 99 秒。种子 124 中，P02 转给更快的一号车，整轮从 115 秒降到 91.5 秒。该对照只说明这一种掉线安排在这批离线路网上的影响。
+
+## 12. 伴随计算机进程与虚拟串口
+
+[测试程序](../practice/oath/tests/companion_bench.py) 在 Linux 伪终端另一端生成 MAVLink 遥测，模拟已由飞手置于悬停状态的飞控。相机用替代图，位置理想跟踪，测试结束清理临时目录。`single_view.py` 和 `matching.py` 经实际任务与分配接口运行，选中 N01。进程发送了切换模式和降落两种命令（176 和 21），没有解锁命令。该测试不打开实体串口。
+
+[第一次](results/companion-bench/first.json) 完成，发出 227 条位置设定。一次与 Gazebo 和批量实验同时运行的[复测](results/companion-bench/timeout.txt) 在准备进入 Offboard 时触发串口写超时，执行进程退出。没有确认完成或降落，不能从并行负载直接断定根因。保留 40 毫秒写超时，未放宽飞行检查。现在若执行进程断开，自动实验会报错，实机流程提醒飞手接管。[单独复测](results/companion-bench/isolated.json) 完成，发出 230 条位置设定。
+
+在实际机载电脑上先做无桨台架测试，记录摄像、模型推理和日志写入同时进行时的串口时延。需要实测断链、独立接管、定位偏差和电量保护。详见 [PX4 分级检查](PX4.md)。
+
+## 13. 开始前从地图改选，开始后锁定
+
+在同场仿真中，改用 [matching](../practice/algorithms/matching.py) 分配。先发一条与 RViz 工具相同的 ROS 2 消息，把 G08 + N08 改为 L01 + N01。系统维持暂停。开始后两车和 PX4 同时出发，再次发送 G08 没有改变任务。完成 3/3，耗时 43.4 秒，X500 观测时三维真值误差约 0.090 米。核对了调度事件、飞控回执、图像、激光扫描与地面位置。[查看地图截图和复现步骤](SHARED_GOALS.md) · [完整归档](results/paired-selection/) · [本地回放](results/paired-replay.html)。

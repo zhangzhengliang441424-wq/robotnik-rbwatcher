@@ -5,9 +5,11 @@ import unittest
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
+from xml.etree.ElementTree import fromstring
 
 from check_live import audit
 from comparison import measure, summarize_seeds
+from outage_effect import oath_chart
 from outage_effect import summarize as outage_summary
 from reporting import overview, render
 
@@ -81,6 +83,23 @@ class Comparisons(unittest.TestCase):
                       [dict(rows[0], verified='False'), *rows[1:]]):
             with self.assertRaises(ValueError):
                 list(outage_summary(plan, wrong))
+
+    def test_outage_chart_matches_the_checked_in_summary(self):
+        folder = Path(__file__).resolve().parents[3] / 'docs/results/outage'
+        plan = json.loads((folder / 'batch.json').read_text())
+        with (folder / 'summary.csv').open() as stream:
+            rows = list(csv.DictReader(stream))
+        results = list(outage_summary(plan, rows))
+        changes = next(r for r in results if r['algorithm'] == 'oath')
+        self.assertEqual((changes['pairs'], changes['slower'], changes['faster']), (20, 15, 5))
+        chart = oath_chart(rows)
+        self.assertEqual(chart, (folder / 'oath.svg').read_text())
+        bars = fromstring(chart).findall('.//{*}rect/{*}title')
+        self.assertEqual(len(bars), 20)
+        self.assertIn('61 秒 → 99 秒', bars[0].text)
+        self.assertIn('115 秒 → 91.5 秒', bars[4].text)
+        with self.assertRaises(ValueError):
+            oath_chart([])
 
     def test_all_failed_html_escapes_program_message(self):
         with TemporaryDirectory() as output:
