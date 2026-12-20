@@ -227,3 +227,9 @@
 ### `OATH-8` 独立审计复核回执（Antigravity Review #007 · `[已验证通过]`）
 
 - 2026-12-08：Antigravity 对交接 #015 提交内容完成逐项代码 diff、二进制栅格逐像素比对、实停坐标计算、18/18 与 84/84 采样文件解码核验，并全量重跑 `verify_obstacle_7.py`（`all_passed: true`）、`test_rviz_viz.py`（宿主及 `--ros` 容器）、`test_inspection.py`（`20261128` 与 `aligned` 双路网）、`test_oath_dynamic.py`（6/6）、`verify_dynamic_6a.py`、`verify_scarcity_6b.py` 与 `verify_amcl_6c.py`，**全部零报错通过且 `podman ps -a` 为空**（详见 [REVIEW.md · 报告 #007](REVIEW.md) 与 [TEST_RESULTS.md · 第 11 节](TEST_RESULTS.md)），现正式将 **`OATH-8` 标记为 `DONE`**。
+
+### 2026-12-20 · 独立 PX4 无人机接入（OATH-9，待复核）
+
+- 变电站增加独立的 [PX4 X500 模块和分步教程](DRONE.md)。可通过命令行或 [Python](../practice/drone/examples/inspect_station.py) 给具名点派飞。ROS 2 提供下视相机、内参、仿真真值和 TF。
+- [同场测试](results/drone-station/)在同一 PX4 实例中先飞 N08、再飞 N01，双车待命。[第二份检出](results/drone-camera/)再飞 N01，验证图像与地图坐标。另有独立 SIH 往返、受控取消和虚拟串口测试。
+- 三模式对照和批量实验继续保留。开发验证、失败样本与实物边界详见[复测记录](PLATFORM_RESULTS.md#16-独立无人机接入)和[交接 #017](AI_HANDOFF.md)。未进行真实飞控或现场验收。
