@@ -28,7 +28,7 @@ def software():
             continue
     digest = sha256()
     for pattern in ('practice/oath/*.py', 'practice/oath/air/*.py', 'practice/oath/gazebo/*.py',
-                    'practice/oath/gazebo/build.sh',
+                    'practice/oath/gazebo/build.sh', 'practice/oath/px4-revisions.txt',
                     'practice/fleet_ws/src/*/scripts/*', 'practice/fleet_ws/src/*/launch/*.py', 'robotnik.sh'):
         for source in sorted(ROOT.glob(pattern)):
             if source.is_file() and source.suffix != '.pyc':

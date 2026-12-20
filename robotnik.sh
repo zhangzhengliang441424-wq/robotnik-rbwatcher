@@ -371,6 +371,7 @@ build_runtime() {
     if [[ ${1:-} != --refresh ]] && "$runner" image inspect "$runtime_image" >/dev/null 2>&1; then
         return 0
     fi
+    mkdir -p "$root/.build-context"
     "$runner" build -t "$runtime_image" -f - "$root/.build-context" <<EOF
 FROM $image
 RUN mkdir /tmp/rb-apt && \
@@ -383,17 +384,35 @@ EOF
 }
 build_gazebo_px4() (
     engine
-    local target="$root/.run/px4-gazebo" script="$root/practice/oath/gazebo/build.sh"
-    if [[ -x "$target/bin/px4-gz_bridge" && -s "$target/revision" ]]; then
+    local target="$root/.run/px4-gazebo" code="$root/practice/oath" stage
+    # Host assets, image tags and the PX4 package have independent lifetimes.
+    if ! "$runner" image inspect "$image" >/dev/null 2>&1; then
+        build
+    elif [[ ! -f "$root/src/workshop/src/rbwatcher_behaviors/package.xml" ||
+            ! -f "$root/src/workshop/src/simple_person_detector/simple_person_detector/detector_node.py" ]]; then
+        fetch_source
+    fi
+    build_runtime
+    exec 9>"$root/.run/px4-gazebo.lock"
+    flock -n 9 || { echo "另一项 PX4 构建正在进行。" >&2; return 1; }
+    if [[ -d "$target" ]] && python3 "$code/gazebo/runtime.py" "$target"; then
         echo "已有 Gazebo 飞控 $target"
         return
     fi
-    "$runner" image inspect "$image" >/dev/null 2>&1 || build
-    build_runtime
-    mkdir -p "$target"
+    # Never combine two PX4 builds or replace the last package with a failed build.
+    stage=$(mktemp -d "$root/.run/px4-build.XXXXXXXX")
+    echo "正在准备 PX4 仿真包 $stage"
+    mkdir "$stage/new"
     "$runner" run --rm --init --entrypoint /bin/bash \
-        -v "$script:/build-px4.sh:ro" -v "$target:/opt/rb-px4" \
-        -e OATH_BUILD_JOBS="${OATH_BUILD_JOBS:-2}" "$runtime_image" /build-px4.sh
+        -v "$code/gazebo/build.sh:/build-px4.sh:ro" -v "$code/px4-revisions.txt:/px4-revisions.txt:ro" \
+        -v "$stage/new:/opt/rb-px4" -e OATH_BUILD_JOBS="${OATH_BUILD_JOBS:-2}" "$runtime_image" /build-px4.sh
+    python3 "$code/gazebo/runtime.py" "$stage/new"
+    if [[ -e "$target" || -L "$target" ]]; then
+        mv -T -- "$target" "$stage/previous"
+        echo "上一版仿真包已保留在 $stage/previous"
+    fi
+    mv -T -- "$stage/new" "$target"
+    rmdir "$stage" 2>/dev/null || true
 )
 worker_asset() (
     local mesh="$root/.run/workshop-actor.dae" download
@@ -445,7 +464,7 @@ start_sim() (
             opts+=(--label "org.robotnik.oath.trial=$RB_TRIAL_TOKEN")
         fi
         if [[ " ${*:3} " == *" px4:=true "* ]]; then
-            [[ -s "$root/.run/px4-gazebo/revision" ]] || {
+            python3 "$root/practice/oath/gazebo/runtime.py" "$root/.run/px4-gazebo" || {
                 echo '请先运行 bash robotnik.sh oath-setup --gazebo。' >&2
                 exit 1
             }

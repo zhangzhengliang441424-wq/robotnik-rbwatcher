@@ -4,7 +4,7 @@ set -eo pipefail
 source /opt/ros/jazzy/setup.bash
 prefix=/opt/rb-px4
 source_dir=/opt/px4-src
-revision=54f0455ffcd755534539a7cf33a09a20bf71d29d
+read -r revision < /px4-revisions.txt
 
 if [[ "${1:-}" != --package-only ]]; then
     export DEBIAN_FRONTEND=noninteractive
@@ -36,4 +36,5 @@ PYTHONPATH="$prefix/python:$PYTHONPATH" /usr/bin/python3 -c \
     'from gz.transport13 import Node; from gz.msgs10.image_pb2 import Image; from pymavlink.dialects.v20 import common; import PIL.Image'
 git rev-parse HEAD > "$prefix/revision"
 git -C Tools/simulation/gz rev-parse HEAD >> "$prefix/revision"
+cmp /px4-revisions.txt "$prefix/revision"
 echo "PX4 Gazebo runtime ready"

@@ -11,7 +11,7 @@ env_dir=.run/oath-env
 if [[ "${1:-}" == --sitl ]]; then
     # A separate build environment keeps the PX4 toolchain out of the inspection solver.
     px4=.run/PX4-Autopilot
-    commit=54f0455ffcd755534539a7cf33a09a20bf71d29d
+    read -r commit < practice/oath/px4-revisions.txt
     [[ -d "$px4" ]] || git clone --branch v1.16.2 --depth 1 https://github.com/PX4/PX4-Autopilot.git "$px4"
     if [[ "$(git -C "$px4" rev-parse HEAD)" != "$commit" ]] || ! git -C "$px4" diff --quiet HEAD; then
         echo "Expected a clean PX4 v1.16.2 checkout in $px4" >&2
