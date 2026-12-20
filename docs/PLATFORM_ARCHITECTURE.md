@@ -4,6 +4,14 @@
 
 想先动手，按 [实验指南](EXPERIMENT_GUIDE.md) 跑一轮，再读 [两种算法接口](ALGORITHM_GUIDE.md)。原论文取送货问题的复现和变电站巡检的建模差别，见 [结果说明](PLATFORM_RESULTS.md)。
 
+## 先决定这次实验由谁发任务
+
+- **只测无人机、视觉或自己的选点策略**　启动 [drone](DRONE.md)。你的程序用 [Drone](../practice/drone/client.py) 读取状态、提交观察点，再按任务编号取图和回执。也可在容器里订阅[ROS 2 相机、位姿和 TF](../practice/drone/ros_sensors.py)。该路径只安装无人机依赖。
+- **测空地协同与论文算法**　用 [lab](EXPERIMENT_GUIDE.md) 读场景和任务。任务程序生成请求，分配器决定谁去，执行器分别调用移动底盘和飞控。不要同时派单给同一实例。
+- **接实物前**　先用 [drone monitor](PX4.md#第一步独立检查现场计划) 只读检查。仿真套接字没有串口、解锁和任意坐标接口。飞手监督下的单点交接与带地面互锁的联合接口各自独立。
+
+共用的[飞行计划](../practice/drone/plans/)、[飞行状态机](../practice/drone/air/flight.py)、[MAVLink 链路](../practice/drone/air/link.py)和[取图回执](../practice/drone/air/evidence.py)都在 `practice/drone`。原实验入口通过兼容路径调用同一份代码。运行时由单独进程维护飞控消息频率，算法计算可以在另一个进程里进行。请勿把图像识别、求解器或耗时的日志分析放入飞控循环。
+
 ## 一轮实验的顺序
 
 ```mermaid
@@ -41,10 +49,11 @@ flowchart TD
 | 传感器触发的决策 | [program.py](../practice/oath/program.py)、[任务程序](../practice/oath/programs/) | 受信任本地程序的版本、提议、超时与过期结果 |
 | 分配和路线 | [policies.py](../practice/oath/policies.py)、[allocation_api.py](../practice/oath/allocation_api.py)、[独立分配器](../practice/algorithms/) | 内置算法、对外快照和整批方案验证 |
 | 移动成本 | [routing.py](../practice/oath/routing.py)、[station_roadmap.py](../practice/oath/station_roadmap.py) | 地面图路径和巡检 MILP，空中单观察点往返 |
-| 现场联合互锁 | [air/interlock.py](../practice/oath/air/interlock.py) | 根据飞控状态限制地面任务，分配计算后复查，等待停车确认和人工恢复 |
+| 现场联合互锁 | [air/interlock.py](../practice/drone/air/interlock.py) | 根据飞控状态限制地面任务，分配计算后复查，等待停车确认和人工恢复 |
 | 任务状态与归属 | [inspection.py](../practice/oath/inspection.py)、[session.py](../practice/oath/session.py) | 任务状态、在线状态、执行令牌、中断重派与回执核验 |
 | 地面设备 | [oath_station](../practice/fleet_ws/src/oath_fleet_planner/scripts/oath_station)、[dispatcher](../practice/fleet_ws/src/station_fleet/scripts/dispatcher) | ROS 2 适配、控制权、Nav2 和实测传感器采样接口 |
-| 空中设备 | [air/](../practice/oath/air/)、[companion.py](../practice/oath/companion.py) | 飞行计划、坐标换算、MAVLink 遥测、状态机、相机、落地确认 |
+| 独立派飞 | [console.py](../practice/drone/console.py)、[runtime.py](../practice/drone/runtime.py)、[records.py](../practice/drone/records.py) | 仿真会话、按任务编号提交和取消、相机与飞行记录核验 |
+| 空中设备 | [air/](../practice/drone/air/)、[companion.py](../practice/oath/companion.py) | 飞行计划、坐标换算、MAVLink 遥测、状态机、相机、落地确认 |
 | 实验环境 | [demo.py](../practice/oath/demo.py)、[model_air.py](../practice/oath/model_air.py)、[gazebo/](../practice/oath/gazebo/) | 离线回放、软件在环、容器生命周期和共用物理世界 |
 | 结果 | [records.py](../practice/oath/records.py)、[check_live.py](../practice/oath/check_live.py)、[archive.py](../practice/oath/archive.py)、[comparison.py](../practice/oath/comparison.py)、[reporting.py](../practice/oath/reporting.py) | 进度、证据、可移动归档、同条件统计与可展开的时间线 |
 

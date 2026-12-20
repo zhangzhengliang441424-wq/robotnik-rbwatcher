@@ -1,14 +1,16 @@
 # 在变电站里加入 PX4 多旋翼
 
-建议先完成 [新手实验](EXPERIMENT_GUIDE.md)，再选需要的验证层。所有命令都在仓库根目录运行。下表前三行仅用于仿真。
+**只需要在电站飞 X500、写自己的 Python 或订阅相机**　从[无人机入门](DRONE.md)开始，使用 `drone setup`、`drone start` 和 `drone fly`。不需要 OATH 和求解器。[两次飞行实测](results/drone-station/)附原图、轨迹和复核步骤。
+
+本页前两节针对同时给车机分配任务的[实验平台](EXPERIMENT_GUIDE.md)，第 3、4 节介绍共用的坐标、伴随计算机与实机前置检查。所有命令都在仓库根目录运行。下表前三行仅用于仿真。
 
 | 要验证的内容 | 入口 | 地面执行 | 空中执行与证据 |
 |---|---|---|---|
 | 任务时序、分配器、种子 | `lab run air-ground` | 路网估时 | 飞行模型和模拟回执 |
 | PX4 链路与飞行状态机 | `lab run review --backend sitl --program practice/oath/programs/ground_air_review.py` | 路网回放 | PX4 内置 SIH 仿真，4 m，高度与位置遥测 |
 | 相机、Nav2、同一时钟和物理世界 | `lab run air-ground --backend gazebo` | 两辆 RB-Watcher | PX4 驱动 Gazebo X500，11 m，带真值和下视照片 |
-| 现场部署前检查 | `air-status` | 可不接车 | 仅检查计划或被动读取串口 |
-| 受监督的单次交接 | `air-field` | 独立或接自有 ROS 站 | 现场飞手起飞，授权指定观察点，V4L2 图像和遥测 |
+| 现场部署前检查 | `drone monitor` 或已有的 `air-status` | 可不接车 | 仅检查计划或被动读取串口 |
+| 受监督的单次交接 | `drone handoff` 或联合实验 `air-field` | 独立或接自有 ROS 站 | 现场飞手起飞，授权指定观察点，V4L2 图像和遥测 |
 
 **验证范围**　前三层和虚拟串口已运行。没有接触实体飞机、真实相机或现场车辆。现场部分是待台架验证的伴随计算机实现，不能依据仿真结果直接进入带电变电站作业。
 
@@ -26,7 +28,7 @@ bash robotnik.sh oath-setup --gazebo
 
 容器构建定义见[镜像和存储说明](../containers/)。Docker 使用 VFS 时，准备命令会自动从 Jazzy Core 构建所需环境。启动时仍需为容器文件系统预留空间。该说明也列出了可信代理下的公共证书配置。
 
-如果换了一份工作区，或容器镜像已被清理，可以重新运行 `oath-setup --gazebo`。准备命令会分别检查工作坊挂载文件、两个容器镜像、[固定版本](../practice/oath/px4-revisions.txt) 和 PX4 模型文件。镜像缺失时会恢复镜像。已通过检查的飞控包可以复用。若需重编，先在 `.run/px4-build.*/new` 构建并检查，成功后才切换。上一版保存在同目录下的 `previous`。文件检查不能代替飞控自检或实飞验收。
+如果换了一份工作区，或容器镜像已被清理，可以重新运行 `oath-setup --gazebo`。准备命令会分别检查工作坊挂载文件、两个容器镜像、[固定版本](../practice/drone/px4-revisions.txt) 和 PX4 模型文件。镜像缺失时会恢复镜像。已通过检查的飞控包可以复用。若需重编，先在 `.run/px4-build.*/new` 构建并检查，成功后才切换。上一版保存在同目录下的 `previous`。文件检查不能代替飞控自检或实飞验收。
 
 ### 预览这套世界的任务成本
 
@@ -129,7 +131,7 @@ SIH 在确认飞控就绪后开始实验计时，由 PX4 自己计算机体运�
 ## 3. 理解坐标和完成条件
 
 - 共用世界有两辆车和 `uav_1`，型号为 `x500_mono_cam_down`。仅开启 `px4:=true` 时，物理步长从 20 ms 调为 4 ms。下视相机采用 640×480、5 Hz。
-- 地图坐标 `robot_map = world + (19, -6)`。仿真停机点在地图 `(-3, 1)`，即世界 `(-22, 7)`。场景给定两个具名观察点 [N08 与 N01](../practice/oath/fixtures/air-gazebo.json)。`map_yaw_deg` 表示地图 +X 轴从正东逆时针转过的角度。PX4 使用北、东、下（NED），升高时相对下向坐标为负。
+- 地图坐标 `robot_map = world + (19, -6)`。仿真停机点在地图 `(-3, 1)`，即世界 `(-22, 7)`。场景给定两个具名观察点 [N08 与 N01](../practice/drone/plans/air-gazebo.json)。`map_yaw_deg` 表示地图 +X 轴从正东逆时针转过的角度。PX4 使用北、东、下（NED），升高时相对下向坐标为负。
 - 每架次从停机点出发，到达一个指定观察点，稳定悬停、取图、返回、降落。接力任务等待落地和上锁确认。到达目标坐标不足以让平台记为完成。
 - 新运行的 `flight/simulator.json` 记录 PX4 可执行文件与机型文件的摘要。同场仿真另记模型和模型源版本。`run.json` 保存这个文件的 SHA-256，比较器会检查它。
 - 飞控估计位置与 Gazebo 模型真值分别记录。核验还会检查任务编号、执行令牌、观察点、计划摘要和图像文件。每个任务的原始图在 `flight/<令牌>/frame.png`，回执为同目录 `observation.json`。
@@ -149,13 +151,15 @@ PX4 保留姿态、速度和位置闭环。用户算法运行在 Linux 伴随计
 
 ### 在电脑上先走通程序和协议
 
-做过 `oath-setup` 后，可以在 Linux 上单独试跑[合成测试](../practice/oath/tests/companion_bench.py)。不接相机或飞控，也不需要启动 ROS。请在没有高负荷仿真的时候运行，以便检查实时链路时限。
+若仅检查无人机一侧，可用 `bash robotnik.sh drone setup --host` 后执行 `bash robotnik.sh drone test --bench`。这个[独立虚拟串口测试](../practice/drone/tests/handoff_bench.py)覆盖 `drone handoff`，不启动调度算法。
+
+联合调度程序另需实验环境。做过 `oath-setup` 后，可以在 Linux 上单独试跑[合成测试](../practice/oath/tests/companion_bench.py)。不接相机或飞控，也不需要启动 ROS。请在没有高负荷仿真的时候运行，以便检查实时链路时限。
 
 ```bash
 .run/oath-env/bin/python practice/oath/tests/companion_bench.py
 ```
 
-测试创建自己的伪终端，模拟飞手已经悬停，使用存档中的仿真图片代替相机。它通过伴随计算机入口加载 [single_view.py](../practice/oath/programs/single_view.py) 和 [matching.py](../practice/algorithms/matching.py)，只授权 N01。结果会核对程序摘要、目标、MAVLink 命令、降落确认和许可锁定。飞行位置按设定点直接反馈，无法反映动力学、飞控估计器误差和真实相机延迟。临时生成的模拟回执随测试目录销毁。
+测试创建自己的伪终端，模拟飞手已经悬停，使用测试图代替相机。它通过伴随计算机入口加载 [single_view.py](../practice/oath/programs/single_view.py) 和 [matching.py](../practice/algorithms/matching.py)，只授权 N01。结果会核对程序摘要、目标、MAVLink 命令、降落确认和许可锁定。飞行位置按设定点直接反馈，无法反映动力学、飞控估计器误差和真实相机延迟。临时生成的模拟回执随测试目录销毁。
 
 再接入一个[模拟的地面端](../practice/oath/tests/joint_peer.py)。它使用联合接口的本地套接字，车辆位置使用模拟值，照片和点云来自同场仿真归档。观察派单顺序 `one_view → G08、L01`。飞行期间地面端收不到执行命令。等飞控确认落地并上锁，两车才能接到任务。还会对临时日志做两次反例测试，分别删除地面放行记录、制造空地任务重叠，检查核验程序是否拒绝。
 
@@ -167,7 +171,9 @@ PX4 保留姿态、速度和位置闭环。用户算法运行在 Linux 伴随计
 
 ### 第一步，独立检查现场计划
 
-从 [专用空白模板](../practice/oath/fixtures/air-field.template.json) 复制到本地的 `.run` 下，例如 `.run/site-field.json`。模板中的 `null` 刻意无法通过验证。现场测绘后逐项填写，切勿复制仿真站坐标。
+本节被动检查只需 `bash robotnik.sh drone setup --host`。已有实验环境也可把以下 `drone monitor` 换作 `air-status`。
+
+从 [专用空白模板](../practice/drone/plans/air-field.template.json) 复制到本地的 `.run` 下，例如 `.run/site-field.json`。模板中的 `null` 刻意无法通过验证。现场测绘后逐项填写，切勿复制仿真站坐标。
 
 | 字段 | 需要确认的内容 |
 |---|---|
@@ -178,7 +184,7 @@ PX4 保留姿态、速度和位置闭环。用户算法运行在 Linux 伴随计
 | `min_battery_pct`、`speed_m_s`、`dwell_s` | 最低交接电量、设定点移动速度与取图前悬停时间 |
 
 ```bash
-bash robotnik.sh air-status --air-plan .run/site-field.json
+bash robotnik.sh drone monitor --air-plan .run/site-field.json
 ```
 
 这条命令只解析文件，输出计划摘要和目标点相对于停机点的 NED 坐标，便于与独立测量核对。检查通过仅表示格式、数值与几何关系满足代码约束。代码中的 2 m 余量没有考虑电压等级、电弧、旋翼、导线弧垂、导航误差或法规净距。
@@ -188,7 +194,7 @@ bash robotnik.sh air-status --air-plan .run/site-field.json
 先在安全的台架条件下完成检查，使用专用 MAVLink 串口、独立遥控链路和有经验的飞手。在 Linux 上核对串口设备名、读写权限、波特率和飞控的实际系统 ID。下例的设备路径为占位符。串口监测不发 MAVLink 心跳、设定点或配置命令。
 
 ```bash
-bash robotnik.sh air-status --serial /dev/serial/by-id/YOUR_PX4 \
+bash robotnik.sh drone monitor --serial /dev/serial/by-id/YOUR_PX4 \
   --system 1 --baud 921600 --seconds 10 --air-plan .run/site-field.json
 ```
 
@@ -199,12 +205,14 @@ bash robotnik.sh air-status --serial /dev/serial/by-id/YOUR_PX4 \
 也可以单独核对相机链路。以下命令用 ffmpeg 读取和验证一张 V4L2 图片，输出分辨率，退出时删除临时图像。它不打开飞控链路。设备名按台架实际情况选择。
 
 ```bash
-bash robotnik.sh air-status --camera /dev/video0
+bash robotnik.sh drone monitor --camera /dev/video0
 ```
 
-不加 `--air-plan` 可单独读遥测。出现 `missing` 或 `stale` 时核对 [消息和新鲜度要求](../practice/oath/air/telemetry.py)。需要来自同一 PX4 主组件的 HEARTBEAT、LOCAL_POSITION_NED、GLOBAL_POSITION_INT、SYS_STATUS、EXTENDED_SYS_STATE、GPS_RAW_INT、ESTIMATOR_STATUS 和 HOME_POSITION。现场默认数据流未必包含这些消息。观察结束时链路完整和坐标稳定是两项检查，`handoff_blocker` 报告单帧不满足的条件，台架上未起飞是正常现象。退出监测后再让其他程序占用同一串口。
+不加 `--air-plan` 可单独读遥测。出现 `missing` 或 `stale` 时核对 [消息和新鲜度要求](../practice/drone/air/telemetry.py)。需要来自同一 PX4 主组件的 HEARTBEAT、LOCAL_POSITION_NED、GLOBAL_POSITION_INT、SYS_STATUS、EXTENDED_SYS_STATE、GPS_RAW_INT、ESTIMATOR_STATUS 和 HOME_POSITION。现场默认数据流未必包含这些消息。观察结束时链路完整和坐标稳定是两项检查，`handoff_blocker` 报告单帧不满足的条件，台架上未起飞是正常现象。退出监测后再让其他程序占用同一串口。
 
 ### 第三步，明确现场交接的界限
+
+只看参数，单独检查飞行接口时用 `bash robotnik.sh drone handoff --help`。独立入口只执行飞手许可的一个观察点，没有地面互锁或任务回调。以下 `air-field` 入口面向另外配置的实验程序或联合 ROS 站。二者都要先验收现场条件，不可同时占用飞控。
 
 ```bash
 bash robotnik.sh air-field --help

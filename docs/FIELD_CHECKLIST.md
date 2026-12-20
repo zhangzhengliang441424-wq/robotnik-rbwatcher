@@ -1,6 +1,6 @@
 # PX4 与地面车分级验证记录
 
-**空白模板，所有项目均为待测。** 一轮实验只填一种环境。先在 Ubuntu 终端运行过 `bash robotnik.sh oath-setup`，再把本页复制到 Git 忽略的 `.run/` 目录。例如第一次复核可用下面的命令。重复时换文件名。
+**空白模板，所有项目均为待测。** 一轮实验只填一种环境。先在 Ubuntu 终端运行过 `bash robotnik.sh drone setup --host`，再把本页复制到 Git 忽略的 `.run/` 目录。例如第一次复核可用下面的命令。重复时换文件名。
 
 ```bash
 cp -n docs/FIELD_CHECKLIST.md .run/bench-01.md
@@ -23,7 +23,7 @@ cp -n docs/FIELD_CHECKLIST.md .run/bench-01.md
 
 ## 2. 无桨台架只读检查
 
-保持飞行器上锁并拆桨，地面车处于安全停驻状态。这里只运行 [air-status 的文件、被动串口和相机检查](PX4.md#第一步独立检查现场计划)。台架阶段无需飞控交接。不要为清除 `handoff_blocker` 而在台架上解锁。
+保持飞行器上锁并拆桨，地面车处于安全停驻状态。这里只运行 [drone monitor 的文件、被动串口和相机检查](PX4.md#第一步独立检查现场计划)。台架阶段无需飞控交接。不要为清除 `handoff_blocker` 而在台架上解锁。
 
 | 观察项 | 去哪里找 | 本轮实测及判断 |
 |---|---|---|

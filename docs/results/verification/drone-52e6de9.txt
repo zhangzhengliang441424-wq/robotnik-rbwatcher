@@ -1,0 +1,86 @@
+test_camera_probe_does_not_open_a_flight_link_or_keep_the_image (test_air.FlightTests.test_camera_probe_does_not_open_a_flight_link_or_keep_the_image) ... ok
+test_cancel_before_execution_and_expired_permit (test_air.FlightTests.test_cancel_before_execution_and_expired_permit) ... ok
+test_cancellation_low_battery_and_missed_frame_do_not_complete (test_air.FlightTests.test_cancellation_low_battery_and_missed_frame_do_not_complete) ... ok
+test_discontinuity_and_stale_link_do_not_fabricate_outcome (test_air.FlightTests.test_discontinuity_and_stale_link_do_not_fabricate_outcome) ... ok
+test_field_plan_offline_has_no_serial_side_effects (test_air.FlightTests.test_field_plan_offline_has_no_serial_side_effects) ... ok
+test_field_requires_frame_and_rejects_tampering (test_air.FlightTests.test_field_requires_frame_and_rejects_tampering) ... ok
+test_frames_roundtrip_and_sign (test_air.FlightTests.test_frames_roundtrip_and_sign) ... ok
+test_gazebo_frame_requires_new_stamp_and_nearby_pose (test_air.FlightTests.test_gazebo_frame_requires_new_stamp_and_nearby_pose) ... ok
+test_gazebo_uses_workshop_plan_and_never_accepts_a_serial_device (test_air.FlightTests.test_gazebo_uses_workshop_plan_and_never_accepts_a_serial_device) ... ok
+test_handoff_requires_pilot_correct_home_and_good_health (test_air.FlightTests.test_handoff_requires_pilot_correct_home_and_good_health) ... ok
+test_no_field_arm_or_reentry_after_pilot_takeover (test_air.FlightTests.test_no_field_arm_or_reentry_after_pilot_takeover) ... ok
+test_reject_bad_plan_and_unsafe_entire_leg (test_air.FlightTests.test_reject_bad_plan_and_unsafe_entire_leg) ... ok
+test_reordered_leases_and_consumed_field_permit (test_air.FlightTests.test_reordered_leases_and_consumed_field_permit) ... ok
+test_sitl_arm_climb_dwell_and_confirmed_landing (test_air.FlightTests.test_sitl_arm_climb_dwell_and_confirmed_landing) ... ok
+test_worker_confirms_ground_only_with_fresh_disarmed_and_landed_telemetry (test_air.FlightTests.test_worker_confirms_ground_only_with_fresh_disarmed_and_landed_telemetry) ... ok
+test_wrong_actual_position_or_reused_camera_proof_rejected (test_air.FlightTests.test_wrong_actual_position_or_reused_camera_proof_rejected) ... ok
+test_interrupted_serial_write_is_not_retried_or_reported_as_success (test_air.WireTests.test_interrupted_serial_write_is_not_retried_or_reported_as_success) ... ok
+test_invalid_estimate_and_reboot_never_mark_ready (test_air.WireTests.test_invalid_estimate_and_reboot_never_mark_ready) ... ok
+test_passive_report_does_not_print_location_when_port_disconnects (test_air.WireTests.test_passive_report_does_not_print_location_when_port_disconnects) ... ok
+test_passive_status_saves_a_location_free_report_even_when_the_link_is_incomplete (test_air.WireTests.test_passive_status_saves_a_location_free_report_even_when_the_link_is_incomplete) ... ok
+test_passive_window_keeps_earlier_gaps_without_counting_the_same_poll_twice (test_air.WireTests.test_passive_window_keeps_earlier_gaps_without_counting_the_same_poll_twice) ... ok
+test_pty_decodes_px4_without_writing_and_ignores_other_systems (test_air.WireTests.test_pty_decodes_px4_without_writing_and_ignores_other_systems) ... ok
+test_rejected_command_requires_matching_sender_and_target (test_air.WireTests.test_rejected_command_requires_matching_sender_and_target) ... ok
+test_serial_handoff_sends_only_permitted_commands_and_locks_after_one_visit (test_air.WireTests.test_serial_handoff_sends_only_permitted_commands_and_locks_after_one_visit)
+A PTY contrasts wire-level output with synthetic pilot and camera feedback. ... ok
+test_clients_receive_the_same_token_and_cannot_take_over (test_console.ConsoleTests.test_clients_receive_the_same_token_and_cannot_take_over) ... ok
+test_import_and_inspection_without_ros_mavlink_or_solver (test_console.ConsoleTests.test_import_and_inspection_without_ros_mavlink_or_solver) ... ok
+test_no_receipt_inferred_from_broken_or_stale_feed (test_console.ConsoleTests.test_no_receipt_inferred_from_broken_or_stale_feed) ... ok
+test_non_socket_and_insecure_parent_are_not_replaced (test_console.ConsoleTests.test_non_socket_and_insecure_parent_are_not_replaced) ... ok
+test_print_current_flight_phase_once (test_console.ConsoleTests.test_print_current_flight_phase_once) ... ok
+test_private_listener_is_exclusive_and_usable_without_a_planner (test_console.ConsoleTests.test_private_listener_is_exclusive_and_usable_without_a_planner) ... ok
+test_simulation_socket_does_not_accept_manual_control_or_physical_devices (test_console.ConsoleTests.test_simulation_socket_does_not_accept_manual_control_or_physical_devices) ... ok
+test_simulator_and_records_do_not_reuse_arbitrary_paths (test_console.ConsoleTests.test_simulator_and_records_do_not_reuse_arbitrary_paths) ... ok
+test_wait_timeout_does_not_cancel_or_resubmit (test_console.ConsoleTests.test_wait_timeout_does_not_cancel_or_resubmit) ... ok
+test_completed_flight_matches_a_single_ros_frame_and_two_map_landmarks (test_perception.CameraTests.test_completed_flight_matches_a_single_ros_frame_and_two_map_landmarks) ... ok
+test_projection_rejects_invalid_pixels_lenses_and_planes (test_perception.CameraTests.test_projection_rejects_invalid_pixels_lenses_and_planes) ... ok
+test_same_pixels_at_a_different_time_are_not_accepted (test_perception.CameraTests.test_same_pixels_at_a_different_time_are_not_accepted) ... ok
+test_sdf_mount_uses_actual_pose_and_validates_axes (test_perception.CameraTests.test_sdf_mount_uses_actual_pose_and_validates_axes) ... ok
+test_check_rejects_changed_image_or_summary (test_records.ArchiveTests.test_check_rejects_changed_image_or_summary) ... ok
+test_no_success_from_wrong_order_or_incomplete_receipt (test_records.ArchiveTests.test_no_success_from_wrong_order_or_incomplete_receipt) ... ok
+test_portable_track_recreates_published_plot (test_records.ArchiveTests.test_portable_track_recreates_published_plot) ... ok
+test_published_px4_runs_have_distinct_sensors (test_records.ArchiveTests.test_published_px4_runs_have_distinct_sensors) ... ok
+test_two_ground_robots_and_x500_on_the_same_clock (test_records.ArchiveTests.test_two_ground_robots_and_x500_on_the_same_clock) ... ok
+
+----------------------------------------------------------------------
+Ran 42 tests in 0.831s
+
+OK
+实机单点许可。等待飞手在指定交接位置悬停，由飞控确认状态。不会自动解锁
+飞控 unknown awaiting fresh flight status
+飞控 idle preflight
+飞控 idle 可提交观察点
+接受任务 232cc77caa394306abb76a240b97ee9a N01
+飞控 prime
+飞控 switch
+飞控 outbound
+飞控 return
+飞控 landing
+飞控 landing
+回执 N01 succeeded flight/232cc77caa394306abb76a240b97ee9a/observation.json
+飞控 locked one-shot field permit consumed
+{
+  "token": "232cc77caa394306abb76a240b97ee9a",
+  "task": "view_232cc77caa394306abb76a240b97ee9a",
+  "site": "N01",
+  "outcome": "succeeded",
+  "duration_s": 16.7564,
+  "error_m": 0.0,
+  "evidence": "flight/232cc77caa394306abb76a240b97ee9a/observation.json",
+  "sha256": "e9964bac433e552919cb709c3ee98a6e555ad9a32814536bd47165c22b777077",
+  "landed": true,
+  "armed": false,
+  "frame": "flight/232cc77caa394306abb76a240b97ee9a/frame.png"
+}
+{
+  "source": "synthetic MAVLink PTY with ideal tracking and substituted camera",
+  "physical_aircraft": false,
+  "entry": "drone handoff",
+  "site": "N01",
+  "setpoints": 230,
+  "commands": [
+    176,
+    21
+  ],
+  "completed": 1
+}

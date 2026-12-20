@@ -2,7 +2,9 @@
 
 2026-12-15 开始，12 月 19–20 日在新环境复测。开发分支 `codex/oath-9-air-ground`，起点 [38684e0](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/38684e087031224fb9ba1f8d842028f4c0e7b59e)。这是开发过程中完成的复测，仍需独立审查。下面每张表的任务、时钟和证据不同，请在表内做比较。
 
-**第一次读，建议先看 [四项接力](results/gazebo-review/) 和 [11 项中断重派](results/gazebo-dynamic/)**。两份归档都可以从干净仓库离线核验。本文列出的 `practice/results/` 是开发时的本地路径，原始输出由 Git 忽略。可下载的实验材料均放在 [docs/results](results/)。重跑顺序见 [分步指南](EXPERIMENT_GUIDE.md)。
+**独立无人机接入**　直接看[变电站飞行](results/drone-station/)、[ROS 图像和地图投影](results/drone-camera/)与[第 16 节的验证范围](#16-独立无人机接入)。这一组不运行任务分配算法。
+
+**研究调度时，建议先看 [四项接力](results/gazebo-review/) 和 [11 项中断重派](results/gazebo-dynamic/)**。两份归档都可以从干净仓库离线核验。本文列出的 `practice/results/` 是开发时的本地路径，原始输出由 Git 忽略。可下载的实验材料均放在 [docs/results](results/)。重跑顺序见 [分步指南](EXPERIMENT_GUIDE.md)。
 
 ## 1. 原论文的多机器人取送货
 
@@ -172,7 +174,7 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 
 ### 重新构建同场仿真
 
-使用 `ros:jazzy-ros-base` 加装依赖的临时无头容器，ROS 2 Jazzy、Cyclone DDS、Gazebo Harmonic、Xvfb 和软件渲染，工作坊 27 个包全部编译通过。使用项目固定版本的 PX4 和模型源码编译并按 [构建脚本](../practice/oath/gazebo/build.sh) 打包。这一组实验没有使用 `osrf/ros:jazzy-desktop`。该基础镜像的新构建验证单独记在第 15 节。
+使用 `ros:jazzy-ros-base` 加装依赖的临时无头容器，ROS 2 Jazzy、Cyclone DDS、Gazebo Harmonic、Xvfb 和软件渲染，工作坊 27 个包全部编译通过。使用项目固定版本的 PX4 和模型源码编译并按 [构建脚本](../practice/drone/gazebo/build.sh) 打包。这一组实验没有使用 `osrf/ros:jazzy-desktop`。该基础镜像的新构建验证单独记在第 15 节。
 
 `gz-cold-c` 在首次编译 ROS 工作区时退出。服务文件先于环境脚本出现，调度器没有发出任何任务。[64f04ef](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/64f04ef) 改为等待环境脚本并在同一把编译锁内加载工作区。原始记录名预分配为 `oath-live-6924c8e09ab1420cb1eb13f61c98d108`，尚未创建目录。
 
@@ -231,3 +233,22 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 在 `35bafe3`，以 `osrf/ros:jazzy-desktop` 为基础的合并构建编译通过 27 个包，生成的两个标签都指向 `9300286aaff9`。已安装的 Python 环境和 PX4 Gazebo 包通过复核。第二份克隆使用这套镜像启动 G08 时，VFS 额外复制容器文件系统占满磁盘，仿真未启动。[保留了构建与启动错误](results/verification/desktop-35bafe3.txt)。这次失败不计入飞行或任务完成率。
 
 VFS 会复制基础镜像的历史层，还要为运行中的容器准备副本。普通 Docker 与 Podman 仍可用原有的工作坊桌面构建。VFS 单独从较小的官方 ROS Jazzy Core 开始，按需加入 RViz、Gazebo、Nav2、Cyclone DDS 和 Xvfb。两条构建路径共享同一份工作坊源码、补丁、任务配置与飞行程序。
+
+在 VFS 的 Jazzy Core 路径，工作坊 27 包全部编译完成。两个标签的同一镜像 `78bacad950af` 大小为 4,682,177,120 字节。第一次长构建在生成镜像后，外层脚本报第 792 行语法错误。当时工作区正在改动，原因未单独复现，保留了[构建和复核摘录](results/verification/core-vfs.txt)。随后单独运行 `bash -n robotnik.sh` 与 `bash robotnik.sh drone setup` 通过。第二份检出复用已核对固定版本与所需文件的 PX4 Gazebo 包、工作坊源码和 Docker 镜像，已有 Python 依赖时关闭 PyPI 索引重做准备也通过。这里未重新从零编译 PX4。
+
+在这台 32 GB 主机上，为 VFS 的运行时复制临时移开约 3.3 GB 的本次测试缓存，启动前约有 12 GB 空闲，运行中最低观察到约 2 GB。两次同场飞行会话退出后都恢复了缓存，确认没有残留容器。建议按本地存储驱动、镜像大小及日志预计增长量另留余量，见[容器说明](../containers/)。
+
+## 16. 独立无人机接入
+
+本节只用 `drone` 和 Python 接口。Gazebo 使用同一座 Robotnik 变电站、两台待命的 RB-Watcher、PX4 v1.16.2 和带下视相机的 X500。仿真为无界面方式，容器中使用 Xvfb 与软件渲染。
+
+| 原始工作目录，均在 `practice/results/` 下 | 本次动作 | 可复核的数据 |
+|---|---|---|
+| `drone-station-01` | Python 提交 N08，等上锁后命令行提交 N01，未重启 PX4 | [两份照片和飞行回执](results/drone-station/)。往返 43.596 s 和 44.000 s，取图时距目标的三维真值偏差 0.085 m 和 0.258 m |
+| 第二份 GitHub 检出 `station-ros-release` | 在提交 `4750a76` 启动同场仿真，由 Python 再次提交 N01，独立订阅器为 `ec1f71e` | [相机同步与投影](results/drone-camera/)。往返 44.268 s，真值偏差 0.068 m。135 组图像、内参和 TF 匹配。仿真第 35.2 秒的图像与落盘照片解码像素一致 |
+| `drone-sih-release` | 独立 PX4 SIH 的 N01 遥测往返 | [飞行回执](results/drone-sih/)。54.205 s，PX4 估计采样位置距目标 0.045 m。落地高度估计 −1.188 m，缺少独立真值 |
+| `drone-sih-cancel` | 错误编号、重复派单、忙时停止，再在离开停机点后正确取消 N08 | [客户端记录](results/verification/drone-sih-cancel.json)与[原始事件](results/verification/drone-sih-cancel-events.jsonl)。确认返航、落地上锁，任务以 `operator cancellation` 结束，完成数为 0，未放行新任务 |
+
+三次 Gazebo 飞行均取得对应照片、返航、落地并上锁。误差、时长和画面为具体样本，不能据此推断成功率。投影使用人工选取的像素、仿真真值 TF 和平地假设。测试期间地面车没有移动。以往运行的空地联动见前面各节。
+
+在另一个 GitHub 检出的独立 `.run/drone-env` 上，`drone test --bench` 通过 42 项自动测试和一次虚拟串口交接，详见[复测日志](results/verification/drone-52e6de9.txt)。接入用的命令拒绝空白现场计划、非具名点、错号取消和不匹配的图像。虚拟串口使用理想跟踪和测试图片，检测到模式切换、位置设定与降落，未发解锁命令。尚未验证 Podman 下的新增飞行入口、桌面交互、实体飞控、真实相机、硬件在环及实车联动。下一阶段见[分级验收表](FIELD_CHECKLIST.md)。

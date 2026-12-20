@@ -44,3 +44,23 @@ bash robotnik.sh oath-test --sitl --bench --out practice/results/verify-02
 原来的分层方式在这台 Docker VFS 主机上因剩余空间不足中止。第一轮合并构建又因容器无法验证此环境下 GitHub 的代理证书，在 `rosdep update` 失败。后续仅给构建步骤临时挂载宿主机已信任的公共 CA 文件，证书验证保持启用。最终两个镜像标签均为 `9300286aaff9`。使用其他环境时，按[容器说明](../../../containers/)决定是否需要该配置。常规分层文件通过 BuildKit 静态检查，当前机器未完整运行 Podman 或普通 Docker 存储驱动下的分层构建。
 
 这份镜像在本机完成了构建，但首次启动 G08 实验时，Docker VFS 在复制容器文件系统时报告 `no space left on device`。没有启动 ROS、派车或起飞。仅本轮构建产生的相关镜像和缓存随后按 ID 回收。该日志只证明构建结果。
+
+## 独立无人机，2026-12-20
+
+[构建摘录和镜像 ID](core-vfs.txt) · [完整测试输出](drone-52e6de9.txt) · [取消请求与状态](drone-sih-cancel.json) · [原始事件日志](drone-sih-cancel-events.jsonl)
+
+在第二份 GitHub 检出里，在 `b21177a` 用 `drone setup --host` 建立专用环境，安装 Pillow 13.0.0、pymavlink 2.4.50、pyserial 3.5、fastcrc 0.5.0、lxml 6.2.1。在 [52e6de9](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/52e6de986426ebf9ebf694f45cf8b250996d87da) 执行以下复核，`pip check` 通过，42 项自动测试和虚拟串口交接通过，三份检查输出与各自的 `audit.json` 逐字节一致。工作区未产生未跟踪源码。输出保留原始数值，已去掉行尾空白。
+
+```bash
+bash robotnik.sh drone setup --host
+bash robotnik.sh drone test --bench
+bash robotnik.sh drone check docs/results/drone-station --expect N08 N01
+bash robotnik.sh drone check docs/results/drone-sih --expect N01
+bash robotnik.sh drone check docs/results/drone-camera --expect N01
+```
+
+虚拟串口的许可和位置数据全部由[测试程序](../../../practice/drone/tests/handoff_bench.py)构造，测试期间没有打开真实串口或相机。日志中的 `field` 交接提示是执行对应代码路径时打印的提示。
+
+取消测试另在 `practice/results/drone-sih-cancel` 运行。由 `Drone.submit("N08")` 发起，在 `outbound` 阶段、地图 Y 小于 0.3 m 时调用 `Drone.cancel(token)`，然后等待该编号的终态。测试确认飞行中拒绝错误编号、重复请求和关闭服务，取消后已上锁且不再放行任务。`drone check` 正确拒绝将此目录视为成功归档。
+
+复跑同场飞行前先看[独立无人机指南](../../DRONE.md)。详细时间、位置偏差和验证边界见[第 16 节](../../PLATFORM_RESULTS.md#16-独立无人机接入)。
