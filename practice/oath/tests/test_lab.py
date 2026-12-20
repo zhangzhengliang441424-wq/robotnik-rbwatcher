@@ -298,38 +298,116 @@ class LabTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(runs, self.root / 'invalid')
 
-    def test_field_program_cannot_release_a_ground_job_and_sortie_in_the_same_tick(self):
-        args = self.args('run', 'review', 'handoff')
+    def joint_session(self):
+        args = self.args('run', 'review', 'joint')
         _, plan = setup(args)
         aircraft = mock.Mock()
-        aircraft.observe.return_value = dict(ready=True, xy=plan.home, phase='idle')
-        with Experiment(args, plan=replace(plan, profile='field'), source='field',
-                        connection=SimpleNamespace(permit='N08'), executor=lambda *_: aircraft) as run:
+        run = Experiment(args, plan=replace(plan, profile='field'), source='field',
+                         connection=SimpleNamespace(permit='N08'), executor=lambda *_: aircraft)
+        self.addCleanup(run.close)
+        run.command('start', {})
+        frame = dict(robots={k: dict(xy=run.fleet.robots[k].xy, ready=True, online=True)
+                             for k in run.ground}, results={}, pose_sim_s=0.,
+                     platform=dict(station_sha256=run.record.config['hashes']['station'], simulation=False))
+        return run, aircraft, frame
+
+    def test_joint_ground_waits_for_positive_landed_state_before_any_sortie(self):
+        run, aircraft, frame = self.joint_session()
+        for info in [dict(ready=False, phase='unknown', worker_disconnected=True),
+                     dict(ready=False, phase='idle'),  # no complete telemetry yet
+                     dict(ready=False, phase='idle', armed=True, grounded=False),
+                     dict(ready=True, phase='idle', xy=run.plan.home, armed=True, grounded=False),
+                     dict(ready=False, phase='locked', armed=False, grounded=False)]:
+            aircraft.observe.return_value = info
+            result = run.step(frame)
+            self.assertEqual(result['commands'], [])
+            self.assertTrue(result['snapshot']['field_interlock']['ground_hold'])
+            self.assertFalse(run.fleet.active)
+        aircraft.observe.return_value = dict(ready=False, phase='locked', armed=False, grounded=True)
+        result = run.step(frame)
+        self.assertFalse(result['snapshot']['field_interlock']['ground_hold'])
+        self.assertEqual({cmd['robot'] for cmd in result['commands']}, run.ground)
+
+    def test_joint_rechecks_after_allocation_before_releasing_any_ground_queue(self):
+        run, aircraft, frame = self.joint_session()
+        landed = dict(ready=False, phase='idle', armed=False, grounded=True)
+        flying = dict(ready=True, phase='idle', armed=True, grounded=False, xy=run.plan.home)
+        aircraft.observe.side_effect = [landed, flying, flying, flying, landed, landed]
+        for _ in range(2):
+            result = run.step(frame)
+            self.assertEqual(result['commands'], [])
+            self.assertTrue(result['snapshot']['field_interlock']['ground_hold'])
+            self.assertFalse(run.fleet.active)
+            self.assertEqual(sum(map(len, run.fleet.queues.values())), 2)
+        self.assertEqual(len(run.step(frame)['commands']), 2)
+
+    def test_joint_does_not_release_sortie_if_handoff_lost_during_allocation(self):
+        run, aircraft, frame = self.joint_session()
+        run.propose('add_task', dict(id='one_view', type='aerial', site='N08'))
+        aircraft.observe.side_effect = [
+            dict(ready=True, phase='idle', armed=True, grounded=False, xy=run.plan.home),
+            dict(ready=False, phase='unknown', worker_disconnected=True)]
+        self.assertEqual(run.step(frame)['commands'], [])
+        self.assertFalse(run.fleet.active)
+        self.assertEqual(run.fleet.queues[AIRCRAFT], ['one_view'])
+        aircraft.dispatch.assert_called_once_with(None)
+
+    def test_joint_link_loss_cancels_vehicle_leases_then_requires_ack_and_resume(self):
+        run, aircraft, frame = self.joint_session()
+        landed = dict(ready=False, phase='idle', armed=False, grounded=True)
+        aircraft.observe.return_value = landed
+        moving = run.step(frame)['commands']
+        self.assertEqual(len(moving), 2)
+        active = run.fleet.active.copy()
+        aircraft.observe.return_value = dict(ready=False, phase='unknown', worker_disconnected=True)
+        stopping = run.step(frame)
+        self.assertEqual(stopping['commands'], [dict(operation='cancel', robot=c['robot'], token=c['token'])
+                                                for c in moving])
+        self.assertTrue(stopping['snapshot']['paused'])
+        self.assertTrue(stopping['snapshot']['field_interlock']['requires_resume'])
+        self.assertEqual(run.fleet.active, active)
+        for cmd in moving:
+            with self.assertRaisesRegex(ValueError, 'Confirm ground stops'):
+                run.command('resume', {})
+            frame['results'][cmd['token']] = dict(robot=cmd['robot'], outcome='canceled', evidence='')
+            run.step(frame)
+        self.assertFalse(run.fleet.active)
+        with self.assertRaisesRegex(ValueError, 'Confirm ground stops'):
             run.command('start', {})
-            frame = dict(robots={k: dict(xy=run.fleet.robots[k].xy, ready=True, online=True)
-                                 for k in run.ground}, results={}, pose_sim_s=0.,
-                         platform=dict(station_sha256=run.record.config['hashes']['station'], simulation=False))
-            # The ground bridge can report a pose even if this scheduler disabled the car.
-            run.fleet.set_online('robot', False)
-            run.observe(frame, 0.)
-            self.assertNotIn(AIRCRAFT, run.ready)
-            run.fleet.set_online('robot', True)
-            original = frame['robots']['robot']['xy']
-            frame['robots']['robot']['xy'] = plan.home
-            run.observe(frame, 0.)
-            self.assertNotIn(AIRCRAFT, run.ready)
-            frame['robots']['robot']['xy'] = original
+        aircraft.observe.return_value = landed
+        self.assertEqual(run.step(frame)['commands'], [])
+        self.assertEqual(sum(e['event'] == 'field_stop' for e in run.fleet.events), 1)
+        run.command('resume', {})
+        restarted = run.step(frame)
+        self.assertFalse(restarted['snapshot']['field_interlock']['requires_resume'])
+        self.assertEqual(len(restarted['commands']), 2)
+        self.assertTrue({cmd['token'] for cmd in restarted['commands']}.isdisjoint(frame['results']))
 
-            def add_view():
-                run.propose('add_task', dict(id='one_view', type='aerial', site='N08'))
+    def test_field_program_cannot_release_a_ground_job_and_sortie_in_the_same_tick(self):
+        run, aircraft, frame = self.joint_session()
+        plan = run.plan
+        aircraft.observe.return_value = dict(ready=True, xy=plan.home, phase='idle', armed=True, grounded=False)
+        # The ground bridge can report a pose even if this scheduler disabled the car.
+        run.fleet.set_online('robot', False)
+        run.observe(frame, 0.)
+        self.assertNotIn(AIRCRAFT, run.ready)
+        run.fleet.set_online('robot', True)
+        original = frame['robots']['robot']['xy']
+        frame['robots']['robot']['xy'] = plan.home
+        run.observe(frame, 0.)
+        self.assertNotIn(AIRCRAFT, run.ready)
+        frame['robots']['robot']['xy'] = original
 
-            with mock.patch.object(run, 'decide', side_effect=add_view):
-                self.assertEqual(run.step(frame)['commands'], [])
-            self.assertEqual(set(run.fleet.active), {AIRCRAFT})
-            self.assertEqual(aircraft.dispatch.call_args.args[0]['site'], 'N08')
-            aircraft.observe.return_value = dict(ready=False, phase='unknown')
+        def add_view():
+            run.propose('add_task', dict(id='one_view', type='aerial', site='N08'))
+
+        with mock.patch.object(run, 'decide', side_effect=add_view):
             self.assertEqual(run.step(frame)['commands'], [])
-            self.assertEqual(set(run.fleet.active), {AIRCRAFT})
+        self.assertEqual(set(run.fleet.active), {AIRCRAFT})
+        self.assertEqual(aircraft.dispatch.call_args.args[0]['site'], 'N08')
+        aircraft.observe.return_value = dict(ready=False, phase='unknown')
+        self.assertEqual(run.step(frame)['commands'], [])
+        self.assertEqual(set(run.fleet.active), {AIRCRAFT})
 
     def test_synthetic_air_result_from_ground_bridge_is_ignored(self):
         args = self.args('run', 'air-ground', 'spoof')

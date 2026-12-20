@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from air.evidence import verify_proof
+from air.interlock import JointInterlock
 from air.plan import AERIAL, AIRCRAFT, MARGIN, identifier, number, pair
 from allocation_api import AllocationError, ExternalAllocator
 from program import API_VERSION, Program, proposal
@@ -60,6 +61,8 @@ class Experiment:
         self.obstacles, self.sent, self.replanning = [], {}, {}
         self.ground = set(self.fleet.robots) - {AIRCRAFT}
         self.ready = set()
+        self.interlock = (JointInterlock(self.ground, self.plan.home)
+                          if self.plan and self.plan.profile == 'field' and self.ground else None)
 
     def __enter__(self):
         return self
@@ -93,6 +96,8 @@ class Experiment:
                           if k not in ('time', 'result', 'token', 'ready')})
             robot.setdefault('phase', 'unknown')
             robot['trail_xyz'] = list(self.trail)
+        if self.interlock:
+            state['field_interlock'] = self.interlock.status()
         if self.goals:
             state['shared_goal'] = dict(**self.goals.describe(self.target), views=self.goals.views,
                                         locked=self.selection_locked)
@@ -129,6 +134,8 @@ class Experiment:
         elif operation in ('start', 'resume', 'pause'):
             if self.allocation_error and operation != 'pause':
                 raise ValueError('Restart with a valid allocator')
+            if self.interlock and operation != 'pause':
+                self.interlock.resume(fleet, self.ready)
             if self.goals and not self.selection_locked and operation != 'pause':
                 self.goals.activate(self, self.target)
                 self.selection_locked = True
@@ -259,14 +266,8 @@ class Experiment:
                 fleet.robots[AIRCRAFT] = replace(fleet.robots[AIRCRAFT], xy=pair(info['xy']))
                 if info['ready']:
                     ready.add(AIRCRAFT)
-            if self.plan.profile == 'field' and self.ground:
-                # No vehicle motion during an authorized real sortie. The site must also be cordoned.
-                if (self.ground - ready or self.ground & fleet.active.keys()
-                        or not all(fleet.online[name] for name in self.ground)
-                        or any(dist(xy, self.plan.home) <= MARGIN + 1 for xy in positions.values())):
-                    ready.discard(AIRCRAFT)
-                if AIRCRAFT in fleet.active:
-                    ready -= self.ground
+            if self.interlock:
+                self.interlock.observe(fleet, info, ready, positions)
         self.ready = ready
 
     def settle(self, results, sim):
@@ -311,19 +312,20 @@ class Experiment:
 
     def dispatch(self, sim):
         fleet = self.fleet
-        if self.plan and self.plan.profile == 'field' and self.ground:
-            # Recheck after the timeline and decide(). A new visit can appear in this very tick.
-            # Restrict both allocation and the release of previously queued ground visits.
-            if AIRCRAFT in fleet.active or (AIRCRAFT in self.ready and fleet.online[AIRCRAFT] and any(
-                    t.kind == AERIAL and fleet.status[t.id] in ('pending', 'blocked', 'assigned')
-                    for t in fleet.tasks.values())):
-                self.ready -= self.ground
+        if self.interlock:
+            self.interlock.before_dispatch(fleet, self.ready, self.replanning)
         if self.ready:
             try:
                 fleet.allocate(available=self.ready)
             except AllocationError as exc:
                 self.allocation_error = str(exc)
                 # Continue servicing active leases even if the experimental algorithm fails.
+        if self.interlock and self.ready:
+            # A user allocator may take seconds. Check the worker again before
+            # releasing queued jobs, even if no lease existed before allocation.
+            self.air_info = self.air.observe()
+            self.interlock.filter_motion(fleet, self.air_info, self.ready)
+            self.interlock.before_dispatch(fleet, self.ready, self.replanning)
         for name in sorted(self.ready):
             job = fleet.next_job(name)
             if job:

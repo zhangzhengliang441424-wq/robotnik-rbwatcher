@@ -290,6 +290,14 @@ class FlightTests(unittest.TestCase):
                 self.assertEqual(flight.outcome, 'failed')
                 self.assertTrue(flight.reason)
 
+    def test_worker_confirms_ground_only_with_fresh_disarmed_and_landed_telemetry(self):
+        pilot = Controller(self.field, Connection(permit='N08'), self.folder, Link(BytesIO(), 1))
+        landed = replace(initial(True), armed=False, landed=ON_GROUND)
+        self.assertTrue(pilot.status(landed, 1.)['grounded'])
+        for state in (None, replace(landed, problem='stale HEARTBEAT'),
+                      replace(landed, armed=True), replace(landed, landed=IN_AIR)):
+            self.assertFalse(pilot.status(state, 2.).get('grounded'))
+
     def test_reordered_leases_and_consumed_field_permit(self):
         state = initial(True)
         link = Link(BytesIO(), 1)

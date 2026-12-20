@@ -197,7 +197,7 @@ class Controller:
         if state is not None and not state.problem:
             ref = self.reference or state.home
             x, y, z = self.plan.from_ned(state.ned, ref)
-            info.update(xy=[x, y], z=z, boot_ms=state.boot_ms, battery_pct=state.battery,
+            info.update(xy=[x, y], z=z, boot_ms=state.boot_ms, battery_pct=state.battery, grounded=state.grounded,
                         mode=state.mode, armed=state.armed, landed_state=state.landed,
                         ned=state.ned, speed_m_s=state.speed if math.isfinite(state.speed) else None)
         elif flight:

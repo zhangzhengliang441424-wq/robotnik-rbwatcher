@@ -61,6 +61,8 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
     manifest, plan = read_manifest(run, state)
     source = state.get('source', 'ros')
     require(manifest.get('source', source) == source, 'Run source mismatch')
+    field = source == 'field'
+    require(field == bool(plan and plan.profile == 'field'), 'Field plan and source mismatch')
     require(not state.get('allocation_error') and not state.get('algorithm', {}).get('error'),
             'A program reported an error')
     events = [json.loads(line) for line in (run / 'events.jsonl').read_text().splitlines()]
@@ -76,14 +78,24 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
         require(len(labels) == len(expected), 'Repeated expected task ID')
         require(tasks.keys() == labels, f'任务集合不符合预期。缺少 {sorted(labels - tasks.keys())}，'
                 f'额外 {sorted(tasks.keys() - labels)}')
+    # Field dispatch requires a positive disarm/landing report before either
+    # vehicle can start. A concurrent flight is allowed only in simulation.
+    ground_held = True
     for event in events:
         kind = event['event']
+        if field and kind == 'ground_hold':
+            ground_held = event.get('blocked') is not False
         if kind not in ('executing', 'succeeded', 'failed', 'interrupted'):
             continue
         counts[kind] += 1
         robot, label, token = event['robot'], event['task'], identifier(event['token'])
         task = SimpleNamespace(**tasks[label])
         if kind == 'executing':
+            if field:
+                require(not active if robot == AIRCRAFT else AIRCRAFT not in active,
+                        'Overlapping field flight and ground leases')
+                require(robot == AIRCRAFT or not ground_held,
+                        'Field vehicle dispatched without a confirmed ground release')
             require(robot not in active and token not in tokens and label not in completed
                     and all(other[0] != label for other in active.values()), 'Overlapping task or token')
             capability = state['robots'][robot]['capability']
