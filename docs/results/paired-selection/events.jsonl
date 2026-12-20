@@ -1,0 +1,15 @@
+{"sim_s": 0.012, "event": "added", "task": "G08", "status": "pending"}
+{"sim_s": 0.012, "event": "added", "task": "L01", "status": "pending"}
+{"sim_s": 11.756, "event": "target_selected", "task": "L01", "site": "N01", "aerial": "AIR_L01"}
+{"sim_s": 12.6, "event": "added", "task": "AIR_L01", "status": "pending"}
+{"sim_s": 12.6, "event": "priority", "task": "L01", "priority": "high"}
+{"sim_s": 12.6, "event": "shared_goal", "task": "L01", "site": "N01", "aerial": "AIR_L01"}
+{"sim_s": 12.6, "event": "start"}
+{"sim_s": 12.6, "event": "allocation", "round": 1, "bids": [], "batches": [{"robot": "robot", "tasks": ["G08"], "estimated_seconds": 9.526372928030455}, {"robot": "robot_2", "tasks": ["L01"], "estimated_seconds": 8.159462809821912}, {"robot": "uav_1", "tasks": ["AIR_L01"], "estimated_seconds": 31.4535599249993}], "duration_s": 0.1602375939983176}
+{"sim_s": 12.6, "event": "executing", "robot": "robot", "task": "G08", "token": "a98549a43d264ce9a136b6b61ab2a185"}
+{"sim_s": 12.6, "event": "executing", "robot": "robot_2", "task": "L01", "token": "992af8cb8209455f88ce2daa4dc4f7ee"}
+{"sim_s": 12.6, "event": "executing", "robot": "uav_1", "task": "AIR_L01", "token": "8a02a76cd9a149aa8fc332ae2119f4ca"}
+{"sim_s": 24.4, "event": "succeeded", "robot": "robot", "task": "G08", "token": "a98549a43d264ce9a136b6b61ab2a185", "evidence": "samples/oath_a98549a43d264ce9a136b6b61ab2a185/photo-24200000000.png", "reason": "", "sha256": "5bc57cef29e94855efca44153a6855771d9c67080985ab240c92b7ac6da5d135"}
+{"sim_s": 24.612, "event": "succeeded", "robot": "robot_2", "task": "L01", "token": "992af8cb8209455f88ce2daa4dc4f7ee", "evidence": "samples/oath_992af8cb8209455f88ce2daa4dc4f7ee/scan-24400000000.pcd", "reason": "", "sha256": "bff0400191f5dd62966c1da89dc7f9f0e1ffe4526e34d92a639f6cad6b3bfa5c"}
+{"sim_s": 56.0, "event": "succeeded", "robot": "uav_1", "task": "AIR_L01", "token": "8a02a76cd9a149aa8fc332ae2119f4ca", "evidence": "flight/8a02a76cd9a149aa8fc332ae2119f4ca/observation.json", "reason": "", "sha256": "2eda95c5f0fc1ea79cda9fe0aea97962486ea2b786a79670d17c1cea0ccd40f3"}
+{"sim_s": 56.4, "event": "pause"}

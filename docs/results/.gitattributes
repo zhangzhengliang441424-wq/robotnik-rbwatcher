@@ -4,3 +4,4 @@ gazebo-dynamic/** -text
 sitl-program/** -text
 gazebo-program/** -text
 localization/** -text
+paired-selection/** -text

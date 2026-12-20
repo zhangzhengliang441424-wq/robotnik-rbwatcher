@@ -1,0 +1,12 @@
+# Ground poses come from the original task file. The flight plan owns all aerial coordinates.
+version: 1
+name: paired
+scene: scenes/substation.yaml
+tasks: ../oath/fixtures/station-coop.csv
+shared_goal:
+  default: G08
+  views: {G08: N08, L01: N01}
+events: []
+max_batch: 1
+tick_s: 0.5
+horizon_s: 300

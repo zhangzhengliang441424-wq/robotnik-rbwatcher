@@ -54,6 +54,29 @@ class SharedGoalTests(unittest.TestCase):
             self.assertEqual(state['tasks']['L01']['priority'], 'high')
             self.assertEqual(sum(e['event'] == 'shared_goal' for e in run.fleet.events), 1)
 
+    def test_running_display_keeps_routing_arrows_and_stable_status_bar(self):
+        source = Path(__file__).resolve().parents[3] / 'docs/results/localization/truth/status.json'
+        status = json.loads(source.read_text())
+        final = build_status_specs(status)
+        self.assertIn('DONE', final['hud'][1].text)
+        anchor = final['hud'][1].pose_xyz
+        status['paused'] = False
+        for task, robot in [('G08', 'robot'), ('L01', 'robot_2'), ('AIR_L01', 'uav_1')]:
+            status['tasks'][task]['state'] = 'executing'
+            status['robots'][robot]['active'] = [task, 'test-' + task]
+        status['robots']['uav_1'].update(phase='outbound', xy=[1., 0.], z=11.)
+        layers = build_status_specs(status)
+        self.assertEqual(layers['hud'][1].pose_xyz, anchor)
+        self.assertIn('RUNNING', layers['hud'][1].text)
+        self.assertIn('L01 + N01', layers['hud'][1].text)
+        self.assertIn('0/3 done', layers['hud'][2].text)
+        self.assertIn('UAV outbound 11.0m', layers['hud'][2].text)
+        self.assertEqual({m.text for m in layers['tasks'] if m.text}, {'G08', 'L01', 'N01'})
+        self.assertEqual({m.text for m in layers['robots'] if m.text}, {'robot', 'robot_2', 'uav_1'})
+        self.assertEqual([m.ns for m in layers['assignments']], ['assignment_arrows'] * 3)
+        status['robots']['uav_1']['phase'] = 'unknown'
+        self.assertNotIn('11.0m', build_status_specs(status)['hud'][2].text)
+
     def test_invalid_pairing_and_field_selection_are_rejected(self):
         args = self.args('run', 'paired')
         scenario, plan = setup(args)

@@ -193,6 +193,34 @@ def aircraft_specs(frame, robot, flight, color):
     return specs
 
 
+def shared_status(status, frame):
+    """Keep the equipment readout still as the robots move under the top-down camera."""
+    goal, tasks, flight = status["shared_goal"], status["tasks"], status["flight"]
+    points = [flight["home_xy"], *(tasks[name]["pickup"] for name in goal["views"]),
+              *(flight["sites"][name]["xy"] for name in goal["views"].values())]
+    x = (min(p[0] for p in points) + max(p[0] for p in points)) / 2
+    y = max(p[1] for p in points) + 2.5
+    metrics = status.get("metrics", {})
+    completed = sum(t.get("state") == "completed" for t in tasks.values())
+    mode = "PAUSED" if status.get("paused") else "RUNNING"
+    if completed == len(tasks):
+        mode = "DONE"
+    aircraft = status["robots"].get("uav_1", {})
+    phase = aircraft.get("phase", "unknown")
+    height = "" if phase == "unknown" or "z" not in aircraft else f" {aircraft['z']:.1f}m"
+    title = f"{mode}   {goal['task']} + {goal['site']}"
+    detail = (f"{completed}/{len(tasks)} done | {metrics.get('sim_seconds', 0.):.1f}s"
+              f" | UAV {phase}{height}")
+    return [
+        MarkerSpec("goal_panel", 0, "CUBE", frame, pose_xyz=(x, y, 1.9),
+                   scale_xyz=(11.6, 1.40, .03), color_rgba=(.05, .10, .17, .94)),
+        MarkerSpec("goal_status", 0, "TEXT_VIEW_FACING", frame, pose_xyz=(x, y + .28, 2.15),
+                   scale_xyz=(0., 0., .37), color_rgba=(.95, .99, 1., 1.), text=title),
+        MarkerSpec("goal_progress", 0, "TEXT_VIEW_FACING", frame, pose_xyz=(x, y - .27, 2.15),
+                   scale_xyz=(0., 0., .305), color_rgba=(.68, .88, .99, 1.), text=detail),
+    ]
+
+
 def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", initial_clusters=None) -> dict[str, list[MarkerSpec]]:
     """Build layered MarkerSpecs for obstacles, clusters, tasks, robots, assignments, and HUD."""
     tasks: dict[str, dict[str, Any]] = status_msg.get("tasks", {})
@@ -209,6 +237,9 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         "assignments": [],
         "hud": [],
     }
+
+    goal = status_msg.get("shared_goal")
+    choosing = goal and not goal["locked"]
 
     # 1. Dynamic obstacles
     for idx, obs in enumerate(obstacles):
@@ -354,8 +385,6 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                 text=f"[R1] {spec.text.splitlines()[0]}"))
 
     # 3. Tasks (kind shape + state color + high-priority halo ring)
-    goal = status_msg.get("shared_goal")
-    choosing = goal and not goal["locked"]
     t_mid = 0
     for tid, tinfo in sorted(tasks.items()):
         tx, ty = float(tinfo["pickup"][0]), float(tinfo["pickup"][1])
@@ -395,16 +424,17 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         kind_tag = {1: "N", 2: "S", 3: "AIR"}.get(kind, f"K{kind}")
         owner = winner_by_task.get(tid, "")
         owner_tag = f"->{owner}" if owner else ""
+        label = str(tinfo.get("site") or tid) if goal else f"{tid} [{kind_tag}|{priority}|{state}{owner_tag}]"
         layers["tasks"].append(
             MarkerSpec(
                 ns="task_labels",
                 marker_id=t_mid,
                 marker_type="TEXT_VIEW_FACING",
                 frame_id=frame,
-                pose_xyz=(tx, ty, height + 0.65),
+                pose_xyz=(tx, ty - .88 if goal else ty, height + 0.65),
                 scale_xyz=(0.0, 0.0, 0.34),
                 color_rgba=(1.0, 1.0, 1.0, 0.96),
-                text=f"{tid} [{kind_tag}|{priority}|{state}{owner_tag}]",
+                text=label,
             )
         )
         t_mid += 1
@@ -461,40 +491,42 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         z = float(rinfo.get("z", 0.)) if air else 0.
         if air and status_msg.get("flight"):
             layers["robots"].extend(aircraft_specs(frame, rinfo, status_msg["flight"], r_color))
-        if choosing:
+        if goal:
             layers["robots"].append(MarkerSpec(
                 "robot_labels", r_mid, "TEXT_VIEW_FACING", frame,
                 pose_xyz=(rx, ry + .78, z + .6), scale_xyz=(0., 0., .31),
                 color_rgba=r_color, text=rid))
             r_mid += 1
-            continue
-        best_bid = latest_bid_by_robot.get(rid)
-        bid_note = (
-            f"bid C{best_bid['cluster']} g={best_bid['gamma']:.2f} s={best_bid['score']:.1f}"
-            if best_bid
-            else "bid=none"
-        )
-        status_tag = "ONLINE" if online else "OFFLINE"
-        if air:
-            status_tag = f"{rinfo.get('profile', '')} {rinfo.get('phase', 'unknown')}"
-            bid_note = f"z={z:.1f}m  battery={rinfo.get('battery_pct', '?')}%  {rinfo.get('reason', '')}"
-        layers["robots"].append(
-            MarkerSpec(
-                ns="robot_labels",
-                marker_id=r_mid,
-                marker_type="TEXT_VIEW_FACING",
-                frame_id=frame,
-                # Screen-facing text stays above the vehicle in the north-up demo view.
-                pose_xyz=(rx, ry + 1.30, z + 1.30),
-                scale_xyz=(0.0, 0.0, 0.38),
-                color_rgba=r_color,
-                text=(
-                    f"{rid} [{status_tag}]\ncap={list(cap)} v={speed:.2f}m/s\n"
-                    f"active={active_tid} queue={queue}\n{bid_note}"
-                ),
+            if choosing:
+                continue
+        else:
+            best_bid = latest_bid_by_robot.get(rid)
+            bid_note = (
+                f"bid C{best_bid['cluster']} g={best_bid['gamma']:.2f} s={best_bid['score']:.1f}"
+                if best_bid
+                else "bid=none"
             )
-        )
-        r_mid += 1
+            status_tag = "ONLINE" if online else "OFFLINE"
+            if air:
+                status_tag = f"{rinfo.get('profile', '')} {rinfo.get('phase', 'unknown')}"
+                bid_note = f"z={z:.1f}m  battery={rinfo.get('battery_pct', '?')}%  {rinfo.get('reason', '')}"
+            layers["robots"].append(
+                MarkerSpec(
+                    ns="robot_labels",
+                    marker_id=r_mid,
+                    marker_type="TEXT_VIEW_FACING",
+                    frame_id=frame,
+                    # Screen-facing text stays above the vehicle in the north-up demo view.
+                    pose_xyz=(rx, ry + 1.30, z + 1.30),
+                    scale_xyz=(0.0, 0.0, 0.38),
+                    color_rgba=r_color,
+                    text=(
+                        f"{rid} [{status_tag}]\ncap={list(cap)} v={speed:.2f}m/s\n"
+                        f"active={active_tid} queue={queue}\n{bid_note}"
+                    ),
+                )
+            )
+            r_mid += 1
 
         seq = ([active_tid] if active_tid else []) + queue
         prev_pt = (rx, ry, z + 0.20)
@@ -520,6 +552,9 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                 )
             )
             a_mid += 1
+            if goal and len(seq) == 1:
+                prev_pt = nxt_pt
+                continue
             layers["assignments"].append(
                 MarkerSpec(
                     ns="assignment_order",
@@ -534,6 +569,13 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
             )
             a_mid += 1
             prev_pt = nxt_pt
+
+    # A shared selection keeps the task/vehicle identifiers, arrows and hulls visible.
+    # Detailed bids remain in /oath/status and the ordinary comparison display.
+    if goal and not choosing:
+        layers["clusters"] = [spec for spec in layers["clusters"] if spec.marker_type != "TEXT_VIEW_FACING"]
+        layers["hud"] = shared_status(status_msg, frame)
+        return layers
 
     # 6. HUD summary anchored near northernmost-western bound
     all_xy = [(float(t["pickup"][0]), float(t["pickup"][1])) for t in tasks.values()] + [

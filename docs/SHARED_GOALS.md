@@ -49,7 +49,13 @@ bash robotnik.sh lab batch paired --target L01 --seeds 42 43 --dry-run
 
 ![RViz 的 Publish Point 工具和协同选择。绿圈选中 L01，对应 N01，仍在等待开始](results/paired-rviz.png)
 
-截图来自独立 ROS 2 测试域和虚拟显示器，加载的是项目地图、模型调度器和模拟的地面服务。图中没有接入真实车辆 TF。工具栏中的 **Publish Point** 发布到 `/oath/target`。用同类型的 `PointStamped` 消息复测了选择流程，切换后只收到控制权申请和状态读取，没有移动命令。
+看图先找两处。右下角的绿圈表示已经选中 **L01 扫描和 N01 航拍**。顶部的 `PAUSED` 表示尚未派单，仍可换目标。地图上的两辆车在等开始。
+
+![同一轮实验第 29 秒。两辆车都已完成，无人机正在降落](results/paired-running.png)
+
+这一轮开始后，顶部显示 `RUNNING`。第 29 秒，地面两项均已交回结果，无人机正在降落。即使已经拍到图像，进度仍是 **2/3**。飞控返回完整执行回执后才会变成 **3/3**。
+
+两张图取自同一轮 Gazebo、Nav2 和 PX4 同场仿真。测试程序向 RViz 的 **Publish Point** 工具使用的 `/oath/target` 话题发了两条 `PointStamped`，没有操作实体鼠标。启动前选中 L01，启动后尝试改选 G08，已派出的任务没有改变。第二张由单独的只读 RViz 窗口显示同一轮实时状态。[看任务顺序和回执](results/paired-selection/) 或在本地打开[可拖动的轨迹回放](results/paired-replay.html)。
 
 以下操作在有图形桌面的工作站上进行，先完成 [Gazebo 和 PX4 准备](PX4.md#1-先在同一座变电站复现)。各终端都在项目根目录。
 
