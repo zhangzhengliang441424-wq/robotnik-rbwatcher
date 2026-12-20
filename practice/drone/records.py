@@ -111,15 +111,22 @@ def check(folder, expected=None):
         raise ValueError('没有完成飞行或仍有未确认任务')
     if expected and [s['site'] for s in finished] != list(expected):
         raise ValueError('实测观察点与指定顺序不同')
-    return dict(profile=profile, completed=len(finished), flights=finished)
+    audit = dict(profile=profile, completed=len(finished), flights=finished)
+    summary = folder / 'audit.json'
+    if summary.exists() and json.loads(summary.read_text()) != audit:
+        raise ValueError('归档摘要与逐项核验结果不同')
+    return audit
 
 
-def archive(source, target):
+def archive(source, target, *, track=False):
     """Copy the receipts and images of a successful simulation, excluding verbose PX4 logs."""
     source, target = Path(source).resolve(), Path(target).resolve()
     audit = check(source)
     if audit['profile'] == 'field':
         raise ValueError('现场记录应在本地管理，不能作为仿真实验归档')
+    if track:
+        from .track import export, samples
+        tracks = samples(source, audit)
     files = ['flight-plan.json', 'session.json', 'events.jsonl', 'flight/simulator.json']
     for flight in audit['flights']:
         files.append(flight['evidence'])
@@ -131,5 +138,7 @@ def archive(source, target):
         shutil.copyfile(source / file, target / file)
     if check(target) != audit:
         raise ValueError('复制时会话发生变化，请停止飞行后重新归档')
+    if track:
+        export(target, tracks)
     write(target / 'audit.json', audit)
     return audit

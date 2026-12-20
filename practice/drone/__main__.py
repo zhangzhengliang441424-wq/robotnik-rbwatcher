@@ -45,6 +45,7 @@ def parser():
     copy = sub.add_parser('archive', help='只打包成功的仿真证据，不含大体积 PX4 日志')
     copy.add_argument('directory', type=Path)
     copy.add_argument('--out', required=True, type=Path)
+    copy.add_argument('--track', action='store_true', help='为原始 Gazebo 会话另存位置数据 CSV 和轨迹图 SVG')
     monitor = sub.add_parser('monitor', help='现场只读检查，可单独验证计划、相机或串口')
     monitor.add_argument('--seconds', type=float, default=10.)
     monitor.add_argument('--report', type=Path)
@@ -117,7 +118,7 @@ def main():
     elif command == 'check':
         print_data(check(args.directory, args.expect))
     elif command == 'archive':
-        print_data(archive(args.directory, args.out))
+        print_data(archive(args.directory, args.out, track=args.track))
     elif command == 'test':
         from .verify import verify
         verify(args.bench)

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "profile": "sitl",
+  "robot": "uav_1",
+  "plan_sha256": "cf2311e28c868c5740013eaa4dd6df82bf10f0b087ef50b33061cdc9208193ae",
+  "fleet_image_sha256": null,
+  "commit": "96d521b54829a8c18073c2de2ca990a24c7db33a",
+  "drone_code_sha256": "4745f69953e064fe8cf5ef99e156f87a7e1d7dfb36ddd9f36300e84321b950b4"
+}

@@ -5,3 +5,5 @@ sitl-program/** -text
 gazebo-program/** -text
 localization/** -text
 paired-selection/** -text
+drone-station/** -text
+drone-sih/** -text
