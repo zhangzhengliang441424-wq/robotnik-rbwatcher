@@ -116,20 +116,25 @@ head -c 120000 /dev/zero
         self.assertEqual(self.log.read_text().splitlines().count('download'), 1)
         self.assertEqual(self.log.read_text().splitlines().count('run'), 1)
 
-    def test_docker_vfs_reuses_one_desktop_layer_and_recovers_its_runtime_tag(self):
+    def test_single_layer_build_selects_core_only_on_vfs_and_recovers_runtime_tag(self):
         # Restrict PATH so a real Podman or Docker on the test machine can never be called.
         (self.root / 'podman').rename(self.root / 'unused')
         for name in ('mkdir', 'touch', 'cp', 'python3', 'flock', 'dirname', 'bash'):
             (self.root / name).symlink_to(shutil.which(name))
         self.script('docker', """
 case "$1" in
-  info) echo vfs ;;
+  info) echo "$TEST_DRIVER" ;;
   image)
     if [[ "$3" == --format ]]; then echo 1; else test -e "${3##*:}"; fi ;;
   build)
     [[ "$*" == *"-t localhost/liang-rbwatcher:jazzy -t localhost/liang-rbwatcher:jazzy-cyclone"* ]]
     [[ "${@: -2:1}" == */containers/WorkshopVfs.Containerfile ]]
     test -s "${@: -2:1}"
+    if [[ "$TEST_DRIVER" == vfs ]]; then
+        [[ "$*" == *"--build-arg ROS_IMAGE=docker.io/library/ros:jazzy-ros-core"* ]]
+    else
+        [[ "$*" != *"ROS_IMAGE="* ]]
+    fi
     if [[ -n "$RB_BUILD_CA" ]]; then
         [[ "$*" == *"--secret id=build_ca,src=$RB_BUILD_CA"* ]]
     else
@@ -146,14 +151,14 @@ esac
 """)
         bundle = self.root / 'example-ca'
         bundle.write_text('test only')
-        for ca in ('', str(bundle)):
-            env = dict(os.environ, PATH=str(self.root), RB_BUILD_CA=ca)
+        for driver, ca in (('vfs', ''), ('vfs', str(bundle)), ('overlay2', str(bundle))):
+            env = dict(os.environ, PATH=str(self.root), RB_BUILD_CA=ca, TEST_DRIVER=driver)
             for _ in range(2):
                 subprocess.run(['bash', 'robotnik.sh', 'oath-setup', '--gazebo'], cwd=self.root,
                                env=env, capture_output=True, text=True, timeout=10, check=True)
                 (self.root / 'jazzy-cyclone').unlink()
             (self.root / 'jazzy').unlink()
-        self.assertEqual(self.log.read_text().splitlines(), ['single', 'recovered'] * 2)
+        self.assertEqual(self.log.read_text().splitlines(), ['single', 'recovered'] * 3)
 
     def test_partial_or_stale_package_replaced_only_after_success(self):
         (self.target / 'revision').write_text('stale')

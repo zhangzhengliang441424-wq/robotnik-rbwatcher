@@ -6,9 +6,25 @@
 |---|---|---|
 | Podman 或常见 Docker 存储驱动 | [Workshop.Containerfile](Workshop.Containerfile) | 在官方 Jazzy 桌面镜像上分步安装系统依赖、编译工作坊。与原来的分层流程相同 |
 | 普通镜像缺少运行层 | [Cyclone.Containerfile](Cyclone.Containerfile) | 在基础镜像上加装 Cyclone DDS、Xvfb |
-| Docker 使用 VFS，或给 Docker 指定了构建用公共 CA | [WorkshopVfs.Containerfile](WorkshopVfs.Containerfile) | 使用 Docker BuildKit 的只读构建上下文，在同一层中装依赖、编译工作坊和配置运行环境。两个镜像标签共用同一份内容 |
+| Docker 使用 VFS | [WorkshopVfs.Containerfile](WorkshopVfs.Containerfile) | 用官方 `ros:jazzy-ros-core` 起步，在一层中装 ROS Base、RViz、Gazebo、Nav2、工作坊和 Cyclone DDS。两个标签指向同一镜像 |
+| Docker 使用其他驱动，显式设置了构建用公共 CA | [WorkshopVfs.Containerfile](WorkshopVfs.Containerfile) | 保留 `osrf/ros:jazzy-desktop` 基础镜像。使用 BuildKit 临时挂载公共 CA，两个标签同样共用镜像 |
 
-VFS 为每层复制文件系统，在小磁盘上可能连空工作目录都会占用数 GB。合并步骤减少了复制，但任一构建输入发生变化都可能重跑整层。普通桌面使用分层缓存。Docker 的合并构建需要启用 BuildKit。可用 `docker info --format '{{.Driver}}'` 查看驱动，`docker system df` 和 `df -h` 分别查看容器用量和实际可用空间。VFS 启动容器时仍可能额外复制整个文件系统。
+普通桌面可以分层缓存。Docker 的合并构建需要启用 BuildKit。工作坊源码或构建脚本发生变化时，合并构建可能重跑整层。修改 `practice/` 下的算法、场景和实验配置不会触发这一步。
+
+## 看到“磁盘空间不足”时
+
+先查驱动、Docker 目录和镜像大小。在 Docker 守护进程所在的机器上查看对应卷的可用空间。
+
+```bash
+docker info --format '{{.Driver}} {{.DockerRootDir}}'
+docker system df
+docker image inspect localhost/liang-rbwatcher:jazzy --format '{{.Size}}'
+df -h
+```
+
+VFS 会复制每层文件系统。即使镜像已构建成功，创建容器时仍可能需要接近两份额外副本，另加 PX4 编译与日志所需的空间。`docker system df` 显示的逻辑大小不能代表真实的磁盘占用。如果创建容器时报 `no space left on device`，先检查可用空间，避免连续重试。已有镜像需要切换到新构建方式时，先确认有足够空间，再用 `bash robotnik.sh build`。保留已有实验结果和自己仍需使用的镜像。
+
+[本项目的构建记录和验证边界](../docs/PLATFORM_RESULTS.md#15-在-32-gb-的-vfs-主机上重新构建)
 
 ## 只在可信代理环境需要
 

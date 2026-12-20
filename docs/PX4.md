@@ -24,7 +24,7 @@ bash robotnik.sh oath-setup --gazebo
 
 这一步准备巡检依赖、地图及容器镜像，编译 PX4 v1.16.2，将飞控、模型和专用 Python 依赖放进 `.run/px4-gazebo`。首次获取会访问 GitHub、镜像站、Ubuntu、ROS、PyPI 及 Gazebo Fuel。若此前构建过旧镜像，确认已按 [workshop 补丁说明](../patches/workshop/README.md) 更新，并运行 `bash robotnik.sh build`。已准备好模型时无需每次编译。
 
-容器构建定义见[镜像和存储说明](../containers/)。Docker 使用 VFS 时，准备命令会自动合并构建步骤。该说明也列出了可信代理下的公共证书配置。
+容器构建定义见[镜像和存储说明](../containers/)。Docker 使用 VFS 时，准备命令会自动从 Jazzy Core 构建所需环境。启动时仍需为容器文件系统预留空间。该说明也列出了可信代理下的公共证书配置。
 
 如果换了一份工作区，或容器镜像已被清理，可以重新运行 `oath-setup --gazebo`。准备命令会分别检查工作坊挂载文件、两个容器镜像、[固定版本](../practice/oath/px4-revisions.txt) 和 PX4 模型文件。镜像缺失时会恢复镜像。已通过检查的飞控包可以复用。若需重编，先在 `.run/px4-build.*/new` 构建并检查，成功后才切换。上一版保存在同目录下的 `previous`。文件检查不能代替飞控自检或实飞验收。
 

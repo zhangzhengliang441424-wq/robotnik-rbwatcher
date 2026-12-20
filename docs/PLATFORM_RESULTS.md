@@ -62,7 +62,7 @@ bash robotnik.sh lab batch ground air-ground \
 
 独立 SIH 与地面 Gazebo 走不同的时钟，表中场景秒数取地面时钟，单次飞行耗时约 43.71 个主机秒。共用物理世界时，飞行和地面都用 Gazebo 时钟。首个同场接力的航拍真值误差约 0.109 m。动态实验中 A08、A01 的两次真值误差约 0.090 m、0.074 m。冷启动接力的真值误差约 0.119 m，飞控估计误差约 0.054 m。误差均为取图时三维位置到计划点的距离。仿真内地面和空中照片的灰度标准差分别为 51.63 和 40.20，只用来验证程序能读图和改变任务优先级。
 
-这里的冷启动用专门构建的 `ros:jazzy-ros-base` 无窗口验证镜像，编译了 27 个 workshop 包，并使用 Cyclone DDS 与 Xvfb。云环境采用 VFS 存储且有 32 GB 磁盘上限，未完整验证仓库默认桌面镜像从零构建、显卡加速与图形界面。当前验收不包括实车定位、实机飞行、实体相机或带电设备附近作业。
+这里的冷启动用专门构建的 `ros:jazzy-ros-base` 无窗口验证镜像，编译了 27 个 workshop 包，并使用 Cyclone DDS 与 Xvfb。后续在同一台 32 GB 的 VFS 环境中另行[验证了 Jazzy 桌面镜像的合并构建](results/verification/)。未测试显卡加速与实体显示器。当前验收不包括实车定位、实机飞行、实体相机或带电设备附近作业。
 
 ## 5. 保留原来的三种 Gazebo 批量对照
 
@@ -172,7 +172,7 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 
 ### 重新构建同场仿真
 
-使用 `ros:jazzy-ros-base` 加装依赖的临时无头容器，ROS 2 Jazzy、Cyclone DDS、Gazebo Harmonic、Xvfb 和软件渲染，工作坊 27 个包全部编译通过。使用项目固定版本的 PX4 和模型源码编译并按 [构建脚本](../practice/oath/gazebo/build.sh) 打包。受磁盘和容器存储驱动限制，此处没有完整构建默认的 `osrf/ros:jazzy-desktop` 镜像，也没有使用有人值守的图形桌面。
+使用 `ros:jazzy-ros-base` 加装依赖的临时无头容器，ROS 2 Jazzy、Cyclone DDS、Gazebo Harmonic、Xvfb 和软件渲染，工作坊 27 个包全部编译通过。使用项目固定版本的 PX4 和模型源码编译并按 [构建脚本](../practice/oath/gazebo/build.sh) 打包。这一组实验没有使用 `osrf/ros:jazzy-desktop`。该基础镜像的新构建验证单独记在第 15 节。
 
 `gz-cold-c` 在首次编译 ROS 工作区时退出。服务文件先于环境脚本出现，调度器没有发出任何任务。[64f04ef](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/commit/64f04ef) 改为等待环境脚本并在同一把编译锁内加载工作区。原始记录名预分配为 `oath-live-6924c8e09ab1420cb1eb13f61c98d108`，尚未创建目录。
 
@@ -213,3 +213,21 @@ bash robotnik.sh lab batch --config practice/experiments/batches/roadmap-seeds.y
 ## 13. 开始前从地图改选，开始后锁定
 
 在同场仿真中，改用 [matching](../practice/algorithms/matching.py) 分配。先发一条与 RViz 工具相同的 ROS 2 消息，把 G08 + N08 改为 L01 + N01。系统维持暂停。开始后两车和 PX4 同时出发，再次发送 G08 没有改变任务。完成 3/3，耗时 43.4 秒，X500 观测时三维真值误差约 0.090 米。核对了调度事件、飞控回执、图像、激光扫描与地面位置。[查看地图截图和复现步骤](SHARED_GOALS.md) · [完整归档](results/paired-selection/) · [本地回放](results/paired-replay.html)。
+
+## 14. 从 GitHub 取回后，再按教程核验
+
+[复测命令、日志和版本表](results/verification/) 记录了不同版本的检查。在已准备 Python 环境的第二份 GitHub 克隆里，从仓库内容依次运行 `lab inspect paired`、`lab plan paired --target L01`、`lab run paired --target L01 --step` 和 `lab check`。按回车推进一次后选连续执行，G08、L01 和 AIR_L01 全部成功。对 `three.yaml` 和仅选择种子 120、124 的 `outage.yaml` 执行批次预览，各列出 12 轮。复核 [7 份归档](results/) 的 31 项任务后工作树保持干净。
+
+- `practice/results/fresh-regression-d` 的完整集成回归通过。83 项自动测试、6 种动态行为、10 轮模型对照共 95/95、独立 PX4 和地面回放 4/4。独立和联合虚拟串口各完成一次，均发出 230 条位置设定。联合测试另验证两种错误历史会被拒绝。
+- `practice/results/clean-release-e` 在第二份克隆中完成 86 项自动测试、6 种动态行为和相同的 10 轮模型对照。新增检查覆盖已发布归档、缺少镜像或挂载文件时的准备顺序、构建中止时的原包保留。该轮没有重新启动 PX4。
+- `practice/results/clean-release-f` 在同一克隆更新到 `35bafe3` 后完成 88 项自动测试、6 种动态行为和 10 轮模型对照共 95/95，工作树保持干净。另对三份容器构建文件运行 Docker BuildKit 检查，均无警告。
+
+实机联合接口现在单独检查地面与飞行任务的互锁。飞手已起飞、飞控状态不明或仍有空中任务时，即使算法尚未提出航拍，平台也不会发出新的地面执行命令。分配器返回后再次检查。车辆已经执行时遇到这些情况，会请求取消、等待回执并要求人工恢复。见[适用范围和不能保证的情况](PX4.md#联合接口下的互锁)。
+
+## 15. 在 32 GB 的 VFS 主机上重新构建
+
+用第二份 GitHub 克隆准备固定版本的工作坊 `9ef92fb`。宿主机为 x86-64，Docker 使用 VFS。常见的分层构建在这台机器上先遇到磁盘容量限制。合并工作坊安装和编译步骤后，又因容器不能识别此环境的代理证书，在 `rosdep update` 中止。后续只在构建时挂载宿主机已信任的公共证书列表，保留证书验证。
+
+在 `35bafe3`，以 `osrf/ros:jazzy-desktop` 为基础的合并构建编译通过 27 个包，生成的两个标签都指向 `9300286aaff9`。已安装的 Python 环境和 PX4 Gazebo 包通过复核。第二份克隆使用这套镜像启动 G08 时，VFS 额外复制容器文件系统占满磁盘，仿真未启动。[保留了构建与启动错误](results/verification/desktop-35bafe3.txt)。这次失败不计入飞行或任务完成率。
+
+VFS 会复制基础镜像的历史层，还要为运行中的容器准备副本。普通 Docker 与 Podman 仍可用原有的工作坊桌面构建。VFS 单独从较小的官方 ROS Jazzy Core 开始，按需加入 RViz、Gazebo、Nav2、Cyclone DDS 和 Xvfb。两条构建路径共享同一份工作坊源码、补丁、任务配置与飞行程序。

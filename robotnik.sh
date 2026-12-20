@@ -364,7 +364,11 @@ build() {
         storage=$("$runner" info --format '{{.Driver}}')
     fi
     if [[ "$runner" == docker && ( "$storage" == vfs || -n "${RB_BUILD_CA:-}" ) ]]; then
-        # Both tags use the same image, so no extra desktop-sized copy is needed.
+        # Keep the desktop base for ordinary Docker builds with a private CA.
+        # VFS instead installs the required tools on ROS Core in a single layer.
+        if [[ "$storage" == vfs ]]; then
+            options+=(--build-arg ROS_IMAGE=docker.io/library/ros:jazzy-ros-core)
+        fi
         if [[ -n "${RB_BUILD_CA:-}" ]]; then
             [[ -f "$RB_BUILD_CA" && -s "$RB_BUILD_CA" ]] || { echo "找不到构建用公共 CA 文件。" >&2; return 1; }
             options+=(--secret "id=build_ca,src=$RB_BUILD_CA")
