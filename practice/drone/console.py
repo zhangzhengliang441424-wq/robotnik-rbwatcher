@@ -128,7 +128,6 @@ def listener(endpoint):
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as server:
             server.bind(str(endpoint))
             try:
-                server.listen(8)
                 server.settimeout(.08)
                 yield server
             finally:
@@ -139,6 +138,7 @@ def listener(endpoint):
 def serve(server, mission):
     if mission.plan.profile not in ('sitl', 'gazebo'):
         raise ValueError('本地编程接口只用于仿真')
+    server.listen(8)
     print('服务已启动。另开终端执行 bash robotnik.sh drone status', flush=True)
     while not mission.stopping:
         mission.poll()

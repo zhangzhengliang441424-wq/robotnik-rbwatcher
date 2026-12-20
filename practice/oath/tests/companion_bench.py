@@ -7,7 +7,6 @@ Delete the synthetic field evidence with the temporary directory after verifying
 """
 import json
 import os
-import select
 import sys
 import tty
 from concurrent.futures import ThreadPoolExecutor
@@ -17,38 +16,20 @@ from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
-from time import monotonic
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "drone/tests"))
 
 import companion  # noqa: E402
-from air.evidence import Capture  # noqa: E402
-from air.telemetry import HOLD, IN_AIR, LAND, OFFBOARD, ON_GROUND  # noqa: E402
-from air.worker import run  # noqa: E402
+from bench_peer import camera, flight_worker, simulate  # noqa: E402
 from check_live import audit  # noqa: E402
 from prepare_station import CACHE  # noqa: E402
-from pymavlink.dialects.v20 import common as mav  # noqa: E402
-from test_air import FIXTURE, GPS, WireTests  # noqa: E402
+from test_air import FIXTURE, GPS  # noqa: E402
 
 PROGRAM = HERE / 'programs/single_view.py'
 ALLOCATOR = HERE.parent / 'algorithms/matching.py'
-SAMPLE = HERE.parents[1] / 'docs/results/gazebo-review/flight'
-
-
-def camera(device, directory):
-    assert device == 'test-camera'
-    result = Capture(None, directory)
-    result.file.write_bytes(next(SAMPLE.glob('*/frame.png')).read_bytes())
-    return result
-
-
-def flight_worker(channel, plan, connection, directory):
-    # The real executor spawns a separate interpreter. Patch its camera only in this test.
-    assert Path(connection.serial).parent == Path('/dev/pts')
-    with patch('air.worker.camera_device', return_value='test-camera'), patch('air.worker.Capture', camera):
-        run(channel, plan, connection, directory)
 
 
 def companion_process(folder, terminal, joint):
@@ -63,60 +44,11 @@ def companion_process(folder, terminal, joint):
     with ExitStack() as stack:
         stack.enter_context(redirect_stdout(sys.stderr))
         stack.enter_context(patch.object(sys, 'argv', args))
-        stack.enter_context(patch('companion.camera_device', return_value='test-camera'))
-        stack.enter_context(patch('companion.Capture', camera))
+        stack.enter_context(patch('air.preflight.camera_device', return_value='test-camera'))
+        stack.enter_context(patch('air.preflight.Capture', camera))
         stack.enter_context(patch('air.worker.camera_device', return_value='test-camera'))
         stack.enter_context(patch('air.executor.run', flight_worker))
         companion.main()
-
-
-def simulate(proc, master, peer=None):
-    stream = mav.MAVLink(None)
-    mode, ned, armed = HOLD, (0., 0., -4.), True
-    commands, targets = [], []
-    start = monotonic()
-    while proc.is_alive():
-        if peer and peer.done():
-            peer.result()
-            proc.terminate()  # serve() handles SIGTERM and closes the private socket.
-            peer = None
-        elapsed = monotonic() - start
-        if elapsed > 65:
-            raise TimeoutError('Synthetic companion check timed out')
-        if mode == LAND:
-            ned = (*ned[:2], min(0., ned[2] + .05))
-            armed = ned[2] < 0.
-        packet = WireTests.packet(boot=12000 + int(1000 * elapsed), mode=mode, armed=armed,
-                                  ned=ned, landed=IN_AIR if armed else ON_GROUND)
-        # Before the worker opens its slave the pseudo-terminal may fill up.
-        if select.select([], [master], [], 0)[1]:
-            os.write(master, packet)
-        while select.select([master], [], [], 0)[0]:
-            for message in stream.parse_buffer(os.read(master, 4096)) or ():
-                if message.get_type() == 'COMMAND_LONG':
-                    assert (message.target_system, message.target_component) == (1, 1)
-                    commands.append(message.command)
-                    if message.command == mav.MAV_CMD_DO_SET_MODE:
-                        assert (message.param1, message.param2, message.param3) == (1, 6, 0)
-                        mode = OFFBOARD
-                    elif message.command == mav.MAV_CMD_NAV_LAND:
-                        mode = LAND
-                    else:
-                        raise ValueError(f'Unexpected command {message.command}')
-                elif message.get_type() == 'SET_POSITION_TARGET_LOCAL_NED':
-                    assert (message.target_system, message.target_component) == (1, 1)
-                    assert message.coordinate_frame == mav.MAV_FRAME_LOCAL_NED
-                    assert message.type_mask == 0x0DF8
-                    ned = (message.x, message.y, message.z)
-                    targets.append(ned)
-                else:
-                    assert message.get_type() == 'HEARTBEAT'
-        proc.join(timeout=.05)
-    assert proc.exitcode == 0, proc.exitcode
-    assert len(targets) > 100
-    assert commands == [mav.MAV_CMD_DO_SET_MODE, mav.MAV_CMD_NAV_LAND]
-    assert any(abs(n + 2) < .05 and abs(e - 4) < .05 and abs(d + 4) < .05 for n, e, d in targets)
-    return commands, len(targets)
 
 
 def main():

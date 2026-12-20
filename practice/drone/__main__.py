@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .air.plan import FlightPlan
 from .client import Drone
+from .display import PHASES, show_sites, show_status
 from .records import archive, check, sites
 from .runtime import PLANS, handoff, start
 
@@ -16,6 +17,8 @@ def parser():
                                    description='变电站无人机。先 setup、sites、start，再在另一个终端 status 和 fly。')
     sub = root.add_subparsers(dest='command', required=True)
     sub.add_parser('setup', help='准备专用环境，默认 Gazebo。可选 --sitl 或 --host')
+    tests = sub.add_parser('test', help='无人机接口和飞控检查，不连接任何实体设备')
+    tests.add_argument('--bench', action='store_true', help='追加虚拟串口、模拟相机和一次性飞控交接检查')
     views = sub.add_parser('sites', help='离线查看停机点和允许的观察点')
     run = sub.add_parser('start', help='前台启动仿真和飞控，等待你的程序发任务')
     for command in (views, run):
@@ -25,9 +28,11 @@ def parser():
     display = run.add_mutually_exclusive_group()
     display.add_argument('--gui', action='store_true', help='在本机显示 Gazebo 和 RViz')
     display.add_argument('--attach', action='store_true', help='使用手动启动的 px4:=true 场景，退出时保留场景')
-    sub.add_parser('status', help='当前飞控与任务状态')
+    status = sub.add_parser('status', help='当前飞控与任务状态')
     wait = sub.add_parser('ready', help='等待稳定的飞行前检查')
     wait.add_argument('--timeout', type=float, default=300.)
+    for command in (views, status, wait):
+        command.add_argument('--json', action='store_true', help='输出机器可读的完整数据')
     visit = sub.add_parser('fly', help='仿真单次往返，等待取图和返航回执')
     visit.add_argument('site', help='例如 N08')
     visit.add_argument('--no-wait', action='store_true', help='只提交，打印任务编号')
@@ -66,8 +71,8 @@ def flight(client, args):
     def report(state):
         nonlocal previous
         if state['phase'] != previous:
-            print('飞行阶段', state['phase'], flush=True)
             previous = state['phase']
+            print('飞行阶段', PHASES.get(previous, previous), flush=True)
 
     try:
         result = client.wait(token, on_update=report)
@@ -89,15 +94,18 @@ def main():
     command = args.command
     if command == 'sites':
         plan = FlightPlan.load(args.plan or PLANS / f'air-{args.backend}.json', args.backend)
-        print_data(dict(profile=plan.profile, frame='robot_map', home_xy=plan.home, sites=sites(plan)))
+        if args.json:
+            print_data(dict(profile=plan.profile, frame='robot_map', home_xy=plan.home, sites=sites(plan)))
+        else:
+            show_sites(plan)
     elif command == 'start':
         start(args)
     elif command == 'status':
-        print_data(client.status())
+        (print_data if args.json else show_status)(client.status())
     elif command == 'ready':
         if not 0 < args.timeout <= 1800:
             raise ValueError('等待时间应在 0 至 1800 秒内')
-        print_data(client.wait_ready(args.timeout))
+        (print_data if args.json else show_status)(client.wait_ready(args.timeout))
     elif command == 'fly':
         flight(client, args)
     elif command == 'result':
@@ -110,6 +118,9 @@ def main():
         print_data(check(args.directory, args.expect))
     elif command == 'archive':
         print_data(archive(args.directory, args.out))
+    elif command == 'test':
+        from .verify import verify
+        verify(args.bench)
     elif command == 'monitor':
         from .air.preflight import status
         status(args)

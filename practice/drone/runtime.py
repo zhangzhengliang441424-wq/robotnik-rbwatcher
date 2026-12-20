@@ -124,6 +124,8 @@ def handoff(args):
     link = Connection(serial=args.serial, camera=args.camera, permit=args.permit_site, system=args.system,
                       baud=args.baud, permit_seconds=args.permit_seconds)
     link.validate(plan)
+    from .air.preflight import check_camera
+    check_camera(args.camera)
     folder = output(args.name)
     prepare(folder, args.air_plan, plan)
     print('实机单点许可。等待飞手在指定交接位置悬停，由飞控确认状态。不会自动解锁', flush=True)

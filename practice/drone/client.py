@@ -1,6 +1,7 @@
 """Python client for the local simulation console. Each call uses a short, bounded request."""
 import json
 import socket
+from math import isfinite
 from pathlib import Path
 from time import monotonic, sleep
 
@@ -10,6 +11,12 @@ ENDPOINT = ROOT / '.run/drone/console.sock'
 
 class DroneError(RuntimeError):
     pass
+
+
+def deadline(seconds):
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not isfinite(seconds) or seconds <= 0:
+        raise ValueError('等待秒数必须为正的有限值')
+    return monotonic() + seconds
 
 
 class Drone:
@@ -41,9 +48,16 @@ class Drone:
         return self._request('status')
 
     def wait_ready(self, timeout=300.):
-        until = monotonic() + timeout
+        until = deadline(timeout)
         while True:
-            state = self.status()
+            try:
+                state = self.status()
+            except DroneError as exc:
+                # A starting world has reserved the endpoint but does not accept commands yet.
+                if isinstance(exc.__cause__, ConnectionRefusedError) and monotonic() < until:
+                    sleep(.25)
+                    continue
+                raise
             if state['ready']:
                 return state
             if state.get('active') or state['phase'] == 'locked':
@@ -62,7 +76,7 @@ class Drone:
 
     def wait(self, token, timeout=1200., on_update=None):
         """A client timeout never resubmits a task or claims a landing."""
-        until = monotonic() + timeout
+        until = deadline(timeout)
         while True:
             result = self.result(token)
             if result is not None:
@@ -74,11 +88,15 @@ class Drone:
             sleep(.25)
 
     def visit(self, site, *, timeout=1200., on_update=None):
+        until = deadline(timeout)
         self.wait_ready(timeout=min(300., timeout))
-        return self.wait(self.submit(site), timeout, on_update)
+        if monotonic() >= until:
+            raise TimeoutError('等待就绪超时，未提交任务')
+        token = self.submit(site)
+        return self.wait(token, max(.001, until - monotonic()), on_update)
 
     def cancel(self, token):
-        """Request a controlled cancellation for this task only, then wait for its receipt."""
+        """Request a controlled cancellation for this task only. Use wait() to obtain its receipt."""
         return self._request('cancel', token=token)
 
     def stop(self):
