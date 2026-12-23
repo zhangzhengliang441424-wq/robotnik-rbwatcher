@@ -1,0 +1,4 @@
+algorithm,pairs,slower,tied,faster,mean_delta_s,sd_delta_s,mean_delta_ground_m
+euclid_nearest,20,20,0,0,9.225,1.8244,-2.7656
+dijkstra_nearest,20,20,0,0,9.225,1.8244,-2.7656
+oath,20,15,0,5,18.575,23.7859,4.2256

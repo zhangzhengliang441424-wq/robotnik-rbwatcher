@@ -1,0 +1,2 @@
+scenario,seed,backend,group,cohort,flight,algorithm,verified,completed,total,sim_s,ground_m,wall_s,sorties,flight_s,air_planned_m,interruptions,failures,reassignments,rounds,mean_allocation_ms,max_allocation_ms,run,error,localization,arrival_check,gazebo_ground_m,worst_ground_p95_m,aligned_samples
+paired,42,ros,8a814f9b54dd0333,f6913fa8303fab4a,gazebo,oath,True,3,3,43.444,7.0473,314.8101,1,43.236,30.9443,0,0,0,1,255.7527,255.7527,paired-42-oath,,truth,position,7.0372,0.0043,442

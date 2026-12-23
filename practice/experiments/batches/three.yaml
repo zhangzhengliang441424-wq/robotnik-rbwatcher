@@ -1,0 +1,6 @@
+# Reuse the same task sets when comparing the original three algorithms.
+version: 1
+cases: [../ground.yaml, ../air-ground.yaml]
+modes: [euclid_nearest, dijkstra_nearest, oath]
+seeds: [42, 43]
+backend: model

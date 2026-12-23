@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "source_run": "oath-live-20261215-120910-43F4nBoE",
+  "sha256": {
+    "algorithm.py": "3ac7c987fd267bd0759961c56aab9c76e659986b04fa8ccf8c333bd9788a373d",
+    "allocator.py": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+    "events.jsonl": "4875d162d955e3b9df868a3c05dae0a8bedb447ea554b06bb1cd067632b7f4a4",
+    "flight/28a61cb71bdf499cbf381d3ef3135784/frame.png": "a5fb1940afe3a5051efeadc2dd2d8f9f875b2322ac197c6e6e8a08f2b281d916",
+    "flight/28a61cb71bdf499cbf381d3ef3135784/observation.json": "32e08d96e1993a9708093627d599f2cf940cb91cffa20cbc9f13c478939cf031",
+    "flight/revision": "014df277405cda3afec22d42ed37616732768f1da8fa25780d40168457758b8f",
+    "flight-plan.json": "cfabc14b8ddfe57323c33b2a35a7ec6a28a82e64be0c8f9972fd1367bc66baf4",
+    "run.json": "17e37a98c9d85a870b5105f0dae8b21ec9ed99971b64c2d6868d6a34db31b3d5",
+    "samples/oath_08330c99081c45bbb07411ebd4d84cb6/photo-70800000000.png": "3e32b84f9499e3b2ae2466dc2e334fb2fcce14ce7056033b1d26967cb5e268a7",
+    "samples/oath_51fe45ce3b3e4ff3adc6846cfbcea4f9/scan-144000000000.pcd": "53b4fed512c504f61da8295db73f89f264d84dd306539eb50ab3bf94b87e67aa",
+    "samples/oath_c047ce06cb844115a2c080af7ab9f8e2/scan-71000000000.pcd": "c68a1fe90b31ece74dd836fdae179f7579fdaae02012266c885b75e0b62f2946",
+    "scenario.yaml": "0520fc0325fdaf475d7db43cfe6993439baa9a96a4ddf027e310f52a4e8e9bc1",
+    "scene.yaml": "4b6b7a26569b78aa4389e7608ba5d98cb46f54124c8e54652abb67fe091ed160",
+    "status.json": "2244ce9b2d10aeea38e8baa5f700cd2c571648d5f040df5f2565aaad871a2442"
+  }
+}

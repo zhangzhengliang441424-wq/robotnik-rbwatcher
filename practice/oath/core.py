@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from math import dist, inf, isfinite
 
-import gurobipy as gp
 import numpy as np
 from scipy.spatial import Delaunay
 from shapely.geometry import LineString, Point
@@ -75,8 +74,12 @@ class Roadmap:
                     self.graph[a].append((b, length))
                     self.graph[b].append((a, length))
                     self.edges.append(pair)
-        self.shortest = upstream_defs(source / 'multi_source_dijkstra.py',
-                                      'dijkstra_sparse_with_prev')[0]
+        if source is None:
+            from portable_graph import shortest_paths
+            self.shortest = shortest_paths
+        else:
+            self.shortest = upstream_defs(source / 'multi_source_dijkstra.py',
+                                          'dijkstra_sparse_with_prev')[0]
 
     def _clear_caches(self):
         self.distances_from.cache_clear()
@@ -209,6 +212,8 @@ def solve_mapd(robot, tasks, distance, batch_size):
                 leg = 0.0 if j == end else distance(xy[i], xy[j]) / robot.speed
                 if isfinite(leg):
                     arcs[i, j] = leg
+    # ROS inspection uses SciPy/HiGHS. Only the offline pickup-delivery model needs Gurobi.
+    import gurobipy as gp
     with gp.Model('oath_mapd') as model:
         model.Params.OutputFlag = 0
         model.Params.Threads = 1

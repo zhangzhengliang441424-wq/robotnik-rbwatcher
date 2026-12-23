@@ -10,7 +10,7 @@ import sys
 from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'oath_review'))
-from run_gazebo_mode import (DEFAULT_ENV_PY, DEFAULT_MAP, DEFAULT_SITES,
+from run_gazebo_mode import (DEFAULT_ENV_PY, DEFAULT_MAP, DEFAULT_SITES, ENGINE,
                              REPO_ROOT, RESULTS_DIR, run_cmd,
                              start_fleet_and_wait, stop_fleet, terminate_process_group)
 from summarize_gazebo_bench import summarize_mode
@@ -81,7 +81,7 @@ def parse_costmaps(stdout):
 
 def observe_costmaps(folder, xy, phase):
     script = f'X, Y = {float(xy[0])}, {float(xy[1])}\n' + COSTMAP_PROBE
-    cmd = ['podman', 'exec', 'rb-fleet', 'bash', '-lc',
+    cmd = [ENGINE, 'exec', 'rb-fleet', 'bash', '-lc',
            f"source /practice/fleet_ws/install/setup.bash; python3 - <<'PROBE'\n{script}\nPROBE"]
     query = run_cmd(cmd, timeout=12)
     (folder / f'costmap-{phase}.log').write_text(query.stdout + query.stderr, encoding='utf-8')
@@ -184,7 +184,7 @@ def run_mode(mode, timeline, options):
               f'in {report["makespan_sim_s"]:.1f}s', flush=True)
         return report
     finally:
-        logs = run_cmd(['podman', 'logs', 'rb-fleet'], timeout=20)
+        logs = run_cmd([ENGINE, 'logs', 'rb-fleet'], timeout=20)
         (options.out / f'{mode}-ros.log').write_text(logs.stdout + logs.stderr)
         terminate_process_group(bridge)
         stop_fleet()

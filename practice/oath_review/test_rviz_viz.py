@@ -2,9 +2,12 @@
 """Unit tests for oath_rviz_viz geometry and MarkerSpec generation against real OATH logs & roadmap."""
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import sys
+from collections import Counter
+from copy import deepcopy
 from math import isclose, isfinite
 from pathlib import Path
 
@@ -20,19 +23,13 @@ LIVE_SMOKE_DIR = REPO_ROOT / "practice" / "results" / "oath-live-20261128-114237
 OUT_PATH = REPO_ROOT / "practice" / "results" / "oath-review-stage2" / "rviz_viz_test.json"
 
 
-def main() -> None:
-    # 1. Load real Halton nodes/edges and test build_roadmap_specs
+def legacy_snapshot():
+    # Preserve the historical dual-ground recording if the operator has it.
     with (ROADMAP_DIR / "station-halton-points.csv").open(newline="", encoding="utf-8") as stream:
         nodes = [[float(r["x"]), float(r["y"])] for r in csv.DictReader(stream)]
     with (ROADMAP_DIR / "station-halton-edges.csv").open(newline="", encoding="utf-8") as stream:
         edges = [[int(r["from_node"]), int(r["to_node"])] for r in csv.DictReader(stream)]
 
-    roadmap_specs = build_roadmap_specs({"nodes": nodes, "edges": edges, "revision": 0, "frame": "robot_map"})
-    assert len(roadmap_specs) == 2
-    assert roadmap_specs[0].ns == "halton_nodes" and len(roadmap_specs[0].points) == len(nodes)
-    assert roadmap_specs[1].ns == "halton_edges" and len(roadmap_specs[1].points) == 2 * len(edges)
-
-    # 2. Construct mid-run dynamic status snapshot from real events.jsonl (round 2) + final status.json
     events = [json.loads(line) for line in (LIVE_SMOKE_DIR / "events.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     final_status = json.loads((LIVE_SMOKE_DIR / "status.json").read_text(encoding="utf-8"))
     round1_alloc = next(e for e in events if e.get("event") == "allocation" and e.get("round") == 1)
@@ -55,7 +52,68 @@ def main() -> None:
     mid_status["tasks"]["P4"] = {**mid_status["tasks"]["P4"], "state": "assigned"}
     mid_status["tasks"]["NewSpecial"] = {**mid_status["tasks"]["NewSpecial"], "state": "executing"}
 
+    return dict(nodes=nodes, edges=edges, mid=mid_status, final=final_status, source="legacy")
+
+
+def portable_snapshot():
+    """Rebuild the seeded graph and combine real mission data into a visualization test case."""
+    sys.path.insert(0, str(REVIEW_DIR.parent / "oath"))
+    from lab import parser_for_lab, setup
+    from station_config import make_fleet
+
+    source = REPO_ROOT / "docs/results/gazebo-dynamic"
+    run = json.loads((source / "run.json").read_text())
+    args = parser_for_lab().parse_args(["run", "air-ground", "--seed", str(run["seed"])])
+    _, plan = setup(args)
+    # The v1 run records hashes only. Use the air-ground scenario and the prepared map.
+    graph = make_fleet(args, plan).graph
+    final = json.loads((source / "status.json").read_text())
+    events = map(json.loads, (source / "events.jsonl").read_text().splitlines())
+    first = next(e for e in events if e["event"] == "allocation" and e["round"] == 1)
+    mid = deepcopy(final)
+    # Exercise every layer together. This synthetic overlay is not a replay of a particular instant.
+    mid.update(round=1, allocation=first, paused=False, obstacles=[dict(name="test", xy=[2., -1.], size=[.8, .6])])
+    for batch in first["batches"]:
+        task = batch["tasks"][0]
+        mid["tasks"][task]["state"] = "executing"
+        mid["robots"][batch["robot"]]["active"] = [task, "test-" + task]
+    mid["tasks"]["D01"]["state"] = "assigned"
+    mid["robots"]["robot"]["queue"] = ["D01"]
+    mid["metrics"]["task_counts"] = dict(Counter(t["state"] for t in mid["tasks"].values()))
+    return dict(nodes=graph.points, edges=graph.edges, mid=mid, final=final, source="gazebo-dynamic")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ros", action="store_true", help="Also test ROS 2 message serialization")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--snapshot", type=Path, help="Read host-generated test input in a ROS container")
+    group.add_argument("--export", type=Path, help="Save portable input for a container with no OATH dependencies")
+    parser.add_argument("--out", type=Path, default=OUT_PATH)
+    args = parser.parse_args()
+    if args.snapshot:
+        sample = json.loads(args.snapshot.read_text())
+    elif not args.export and all(p.is_file() for p in (
+            ROADMAP_DIR / "station-halton-points.csv", ROADMAP_DIR / "station-halton-edges.csv",
+            LIVE_SMOKE_DIR / "events.jsonl", LIVE_SMOKE_DIR / "status.json")):
+        sample = legacy_snapshot()
+    else:
+        sample = portable_snapshot()
+    if args.export:
+        args.export.parent.mkdir(parents=True, exist_ok=True)
+        with args.export.open("x") as stream:
+            json.dump(sample, stream, allow_nan=False)
+    nodes, edges = sample["nodes"], sample["edges"]
+    roadmap_specs = build_roadmap_specs({"nodes": nodes, "edges": edges, "revision": 0, "frame": "robot_map"})
+    assert len(roadmap_specs) == 2
+    assert roadmap_specs[0].ns == "halton_nodes" and len(roadmap_specs[0].points) == len(nodes)
+    assert roadmap_specs[1].ns == "halton_edges" and len(roadmap_specs[1].points) == 2 * len(edges)
+    mid_status, final_status = sample["mid"], sample["final"]
     layers = build_status_specs(mid_status, frame="robot_map")
+    if "uav_1" in mid_status["robots"]:
+        assert {"air_pad", "air_body", "air_trail"} <= {m.ns for m in layers["robots"]}
+        assert sum(m.ns == "air_rotors" for m in layers["robots"]) == 4
+        assert any(m.ns == "assignment_arrows" and m.points[-1][2] > 1. for m in layers["assignments"])
     for layer_name in ("obstacles", "clusters", "tasks", "robots", "assignments", "hud"):
         assert layers[layer_name], f"Empty MarkerSpec layer: {layer_name}"
         for spec in layers[layer_name]:
@@ -86,12 +144,13 @@ def main() -> None:
     assert all(m.text.startswith("[R1] ") for m in history_labels)
     assert all(isfinite(x) and isfinite(y) and z == 0.04 for m in history for x,y,z in m.points)
 
-    if "--ros" in sys.argv:
+    if args.ros:
         from builtin_interfaces.msg import Time
+        from oath_rviz_viz import _specs_to_marker_array
         from rclpy.serialization import deserialize_message, serialize_message
         from visualization_msgs.msg import MarkerArray
-        from oath_rviz_viz import _specs_to_marker_array
-        message = _specs_to_marker_array(history, "robot_map", Time())
+        specs = [*history, *roadmap_specs, *(m for layer in layers.values() for m in layer)]
+        message = _specs_to_marker_array(specs, "robot_map", Time())
         wire = serialize_message(message)
         decoded = deserialize_message(wire, MarkerArray)
         assert serialize_message(decoded) == wire
@@ -103,13 +162,15 @@ def main() -> None:
 
     report = {
         "status": "PASS",
+        "source": sample["source"],
+        "ros_serialization": args.ros,
         "roadmap_nodes": len(roadmap_specs[0].points),
         "roadmap_edge_vertices": len(roadmap_specs[1].points),
         "layer_marker_counts": {k: len(v) for k, v in layers.items()},
         "hud_sample": layers["hud"][0].text,
     }
-    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, ensure_ascii=False))
 
 

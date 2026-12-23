@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "backend": "model",
+  "localization": null,
+  "arrival": null,
+  "seeds": [
+    120,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127,
+    128,
+    129,
+    130,
+    131,
+    132,
+    133,
+    134,
+    135,
+    136,
+    137,
+    138,
+    139
+  ],
+  "program_sha256": null,
+  "cases": [
+    {
+      "name": "always-online",
+      "max_batch": 1,
+      "target": null
+    },
+    {
+      "name": "air-ground",
+      "max_batch": 1,
+      "target": null
+    }
+  ],
+  "methods": [
+    {
+      "name": "euclid_nearest",
+      "id": "euclid_nearest"
+    },
+    {
+      "name": "dijkstra_nearest",
+      "id": "dijkstra_nearest"
+    },
+    {
+      "name": "oath",
+      "id": "oath"
+    }
+  ],
+  "trials": 120
+}

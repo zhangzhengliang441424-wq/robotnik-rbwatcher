@@ -1,0 +1,55 @@
+Verified Docker BuildKit on VFS. Selected output, not a full console log.
+Git commit 35bafe383c30e6ccba79e8ee9e49f9d076fa38d5
+BUILDKIT_PROGRESS=plain PIP_NO_INDEX=1 PIP_NO_CACHE_DIR=1 RB_BUILD_CA=/etc/ssl/certs/ca-certificates.crt bash robotnik.sh oath-setup --gazebo
+Used an existing Python environment, mounted public CA bundle during build and reused the checked PX4 package.
+
+#4 [stage-0 1/2] FROM docker.io/osrf/ros:jazzy-desktop@sha256:2f520187e84304fffb60d19c9a7d8e2e79d563a6e579a090427e5994eb1b8c45
+#6 246.2 updated cache in /root/.ros/rosdep/sources.cache
+#6 279.2 #All required rosdeps installed successfully
+#6 291.6 Finished <<< ptz_tracker_interfaces [11.7s]
+#6 292.8 Finished <<< robotnik_sensors [1.16s]
+#6 293.9 Finished <<< robotnik_description [1.08s]
+#6 297.5 Finished <<< robotnik_common_msgs [17.6s]
+#6 314.1 Finished <<< librviz_tutorial [16.6s]
+#6 315.7 Finished <<< interactive_marker_tutorials [21.9s]
+#6 316.8 Finished <<< robotnik_safety_msgs [1.04s]
+#6 318.2 Finished <<< robotnik_simulation_bringup [1.38s]
+#6 319.0 Finished <<< robotnik_simulation_navigation [0.80s]
+#6 331.1 Finished <<< robotnik_battery_msgs [17.0s]
+#6 339.6 Finished <<< visualization_marker_tutorials [8.51s]
+#6 361.4 Finished <<< rviz_plugin_tutorials [42.4s]
+#6 376.1 Finished <<< robotnik_controllers_msgs [14.7s]
+#6 393.6 Finished <<< rbwatcher_behaviors [54.0s]
+#6 403.1 Finished <<< robotnik_io_msgs [27.0s]
+#6 404.5 Finished <<< robotnik_gazebo_ignition [1.37s]
+#6 405.4 Finished <<< electrical_substation_world [0.88s]
+#6 406.9 Finished <<< robotnik_common [1.54s]
+#6 417.3 Finished <<< robotnik_perception_msgs [10.4s]
+#6 417.5 Finished <<< robotnik_navigation_msgs [23.9s]
+#6 418.2 Finished <<< robotnik_simulation_localization [0.87s]
+#6 419.4 Finished <<< simple_person_detector [1.85s]
+#6 419.9 Finished <<< ptz_tracker [1.70s]
+#6 420.6 Finished <<< visualization_tutorials [0.71s]
+#6 421.5 Finished <<< robotnik_interfaces [0.95s]
+#6 422.7 Finished <<< rbwatcher_workshop_bringup [1.19s]
+#6 445.9 Finished <<< robotnik_supervisor_msgs [26.5s]
+#6 445.9 Summary: 27 packages finished [2min 46s]
+#6 DONE 450.2s
+#7 exporting to image
+#7 exporting layers
+#7 exporting layers 12.3s done
+#7 writing image sha256:9300286aaff9e7f84c0462bbfdc448bc8d1b657d9540b4adaf4b846f9df38d73 done
+#7 naming to localhost/liang-rbwatcher:jazzy done
+#7 naming to localhost/liang-rbwatcher:jazzy-cyclone done
+#7 DONE 12.3s
+已有 Gazebo 飞控 .run/px4-gazebo
+
+Containerfile checks (Cyclone uses an explicit base for syntax checking)
+Workshop.Containerfile Check complete, no warnings found.
+WorkshopVfs.Containerfile Check complete, no warnings found.
+Cyclone.Containerfile Check complete, no warnings found.
+
+Container creation after build (expected free space was insufficient on this Docker VFS host):
+bash robotnik.sh lab run paired --backend gazebo --localization amcl --arrival position --target G08 --allocator practice/algorithms/matching.py --out practice/results/desktop-g08
+docker: Error response from daemon: mkdir .../usr/share/doc/libboost-atomic1.83.0: no space left on device
+No container started. No navigation, allocation or flight result is attributed to this build.

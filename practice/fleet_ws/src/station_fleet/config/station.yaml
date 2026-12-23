@@ -4,10 +4,12 @@ robots:
     initial_xy: [0.0, 0.0]
     speed: 0.50
     skills: [visit, rgb]
+    oath_skills: [normal]
   robot_2:
     initial_xy: [0.0, -2.0]
     speed: 0.25
     skills: [visit, lidar]
+    oath_skills: [normal, special]  # OATH allows RGB on both platforms.
 # Teaching reference point on nearby station equipment geometry in robot_map.
 inspection_area:
   id: E01

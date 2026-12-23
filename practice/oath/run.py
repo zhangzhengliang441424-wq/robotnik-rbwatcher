@@ -11,10 +11,6 @@ from pathlib import Path
 import subprocess
 from time import perf_counter
 
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
 import numpy as np
 import yaml
 
@@ -59,6 +55,10 @@ def write_csv(path, header, rows):
 
 
 def render(path, graph, tasks, robots, clusters=None):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
     fig, ax = plt.subplots(figsize=(8, 8), layout='constrained')
     ax.add_collection(LineCollection([(graph.points[a], graph.points[b]) for a, b in graph.edges],
                                     colors='#b6cce0', linewidths=0.4))

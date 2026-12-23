@@ -1,0 +1,35 @@
+{
+  "tasks": 11,
+  "completed": 11,
+  "blocked": [],
+  "failed": [],
+  "concurrent_dispatches": 11,
+  "event_counts": {
+    "executing": 12,
+    "interrupted": 1,
+    "succeeded": 11
+  },
+  "source": "ros",
+  "flights": [
+    {
+      "task": "A08",
+      "profile": "gazebo",
+      "site": "N08",
+      "planned_m": 30.700367808317072,
+      "duration_s": 43.168,
+      "estimated_error_m": 0.051345204767910706,
+      "truth_error_m": 0.08953939014633101,
+      "frame_sha256": "78965ab1a2ede5647b3c8866805962b7dfe2889d82d5939df11848fcc6d66e23"
+    },
+    {
+      "task": "A01",
+      "profile": "gazebo",
+      "site": "N01",
+      "planned_m": 30.94427190999916,
+      "duration_s": 44.0,
+      "estimated_error_m": 0.03396439491605553,
+      "truth_error_m": 0.07397661377901697,
+      "frame_sha256": "d155bdca8f5f14c99ebaa52252de1cf6a460f27681b166b40872944c28bb63a2"
+    }
+  ]
+}

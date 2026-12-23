@@ -491,3 +491,27 @@ OATH-6c 已提交并进入独立复核。算法恢复为 `9ceebd0`，AMCL 试验
   2. `demo-eight`（`8/8`）与 `demo-obstacle`（`10/10`）所有停靠点 `tf_error_m < 1e-14 m`，`demo-obstacle` 及静/动态全部 8 组基准的 `P05` 物理停靠坐标均位于南东变压器柜南沿外 `1.846–1.857 m`，`18/18` 与 `84/84` 传感器证据（`.png`/`.pcd`）全部非空解码；
   3. 对齐后原版 `oath` 在静态 10 点直接以 **`289.8 s / 136.99 m`** 胜过两项贪心基线（`331.1 s / 153.17 m`），`oath_scarcity` 取得静态 **`284.9 s`** 与动态 **`295.4 s`** 全场最优；
   4. 全部 8 项独立审计与历史回归检查均在最新工作区通过，`podman ps -a` 无残留容器。
+
+---
+
+### 交接 #017 · 2026-12-20 · Codex → 项目负责人 / Antigravity（`OATH-9` 申请复核）
+
+[PR #1](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/pull/1) 从 `38684e0` 开始开发。任务状态已转为 `IN_REVIEW`，文件锁已释放。以下是开发自测，独立审查和现场验收待进行。
+
+1. **先复核独立接入**　[无人机教程](DRONE.md)按场景、飞控、派飞、取图和验收分步说明。[无人机包](../practice/drone/)独立管理飞行执行、点位、CLI、Python、ROS 2 和证据。原实验入口兼容同一份飞行代码。地面车辆、算法、任务程序和批跑接口保留。[架构说明](PLATFORM_ARCHITECTURE.md)标明各入口的控制权。
+2. **复核数据**　`practice/results/drone-station-01` 的 N08、N01 在同一个 Gazebo 实例中按顺序完成。[照片与轨迹](results/drone-station/)可逐项检查。第二份 GitHub 检出的 `practice/results/station-ros-release` 使用 `4750a76` 再次飞 N01，[135 组相机与 TF 数据](results/drone-camera/)可离线重算。两次会话都未移动地面车。
+3. **复核飞控边界**　`practice/results/drone-sih-release` 用 PX4 SIH 验证遥测往返。`practice/results/drone-sih-cancel` 做了[取消与抢占反例](results/verification/drone-sih-cancel.json)。[独立测试日志](results/verification/drone-52e6de9.txt)覆盖 42 项检查及合成 MAVLink 串口。容器和环境问题、原始路径、执行结果与限制见[第 15、16 节](PLATFORM_RESULTS.md#15-在-32-gb-的-vfs-主机上重新构建)。
+4. **已有成果**　分支前期完成的[算法入口](ALGORITHM_GUIDE.md)、[任务与批次](EXPERIMENT_GUIDE.md)和[7 组调度归档](results/)继续保留。项目负责人调整优先级后，只进行独立无人机及传感器复测。调度归档不计入这次独立验证。
+5. **待复核**　建议从新的 Linux 检出运行 `drone setup --host`、`drone test --bench` 和三条 `drone check`，再按[运行说明](results/verification/)检查软件在环。Podman 与桌面窗口路径仍需另验。独立实机单点入口没有地面互锁。未经[现场验收](FIELD_CHECKLIST.md)不要用它指挥实体设备。台架、硬件在环、实飞和真实双车协同均未测试。
+
+### 交接 #018 · 2026-12-23 · LAB-1 算法实验平台第一阶段
+
+项目负责人指定在当前分支完成并复核。实现见 [平台使用说明](LAB_PLATFORM.md)，覆盖独立路网、车机互选、多车多机离线模型和统一决策预算。新增 [choice](../practice/experiments/choice.yaml) 和 [multi](../practice/experiments/multi.yaml) 两个入口，保留旧实验配置与现场互锁。
+
+从干净检出重测，按执行令牌、任务归属和证据摘要复查了[16 轮批次](results/lab-1/)。本次验证限离线模型、回归与历史回执。多机仿真不涉及多架 PX4 实例。文件锁已释放，LAB-1 转入 IN_REVIEW，未改动 OATH-9 的原有审查状态。
+
+### 交接 #019 · 2026-12-23 · LAB-2 X500 双相机
+
+按项目负责人要求补齐下视支架和前向深度相机。相机相对机身安装，模型原点与机身之间的 24 cm 高差单独发布为 TF。巡检取图接口和 PX4 飞行指令保持原样。见[双相机订阅说明](DRONE.md)及[独立场景、Gazebo 侧视图和 ROS 2 采样](results/x500-cameras/)。
+
+停机与架高两种场景各匹配五组下视和五组前向数据，检查了地面视野、标记、图像摘要和 3 m 墙面读数。新增组件按 50 g 模拟，未在完整变电站复飞或验证实机。文件锁已释放，转入 IN_REVIEW。

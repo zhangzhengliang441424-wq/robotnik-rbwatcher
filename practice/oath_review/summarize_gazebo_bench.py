@@ -48,7 +48,11 @@ def summarize_mode(mode_label: str, run_dir: Path) -> dict[str, Any]:
         "total_tasks": total_tasks,
         "feasible_tasks": feasible,
         "completed_tasks": completed,
+        # Keep the historical column for existing comparison scripts.
         "completion_rate": round(completed / feasible, 4) if feasible else 0.0,
+        "completion_all": round(completed / total_tasks, 4) if total_tasks else None,
+        "completion_feasible": round(completed / feasible, 4) if feasible else None,
+        "impossible_tasks": impossible,
         "total_distance_m": round(float(sum(dist_map.values())), 4),
         "distance_robot_m": round(float(dist_map.get("robot", 0.0)), 4),
         "distance_robot_2_m": round(float(dist_map.get("robot_2", 0.0)), 4),

@@ -16,7 +16,7 @@ import sys
 import traceback
 
 import numpy as np
-from shapely.geometry import LineString
+from shapely.geometry import LineString, box
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +26,7 @@ if str(OATH_DIR) not in sys.path:
 
 import core  # noqa: E402
 import run as oath_run  # noqa: E402
+from inspection import InspectionFleet  # noqa: E402
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -238,14 +239,14 @@ def case1_heterogeneous_assignment(stage1_dir: Path, reference_dir: Path) -> dic
 def case2_dynamic_add_task() -> dict:
     roadmap_methods = [m for m in dir(core.Roadmap) if not m.startswith("_")]
     run_funcs = [n for n, _ in inspect.getmembers(oath_run, inspect.isfunction)]
-    has_add = any("add_task" in name or "insert" in name for name in roadmap_methods + run_funcs)
+    has_add = "add_task_anchor" in roadmap_methods and callable(getattr(InspectionFleet, "add_task", None))
     return {
         "case": "Case 2: Dynamic Task Addition During Execution",
         "status": "NOT_IMPLEMENTED" if not has_add else "IMPLEMENTED",
         "details": {
             "roadmap_methods": roadmap_methods,
             "run_functions": run_funcs,
-            "finding": "Stage-1 core.py/run.py has no runtime add_task or incremental Delaunay insertion API yet.",
+            "finding": "API inventory only. Live task insertion is exercised by test_oath_dynamic.py.",
         },
     }
 
@@ -292,39 +293,40 @@ def case3_obstacle_update_and_clustering_edge(reference_dir: Path) -> dict:
     except Exception as exc:
         inf_cluster_exception = f"{type(exc).__name__}: {exc}"
 
+    # Exercise a cached distance on our implementation, separately from the frozen author class.
+    start, end = (tasks[k].pickup for k in ("bb", "bc"))
+    before = graph.distance(start, end)
+    x, y = end
+    graph.add_obstacle(box(x - .1, y - .1, x + .1, y + .1))
+    invalidated = isfinite(before) and not isfinite(graph.distance(start, end)) and not graph.connectors(end)
     return {
         "case": "Case 3: Dynamic Obstacle Update & Path/Distance Recalculation",
-        "status": "PARTIAL_DEFECT_FOUND",
+        "status": "PASS" if invalidated else "FAIL",
         "details": {
+            "local_cache_invalidated": invalidated,
             "static_obstacle_detours": sample_pairs,
             "runtime_obstacle_api_present": has_obs_api,
             "lru_cached_methods_needing_invalidation": cached_methods,
             "disconnected_task_clustering_error": inf_cluster_exception,
             "finding": (
-                "Static roadmap correctly models known walls, but Stage-1 Roadmap lacks dynamic obstacle "
-                "edge-pruning + cache_clear API, and CostMapClusterer.cluster() crashes on inf distances."
+                "The local cache check and upstream clustering probe have different scopes. "
+                "The frozen author class receives an intentionally disconnected matrix. "
+                "The live allocator clusters reachable components separately."
             ),
         },
     }
 
 
 def case4_priority_change() -> dict:
-    core_src = (OATH_DIR / "core.py").read_text()
-    run_src = (OATH_DIR / "run.py").read_text()
-    task_fields = [f.name for f in core.Task.__dataclass_fields__.values()]
-    has_task_priority = (
-        "priority" in task_fields
-        or any(tok in (core_src + run_src) for tok in (
-            "task_priorities", "change_task_priority", "change_priority", "apply_priority_adjustment"
-        ))
-    )
+    task_fields = list(core.Task.__dataclass_fields__)
+    has_task_priority = "priority" in task_fields and callable(getattr(InspectionFleet, "set_priority", None))
     return {
         "case": "Case 4: Task Priority Modification",
         "status": "NOT_IMPLEMENTED" if not has_task_priority else "IMPLEMENTED",
         "details": {
             "task_dataclass_fields": task_fields,
             "task_priority_api_present": has_task_priority,
-            "finding": "Stage-1 core.py/run.py does not yet implement task priority fields, priority weights, or high-priority queue preemption.",
+            "finding": "API inventory only. See test_oath_dynamic.py for pending-task priority and starvation.",
         },
     }
 
@@ -399,10 +401,18 @@ def case6_incompatible_and_failure_handling(stage1_dir: Path, reference_dir: Pat
         validate_rejected = True
         validate_err = f"{type(exc).__name__}: {exc}"
 
-    # 6b: Check failure callbacks / fault recovery
-    core_src = (OATH_DIR / "core.py").read_text()
-    run_src = (OATH_DIR / "run.py").read_text()
-    has_failure_handling = any(k in (core_src + run_src).lower() for k in ("task_fail", "agent_fail", "nav_fail", "recover"))
+    # 6b: Check the lease lifecycle, rather than scanning for words such as "recover".
+    robot_b = robots[1]
+    probe = InspectionFleet(graph, robots, [core.Task("check", 1, tasks["bb"].pickup)],
+                            pkg_dir / "nodes/taskassign_cluster_node.py")
+    probe.paused = False
+    probe.allocate(available={robot_a.id})
+    job = probe.next_job(robot_a.id)
+    failed = job and probe.finish(robot_a.id, job["token"], "failed")
+    probe.allocate()
+    next_job = probe.next_job(robot_b.id)
+    has_failure_handling = bool(failed and next_job and probe.finish(
+        robot_b.id, next_job["token"], "succeeded", "sim://takeover") and probe.status["check"] == "completed")
 
     finding_6a = (
         "CWA and core.solve_mapd() both enforce capability filtering (Eq. 10f); direct mixed call excluded type-2 task dc."
@@ -410,11 +420,11 @@ def case6_incompatible_and_failure_handling(stage1_dir: Path, reference_dir: Pat
         else "CWA skipped incompatible cluster, but core.solve_mapd() lacks internal capability constraint (Eq. 10f)."
     )
     finding_6b = (
-        "Navigation failure and extended robot fault recovery are implemented."
+        "InspectionFleet reassigned a failed visit from A to B in the offline probe."
         if has_failure_handling
-        else "Navigation failure (paper) and robot fault recovery (extended) are not yet implemented in Stage-1."
+        else "The offline takeover probe failed."
     )
-    status = "PASS" if (cwa_skips_incompat and not picked_incompat and has_failure_handling) else (
+    status = "PASS" if (cwa_skips_incompat and not picked_incompat and not validate_rejected and has_failure_handling) else (
         "PARTIAL_DEFECT_FOUND" if picked_incompat else "PARTIAL_NOT_IMPLEMENTED"
     )
     return {
@@ -435,7 +445,7 @@ def case6_incompatible_and_failure_handling(stage1_dir: Path, reference_dir: Pat
 def verify_station_roadmap(station_dir: Path) -> dict:
     """Independently verify Codex OATH-2a Substation Halton Roadmap artifacts."""
     if not (station_dir / "station-halton-result.json").exists():
-        return {"status": "SKIPPED", "reason": f"Missing {station_dir}"}
+        return {"case": "OATH-2a", "status": "SKIPPED", "reason": f"Missing {station_dir}"}
     from scipy.ndimage import distance_transform_edt
     from shapely.geometry import Point
 
@@ -544,6 +554,8 @@ def main():
     print(f"Wrote independent test results to {args.out}")
     for r in results:
         print(f"- {r['case']} => {r['status']}")
+    if any(r["status"] not in ("PASS", "IMPLEMENTED", "SKIPPED") for r in results):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

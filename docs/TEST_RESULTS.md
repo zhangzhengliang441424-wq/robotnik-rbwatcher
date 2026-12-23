@@ -1,5 +1,7 @@
 # OATH 独立测试结果报告
 
+> 以下保留原独立审查记录。本次 Codex 开发复测见 [平台验证与限制](PLATFORM_RESULTS.md)，尚待独立复核。历史文档中的 `practice/results/` 指当时的工作区，原始输出由 Git 忽略。可以下载和检查的样例见 [归档目录](results/)。
+
 > 测试执行与编写人：Antigravity（独立验证工程师）  
 > 最后更新：2026-11-28  
 > 测试代码位置：[practice/oath_review/test_oath_cases.py](../practice/oath_review/test_oath_cases.py)（独立目录，未修改 Codex 的 `practice/oath/`）  

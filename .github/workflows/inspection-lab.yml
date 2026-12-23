@@ -1,0 +1,34 @@
+name: Inspection lab
+on:
+  pull_request:
+    paths: ['practice/**', 'robotnik.sh', 'docs/results/**', '.github/workflows/inspection-lab.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash robotnik.sh oath-setup --map-only
+      - name: Test external policies without the reference checkout
+        run: |
+          bash robotnik.sh lab batch choice multi --modes dijkstra_nearest \
+            --allocator practice/algorithms/air_first.py --seeds 42
+      - run: bash robotnik.sh oath-setup
+      - run: bash robotnik.sh oath-test
+      - name: Check drone mounts, camera formats and flight interfaces
+        run: |
+          bash robotnik.sh drone setup --host
+          bash robotnik.sh drone test

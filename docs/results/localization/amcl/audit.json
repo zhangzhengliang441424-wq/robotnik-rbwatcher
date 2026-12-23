@@ -1,0 +1,50 @@
+{
+  "tasks": 3,
+  "completed": 3,
+  "blocked": [],
+  "failed": [],
+  "concurrent_dispatches": 2,
+  "event_counts": {
+    "executing": 3,
+    "succeeded": 3
+  },
+  "source": "ros",
+  "flights": [
+    {
+      "task": "AIR_L01",
+      "profile": "gazebo",
+      "site": "N01",
+      "planned_m": 30.94427190999916,
+      "duration_s": 44.044,
+      "estimated_error_m": 0.06872765483396459,
+      "truth_error_m": 0.1502753443516614,
+      "frame_sha256": "30ad85790dc9811c6d983c258e38bc1c81ea578fcaa2071be8f1efd6ae76d32f"
+    }
+  ],
+  "localization": {
+    "localization": "amcl",
+    "max_alignment_s": 0.2,
+    "robots": {
+      "robot": {
+        "gazebo_distance_m": 4.7914063,
+        "samples": 222,
+        "amcl_updates": 18,
+        "aligned_samples": 221,
+        "max_sample_gap_s": 0.2120000000000033,
+        "median_error_m": 0.3449780581431165,
+        "p95_error_m": 0.4880371560597923,
+        "max_error_m": 0.5058057863164688
+      },
+      "robot_2": {
+        "gazebo_distance_m": 3.03964344,
+        "samples": 222,
+        "amcl_updates": 13,
+        "aligned_samples": 222,
+        "max_sample_gap_s": 0.2120000000000033,
+        "median_error_m": 0.3697620976545415,
+        "p95_error_m": 0.3928882905495509,
+        "max_error_m": 0.40160305920645306
+      }
+    }
+  }
+}

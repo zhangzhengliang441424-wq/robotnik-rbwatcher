@@ -1,0 +1,22 @@
+{
+  "tasks": 3,
+  "completed": 3,
+  "blocked": [],
+  "failed": [],
+  "concurrent_dispatches": 2,
+  "event_counts": {
+    "executing": 3,
+    "succeeded": 3
+  },
+  "source": "replay",
+  "flights": [
+    {
+      "task": "one_view",
+      "profile": "sitl",
+      "site": "N08",
+      "planned_m": 16.700367808317072,
+      "duration_s": 48.90699366700028,
+      "estimated_error_m": 0.306207712763816
+    }
+  ]
+}

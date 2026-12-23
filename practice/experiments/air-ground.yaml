@@ -1,0 +1,14 @@
+version: 1
+name: air-ground
+scene: scenes/substation.yaml
+tasks: ../oath/fixtures/station-eight.csv
+# Times are seconds after start. An offline vehicle must acknowledge cancellation before reassignment.
+events:
+  - {at: 0, operation: add_task, data: {id: A08, type: aerial, site: N08}}
+  - {at: 2, operation: offline, data: {robot: robot_2}}
+  - {at: 4, operation: add_task, data: {id: D01, type: normal, xy: [2.0, 1.0], priority: high}}
+  - {at: 8, operation: online, data: {robot: robot_2}}
+  - {at: 10, operation: add_task, data: {id: A01, type: aerial, site: N01}}
+max_batch: 1
+tick_s: 0.5
+horizon_s: 400

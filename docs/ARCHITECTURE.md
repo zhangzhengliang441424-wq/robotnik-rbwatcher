@@ -1,5 +1,7 @@
 # OATH 架构与开发边界
 
+> 本页记录 OATH 的建模与历史开发边界。当前实验分层、任务程序与分配器、PX4 和批量对照见 [平台架构](PLATFORM_ARCHITECTURE.md)。原文中 `practice/results/` 下的日志仅保存在当时的工作区。可直接查看的实验材料见[公开归档索引](results/)。
+
 第一阶段在 `practice/oath/` 运行，与现有 ROS 2 包分开。固定版本 OATH 位于同级 `../references/OATH_Planner/`；中间矩阵、每轮分配和求解记录输出到 `practice/results/`。第二阶段在独立 ROS 2 包中通过现有执行层接收真实动作结果。
 
 ## 现有 ROS 2 平台

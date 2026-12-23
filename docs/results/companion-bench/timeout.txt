@@ -1,0 +1,57 @@
+合成遥测和模拟相机测试，无真实飞行器。
+Local one-shot authorization for N01, plan 35fc63e2a9c65e809318cb7d2fd09a535ccd3a63692f510dbd82a130ec24a244
+unknown awaiting fresh flight status
+idle waiting for telemetry
+idle preflight
+idle
+prime
+Process px4-executor:
+Traceback (most recent call last):
+  File "<python>/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "<python>/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "practice/oath/tests/companion_bench.py", line 48, in flight_worker
+    run(channel, plan, connection, directory)
+  File "practice/oath/air/worker.py", line 261, in run
+    pilot.advance(state, now)
+  File "practice/oath/air/worker.py", line 161, in advance
+    self.link.send(action.target, action.command, state.boot_ms)
+  File "practice/oath/air/link.py", line 84, in send
+    self.wire.set_position_target_local_ned_send(
+  File ".run/oath-env/lib/python3.12/site-packages/pymavlink/dialects/v20/common.py", line 19380, in set_position_target_local_ned_send
+    self.send(self.set_position_target_local_ned_encode(time_boot_ms, target_system, target_component, coordinate_frame, type_mask, x, y, z, vx, vy, vz, afx, afy, afz, yaw, yaw_rate), force_mavlink1=force_mavlink1)
+  File ".run/oath-env/lib/python3.12/site-packages/pymavlink/dialects/v20/common.py", line 16931, in send
+    self.file.write(buf)
+  File "practice/oath/air/link.py", line 38, in write
+    if self.stream.write(data) != len(data):
+       ^^^^^^^^^^^^^^^^^^^^^^^
+  File ".run/oath-env/lib/python3.12/site-packages/serial/serialposix.py", line 630, in write
+    raise SerialTimeoutException('Write timeout')
+serial.serialutil.SerialTimeoutException: Write timeout
+unknown flight process disconnected
+Process SpawnProcess-1:
+Traceback (most recent call last):
+  File "<python>/lib/python3.12/multiprocessing/process.py", line 314, in _bootstrap
+    self.run()
+  File "<python>/lib/python3.12/multiprocessing/process.py", line 108, in run
+    self._target(*self._args, **self._kwargs)
+  File "practice/oath/tests/companion_bench.py", line 64, in companion_process
+    companion.main()
+  File "practice/oath/companion.py", line 183, in main
+    field(args)
+  File "practice/oath/companion.py", line 149, in field
+    standalone(experiment)
+  File "practice/oath/companion.py", line 129, in standalone
+    raise RuntimeError(f"Check aircraft and pilot control. {current}")
+RuntimeError: Check aircraft and pilot control. ('unknown', 'flight process disconnected')
+Traceback (most recent call last):
+  File "practice/oath/tests/companion_bench.py", line 152, in <module>
+    main()
+  File "practice/oath/tests/companion_bench.py", line 128, in main
+    commands, targets = simulate(child, master)
+                        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "practice/oath/tests/companion_bench.py", line 105, in simulate
+    assert proc.exitcode == 0, proc.exitcode
+           ^^^^^^^^^^^^^^^^^^
+AssertionError: 1

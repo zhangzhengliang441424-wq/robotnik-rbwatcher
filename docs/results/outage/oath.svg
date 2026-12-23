@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="560" viewBox="0 0 1254 560" role="img">
+  <title>二号车离线 6 秒，OATH 的完工时间怎样变化？</title>
+  <desc>每个路网种子下，中断减去全程在线的任务用时，单位为秒。</desc>
+  <rect width="100%" height="100%" fill="white" />
+  <g font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+    <text x="38.0" y="48.0" fill="#132d42" font-size="26" font-weight="700" text-anchor="start">二号车离线 6 秒，OATH 的完工时间怎样变化？</text>
+    <text x="39.0" y="84.0" fill="#4b6272" font-size="17" font-weight="400" text-anchor="start">中断组用时减去全程在线组用时，单位为秒。正值表示变慢，负值表示变快。</text>
+    <path d="M 88 444.0 H 1214" stroke="#cddae1" />
+    <text x="72.0" y="450.0" fill="#4b6272" font-size="16" font-weight="400" text-anchor="end">-30</text>
+    <path d="M 88 399.9 H 1214" stroke="#cddae1" />
+    <text x="72.0" y="405.9" fill="#4b6272" font-size="16" font-weight="400" text-anchor="end">-20</text>
+    <path d="M 88 355.7 H 1214" stroke="#cddae1" />
+    <text x="72.0" y="361.7" fill="#4b6272" font-size="16" font-weight="400" text-anchor="end">-10</text>
+    <path d="M 88 311.6 H 1214" stroke="#132d42" />
+    <text x="72.0" y="317.6" fill="#4b6272" font-size="16" font-weight="400" text-anchor="end">0</text>
+    <path d="M 88 267.4 H 1214" stroke="#cddae1" />
+    <text x="72.0" y="273.4" fill="#4b6272" font-size="16" font-weight="400" text-anchor="end">+10</text>
+    <path d="M 88 223.3 H 1214" stroke="#cddae1" />
+    <text x="72.0" y="229.3" fill="#4b6272" font-size="16" font-weight="400" text-anchor="end">+20</text>
+    <path d="M 88 179.1 H 1214" stroke="#cddae1" />
+    <text x="72.0" y="185.1" fill="#4b6272" font-size="16" font-weight="400" text-anchor="end">+30</text>
+    <path d="M 88 135.0 H 1214" stroke="#cddae1" />
+    <text x="72.0" y="141.0" fill="#4b6272" font-size="16" font-weight="400" text-anchor="end">+40</text>
+    <rect x="101.1" y="143.8" width="30" height="167.7" fill="#275c9c">
+      <title>种子 120　61 秒 → 99 秒</title>
+    </rect>
+    <text x="116.1" y="133.8" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+38</text>
+    <text x="116.1" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">120</text>
+    <rect x="157.3" y="203.4" width="30" height="108.1" fill="#275c9c">
+      <title>种子 121　68 秒 → 92.5 秒</title>
+    </rect>
+    <text x="172.3" y="193.4" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+24.5</text>
+    <text x="172.3" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">121</text>
+    <rect x="213.5" y="159.3" width="30" height="152.3" fill="#275c9c">
+      <title>种子 122　62 秒 → 96.5 秒</title>
+    </rect>
+    <text x="228.5" y="149.3" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+34.5</text>
+    <text x="228.5" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">122</text>
+    <rect x="269.7" y="311.6" width="30" height="101.5" fill="#007969">
+      <title>种子 123　109.5 秒 → 86.5 秒</title>
+    </rect>
+    <text x="284.7" y="436.1" fill="#007969" font-size="15" font-weight="700" text-anchor="middle">-23</text>
+    <text x="284.7" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">123</text>
+    <rect x="325.9" y="311.6" width="30" height="103.7" fill="#007969">
+      <title>种子 124　115 秒 → 91.5 秒</title>
+    </rect>
+    <text x="340.9" y="438.3" fill="#007969" font-size="15" font-weight="700" text-anchor="middle">-23.5</text>
+    <text x="340.9" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">124</text>
+    <rect x="382.1" y="311.6" width="30" height="99.3" fill="#007969">
+      <title>种子 125　111 秒 → 88.5 秒</title>
+    </rect>
+    <text x="397.1" y="433.9" fill="#007969" font-size="15" font-weight="700" text-anchor="middle">-22.5</text>
+    <text x="397.1" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">125</text>
+    <rect x="438.3" y="311.6" width="30" height="64.0" fill="#007969">
+      <title>种子 126　99 秒 → 84.5 秒</title>
+    </rect>
+    <text x="453.3" y="398.6" fill="#007969" font-size="15" font-weight="700" text-anchor="middle">-14.5</text>
+    <text x="453.3" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">126</text>
+    <rect x="494.5" y="163.7" width="30" height="147.9" fill="#275c9c">
+      <title>种子 127　55.5 秒 → 89 秒</title>
+    </rect>
+    <text x="509.5" y="153.7" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+33.5</text>
+    <text x="509.5" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">127</text>
+    <rect x="550.7" y="159.3" width="30" height="152.3" fill="#275c9c">
+      <title>种子 128　57.5 秒 → 92 秒</title>
+    </rect>
+    <text x="565.7" y="149.3" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+34.5</text>
+    <text x="565.7" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">128</text>
+    <rect x="606.9" y="311.6" width="30" height="94.9" fill="#007969">
+      <title>种子 129　107 秒 → 85.5 秒</title>
+    </rect>
+    <text x="621.9" y="429.5" fill="#007969" font-size="15" font-weight="700" text-anchor="middle">-21.5</text>
+    <text x="621.9" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">129</text>
+    <rect x="663.1" y="176.9" width="30" height="134.6" fill="#275c9c">
+      <title>种子 130　60 秒 → 90.5 秒</title>
+    </rect>
+    <text x="678.1" y="166.9" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+30.5</text>
+    <text x="678.1" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">130</text>
+    <rect x="719.3" y="190.2" width="30" height="121.4" fill="#275c9c">
+      <title>种子 131　61 秒 → 88.5 秒</title>
+    </rect>
+    <text x="734.3" y="180.2" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+27.5</text>
+    <text x="734.3" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">131</text>
+    <rect x="775.5" y="161.5" width="30" height="150.1" fill="#275c9c">
+      <title>种子 132　57 秒 → 91 秒</title>
+    </rect>
+    <text x="790.5" y="151.5" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+34</text>
+    <text x="790.5" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">132</text>
+    <rect x="831.7" y="190.2" width="30" height="121.4" fill="#275c9c">
+      <title>种子 133　60.5 秒 → 88 秒</title>
+    </rect>
+    <text x="846.7" y="180.2" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+27.5</text>
+    <text x="846.7" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">133</text>
+    <rect x="887.9" y="146.0" width="30" height="165.5" fill="#275c9c">
+      <title>种子 134　55.5 秒 → 93 秒</title>
+    </rect>
+    <text x="902.9" y="136.0" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+37.5</text>
+    <text x="902.9" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">134</text>
+    <rect x="944.1" y="194.6" width="30" height="117.0" fill="#275c9c">
+      <title>种子 135　61.5 秒 → 88 秒</title>
+    </rect>
+    <text x="959.1" y="184.6" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+26.5</text>
+    <text x="959.1" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">135</text>
+    <rect x="1000.3" y="179.1" width="30" height="132.4" fill="#275c9c">
+      <title>种子 136　61 秒 → 91 秒</title>
+    </rect>
+    <text x="1015.3" y="169.1" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+30</text>
+    <text x="1015.3" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">136</text>
+    <rect x="1056.5" y="188.0" width="30" height="123.6" fill="#275c9c">
+      <title>种子 137　61 秒 → 89 秒</title>
+    </rect>
+    <text x="1071.5" y="178.0" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+28</text>
+    <text x="1071.5" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">137</text>
+    <rect x="1112.7" y="152.7" width="30" height="158.9" fill="#275c9c">
+      <title>种子 138　55.5 秒 → 91.5 秒</title>
+    </rect>
+    <text x="1127.7" y="142.7" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+36</text>
+    <text x="1127.7" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">138</text>
+    <rect x="1168.9" y="161.5" width="30" height="150.1" fill="#275c9c">
+      <title>种子 139　56 秒 → 90 秒</title>
+    </rect>
+    <text x="1183.9" y="151.5" fill="#275c9c" font-size="15" font-weight="700" text-anchor="middle">+34</text>
+    <text x="1183.9" y="497.0" fill="#132d42" font-size="16" font-weight="400" text-anchor="middle">139</text>
+    <text x="627.0" y="536.0" fill="#4b6272" font-size="17" font-weight="400" text-anchor="middle">路网种子</text>
+  </g>
+</svg>

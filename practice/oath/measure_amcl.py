@@ -2,11 +2,9 @@
 import argparse
 import csv
 import json
-from math import hypot
 import os
 from pathlib import Path
 import shutil
-from statistics import median, quantiles
 import subprocess
 import sys
 from time import monotonic, sleep
@@ -14,73 +12,14 @@ from time import monotonic, sleep
 REPO = Path(__file__).resolve().parents[2]
 PRACTICE = REPO / 'practice'
 sys.path.insert(0, str(PRACTICE / 'oath_review'))
-from run_gazebo_mode import run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group
+from run_gazebo_mode import (
+    DEFAULT_MAP, DEFAULT_SITES, ENGINE, run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group,
+)
 from summarize_gazebo_bench import summarize_mode
+from gazebo.localization import ROBOTS, summarize_localization, write_attempt_positions
 from inspection import ALLOCATION_MODES
 
 TERMINAL = {'completed', 'failed', 'blocked', 'impossible'}
-ROBOTS = ('robot', 'robot_2')
-
-
-def summarize_localization(run, events, elapsed_sim_s=None):
-    """Compare aligned estimates and integrate observed Gazebo motion during the mission."""
-    starts = [event['sim_s'] for event in events if event['event'] == 'executing']
-    stops = [event['sim_s'] for event in events
-             if event['event'] in ('succeeded', 'failed', 'interrupted')]
-    if not starts or (not stops and elapsed_sim_s is None):
-        return {}
-    start = min(starts)
-    stop = start + elapsed_sim_s if elapsed_sim_s is not None else max(stops)
-    with (run / 'localization.csv').open() as stream:
-        rows = list(csv.DictReader(stream))
-    report = {}
-    for name in ROBOTS:
-        samples = [row for row in rows if row['robot'] == name
-                   and start <= float(row['sim_s']) <= stop]
-        aligned = [float(row['error_m']) for row in samples
-                   if abs(float(row['sim_s']) - float(row['tf_sim_s'])) <= .20]
-        pairs = list(zip(samples, samples[1:]))
-        motion = sum(hypot(float(a['truth_x']) - float(b['truth_x']),
-                           float(a['truth_y']) - float(b['truth_y'])) for a, b in pairs)
-        report[name] = dict(gazebo_distance_m=motion, samples=len(samples),
-                            aligned_samples=len(aligned),
-                            max_sample_gap_s=max(
-                                (float(b['sim_s']) - float(a['sim_s']) for a, b in pairs),
-                                default=None),
-                            median_error_m=median(aligned) if aligned else None,
-                            p95_error_m=(quantiles(aligned, n=20, method='inclusive')[-1]
-                                         if len(aligned) > 1 else None),
-                            max_error_m=max(aligned, default=None))
-    return report
-
-
-def write_attempt_positions(run, tasks, events):
-    """Attach the nearest Gazebo pose to each terminal execution event."""
-    with (run / 'localization.csv').open() as stream:
-        poses = {name: [] for name in ROBOTS}
-        for row in csv.DictReader(stream):
-            poses[row['robot']].append(row)
-    starts = {event['token']: event['sim_s'] for event in events if event['event'] == 'executing'}
-    with (run / 'attempt_positions.csv').open('w', newline='') as stream:
-        writer = csv.writer(stream)
-        writer.writerow(('task', 'robot', 'outcome', 'token', 'start_sim_s', 'end_sim_s',
-                         'sample_sim_s', 'sample_age_s', 'goal_x', 'goal_y',
-                         'gazebo_x', 'gazebo_y', 'distance_to_goal_m', 'tf_error_m'))
-        for event in events:
-            if event['event'] not in ('succeeded', 'failed', 'interrupted'):
-                continue
-            task, robot, stamp = event['task'], event['robot'], event['sim_s']
-            goal = tasks[task]['pickup']
-            position = min(poses[robot], key=lambda row: abs(float(row['sim_s']) - stamp),
-                           default=None)
-            fields = [task, robot, event['event'], event['token'], starts[event['token']], stamp]
-            if position is None or abs(float(position['sim_s']) - stamp) > .20:
-                writer.writerow([*fields, '', '', *goal, '', '', '', ''])
-                continue
-            actual = float(position['truth_x']), float(position['truth_y'])
-            writer.writerow([*fields, position['sim_s'], abs(float(position['sim_s']) - stamp),
-                             *goal, *actual, hypot(actual[0] - goal[0], actual[1] - goal[1]),
-                             position['error_m']])
 
 
 def checked(command, log, timeout=30):
@@ -96,6 +35,8 @@ def run_trial(args):
     output.mkdir(parents=True, exist_ok=False)
     profile = (['truth_map_tf:=true', 'long_routes:=true', 'rviz:=false'] if args.demo
                else ['truth_map_tf:=false', 'long_routes:=true'])
+    if args.headless:
+        profile.extend(['gui:=false', 'rviz:=false'])
     (output / 'trial.json').write_text(json.dumps(dict(
         mode=args.mode, sites=str(args.sites.resolve()), map=str(args.map.resolve()),
         profile=profile, max_batch=1, timeout_wall_s=args.timeout,
@@ -114,7 +55,7 @@ for robot in robot robot_2; do
     ros2 param get "/$robot/amcl" tf_broadcast || exit
 done
 '''
-        status = checked(['podman', 'exec', 'rb-fleet', 'bash', '-lc', config],
+        status = checked([ENGINE, 'exec', 'rb-fleet', 'bash', '-lc', config],
                          output / 'localization-config.txt', timeout=40)
         if args.demo and (status.count('Boolean value is: False') != 2
                           or not all(f'/{name}_map_truth' in status for name in ROBOTS)):
@@ -123,7 +64,7 @@ done
             raise RuntimeError('Expected AMCL TF broadcasts and zero truth TF publishers')
         with (output / 'pose-probe.log').open('w') as log:
             probe = subprocess.Popen(
-                ['podman', 'exec', 'rb-fleet', 'bash', '-lc',
+                [ENGINE, 'exec', 'rb-fleet', 'bash', '-lc',
                  'source /practice/fleet_ws/install/setup.bash; '
                  'exec python3 /practice/oath/amcl_pose_probe.py "$1"', 'probe', str(probe_path)],
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -162,7 +103,7 @@ done
             for label, command in (
                     ('markers', 'exec python3 /practice/oath_review/oath_rviz_viz.py'),
                     ('rviz', 'exec rviz2 -t "OATH 双车巡检" -d "$1" --ros-args -p use_sim_time:=true')):
-                checked(['podman', 'exec', '-d', 'rb-fleet', 'bash', '-lc',
+                checked([ENGINE, 'exec', '-d', 'rb-fleet', 'bash', '-lc',
                          'source /practice/fleet_ws/install/setup.bash; ' + command,
                          'demo', str(probe_path.parent / 'demo.rviz')], output / f'{label}.log')
             # Allow the RViz marker observer to receive Round-1 clusters before mission start.
@@ -197,7 +138,7 @@ done
         (output / 'error.txt').write_text(error + '\n')
     finally:
         try:
-            commands = [('gazebo-nav2.log', ['podman', 'logs', 'rb-fleet'])]
+            commands = [('gazebo-nav2.log', [ENGINE, 'logs', 'rb-fleet'])]
             if bridge and bridge.poll() is None and started is not None:
                 commands[:0] = [(f'operator-{op}.txt', ['bash', 'robotnik.sh', 'oathctl', op])
                                 for op in ('pause', 'release')]
@@ -222,7 +163,7 @@ done
     blocked = [tid for tid, task in state['tasks'].items() if task['state'] == 'blocked']
     failed = [tid for tid, task in state['tasks'].items() if task['state'] == 'failed']
     if outcome == 'terminal':
-        check = run_cmd([sys.executable, str(PRACTICE / 'oath/check_live.py'), str(output),
+        check = run_cmd([sys.executable, str(PRACTICE / 'oath/check_live.py'), str(run_dir),
                          '--blocked', *blocked, '--failed', *failed], timeout=40)
         (output / 'verification.log').write_text(check.stdout + check.stderr)
         if check.returncode:
@@ -254,14 +195,20 @@ done
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--demo', action='store_true', help='Open the live OATH inspection map')
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument('--demo', action='store_true', help='Open the live OATH inspection map using truth TF')
+    display.add_argument('--headless', action='store_true', help='Run AMCL without Gazebo GUI or RViz')
     parser.add_argument('--mode', choices=ALLOCATION_MODES, default='oath')
-    parser.add_argument('--sites', type=Path, required=True)
-    parser.add_argument('--map', type=Path, required=True)
+    parser.add_argument('--sites', type=Path, default=Path(os.getenv('OATH_SITES', DEFAULT_SITES)))
+    parser.add_argument('--map', type=Path, default=Path(os.getenv('OATH_MAP', DEFAULT_MAP)))
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--timeout', type=float, default=420)
     parser.add_argument('--nav-timeout', type=float, default=420)
     args = parser.parse_args()
+    if not args.sites.is_file() or not args.map.is_file():
+        parser.error(f'找不到点位 {args.sites} 或地图 {args.map}。请先运行 bash robotnik.sh oath-setup')
+    if not args.out.resolve().is_relative_to(PRACTICE):
+        parser.error('结果目录需在共享的 practice/ 内，如 practice/results/amcl-01')
     if args.timeout <= 0 or args.nav_timeout <= 0:
         parser.error('Timeouts must be positive')
     return 0 if run_trial(args)['passed'] else 1

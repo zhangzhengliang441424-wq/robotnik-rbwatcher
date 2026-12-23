@@ -1,0 +1,6 @@
+frame: robot_map
+map: ../../../.run/oath/occupancy.npz
+fleet: three-cars.yaml
+air: ../../oath/fixtures/air-sitl.json
+aircraft: [uav_1, uav_2]
+roadmap: native
