@@ -30,6 +30,7 @@
 | `OATH-7b` | RViz 分簇包络与首轮对照升级 | 修复 2 点巨圆/偏角中心，改为圆角胶囊/外扩凸包并叠加首轮分簇半透明外框 | `DONE` | 协同收口（Antigravity 接管完结 + Review #006 PASS） | 无（已释放） | [AI_HANDOFF.md · 交接 #013](AI_HANDOFF.md) |
 | `OATH-8` | 地图坐标系对齐与跨障重标定 | 修复 `fleet` 模式 `demo_map.yaml` 原点 `(-19,+6)` 错位，对齐 RViz 与 Gazebo 真机位置并重验 8/10/11 任务 | `DONE` | 协同收口（Review #007 PASS） | 无（已释放） | [AI_HANDOFF.md · 交接 #014](AI_HANDOFF.md) |
 | `LAB-1` | 通用算法验证平台 | 可选执行方式、可配置车机、计算预算、回归 | `IN_REVIEW` | Codex | 无（已释放） | [复核记录](results/lab-1/) |
+| `LAB-2` | X500 感知 | 修复下视挂载、增加前视深度相机 | `IN_REVIEW` | Codex | 无（已释放） | [挂载复核](results/x500-cameras/) |
 | `OATH-9` | 空地协同与复现性 | PX4 多旋翼接入、干净环境复现、分级验证 | `IN_REVIEW` | Codex | 无（已释放） | `OATH-8` |
 | `T0` | 早期基线梳理 | 全局项目架构梳理、功能现状核查与建立 `docs/` 协作机制 | `DONE` | Antigravity | 无（已释放） | 无 |
 | `T1`–`T5` | （已归档让位于 OATH 主线） | 早期通用策略框架规划（相关需求已并入 `OATH-2b`–`OATH-5`） | `ARCHIVED` | — | 无 | `T0` |

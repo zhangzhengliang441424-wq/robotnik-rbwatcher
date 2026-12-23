@@ -52,7 +52,9 @@ def record_simulator(build, profile, directory):
     if profile == 'gazebo':
         record['px4_commit'], record['models_commit'] = (build / 'revision').read_text().splitlines()
         files.extend('models/' + model + '/model.sdf'
-                     for model in ('x500', 'x500_base', 'x500_mono_cam_down', 'mono_cam'))
+                     for model in ('x500', 'x500_base'))
+        rig = Path(__file__).resolve().parents[1] / 'gazebo/x500_cameras.sdf'
+        record['sha256']['gazebo/x500_cameras.sdf'] = sha256(rig.read_bytes()).hexdigest()
     for name in files:
         with (build / name).open('rb') as stream:
             record['sha256'][name] = file_digest(stream, 'sha256').hexdigest()

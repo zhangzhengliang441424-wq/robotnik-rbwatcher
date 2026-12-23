@@ -54,7 +54,7 @@ def after_localization(robot, next_actions, *, required=True):
 
 def add_multicopter(scene):
     """Place a single PX4 vehicle in the station scene, before the first physics step."""
-    if scene.get("name") != "default" or not Path("/opt/rb-px4/models/x500_mono_cam_down").is_dir():
+    if scene.get("name") != "default" or not Path("/opt/rb-px4/models/x500").is_dir():
         raise RuntimeError("Expected the workshop world and the drone setup runtime")
     scene.find("physics/max_step_size").text = "0.004"
     scene.find("physics/real_time_update_rate").text = "250"
@@ -63,7 +63,7 @@ def add_multicopter(scene):
                       filename=f"libgz-sim-{library}-system.so")
     drone = ET.SubElement(scene, "include")
     ET.SubElement(drone, "name").text = "uav_1"
-    ET.SubElement(drone, "uri").text = "model://x500_mono_cam_down"
+    ET.SubElement(drone, "uri").text = "file:///practice/drone/gazebo/x500_cameras.sdf"
     # robot_map (-3, 1) in the workshop ENU world. The PX4 worker verifies this pad before flight.
     ET.SubElement(drone, "pose").text = "-22 7 0.25 0 0 0"
 
@@ -104,6 +104,8 @@ def start_platform(context):
              "Enabled": True, "Topic": {"Value": "/uav_1/ground_truth/pose"}, "Color": "255; 145; 40"},
             {"Class": "rviz_default_plugins/Image", "Name": "X500 down camera", "Enabled": True,
              "Topic": {"Value": "/uav_1/camera/image_raw", "Reliability Policy": "Best Effort"}},
+            {"Class": "rviz_default_plugins/Image", "Name": "X500 forward depth", "Enabled": True,
+             "Topic": {"Value": "/uav_1/depth/image_raw", "Reliability Policy": "Best Effort"}},
         ])
     layout_dir = TemporaryDirectory(prefix="station_rviz_")
     layout_path = Path(layout_dir.name) / "workshop.rviz"

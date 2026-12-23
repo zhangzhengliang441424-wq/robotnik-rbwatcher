@@ -179,17 +179,23 @@ while remaining:
 
 ## 8. 给视觉和协同程序接入 ROS 2
 
+X500 配置了[两台固定相机](../practice/drone/gazebo/x500_cameras.sdf)。下视 RGB 相机在机身中心下方 14 cm，负责保存巡检照片。前向深度相机位于机身前方 13 cm、下方 6.5 cm，沿机头方向观测，水平视场约 87°。两路各为 5 Hz，视野不同，不能直接用深度图的同一像素给下视照片测距。深度数据只供订阅，飞控没有启用自动避障。
+
+已有同版本 PX4 包可以复用。更新代码后重新启动场景，使用 `bash robotnik.sh drone start --gui` 可在 RViz 查看 **X500 down camera** 和 **X500 forward depth**。安装位置和实测读数见[双相机挂载检查](results/x500-cameras/)。
+
 在 `drone start` 的同场仿真中，下面的话题都在 `rb-fleet` 容器内。传感器使用 ROS 2 的 `qos_profile_sensor_data` 订阅。图像时间戳来自 Gazebo 仿真时钟。不要拿主机当前时间去查图像对应的位姿。
 
 | 话题 | 消息类型 | 用途 |
 |---|---|---|
 | `/uav_1/camera/image_raw` | `sensor_msgs/Image` | X500 下视图像，640 × 480，RGB8 |
 | `/uav_1/camera/camera_info` | `sensor_msgs/CameraInfo` | 相机矩阵、畸变、校正和投影参数 |
+| `/uav_1/depth/image_raw` | `sensor_msgs/Image` | 前向深度，640 × 480，32FC1，单位米，裁剪范围 0.2–20 m，过滤非有限值 |
+| `/uav_1/depth/camera_info` | `sensor_msgs/CameraInfo` | 前向深度相机的独立内参 |
 | `/uav_1/ground_truth/pose` | `geometry_msgs/PoseStamped` | 以 `robot_map` 为参考的模型真值，供评价 |
 | `/robot/robotnik_base_control/odom` | `nav_msgs/Odometry` | 一号车里程计 |
 | `/robot_2/robotnik_base_control/odom` | `nav_msgs/Odometry` | 二号车里程计 |
 
-图像与相机内参的坐标系为 `uav_1/camera_optical`，X 向右、Y 向下、Z 朝镜头前方。通过 TF 可以按图像时间查询 `robot_map → uav_1/ground_truth/base_link → uav_1/camera_link → uav_1/camera_optical`。这条链使用仿真真值。比较定位算法时，把真值留给评估，飞控依据 PX4 估计执行。单张图像和相机参数只能确定视线。要把像素投影到具体位置，还需要深度、已知平面或设备几何。两车的里程计原点也不相同，合并轨迹前应分别变换到地图。
+两台相机的光学坐标轴均为 X 向右、Y 向下、Z 朝镜头前方。按图像时间查 TF，从 `robot_map` 经 `uav_1/ground_truth/model` 到 `uav_1/ground_truth/base_link`，再分别连接下视的 `uav_1/camera_link → uav_1/camera_optical` 和前向的 `uav_1/depth_camera_link → uav_1/depth_camera_optical`。模型原点在机身下方 24 cm，`ground_truth/pose` 保留模型原点口径。这条链使用仿真真值。比较定位算法时，把真值留给评估，飞控依据 PX4 估计执行。单张图像和相机参数只能确定视线。要把像素投影到具体位置，还需要深度、已知平面或设备几何。两车的里程计原点也不相同，合并轨迹前应分别变换到地图。
 
 在终端 C 进入已经启动的场景。
 
@@ -205,7 +211,7 @@ source /practice/fleet_ws/install/setup.bash
 python3 -B /practice/drone/tests/ros_probe.py
 ```
 
-看到 `received` 和 `synchronized` 后检查五个话题的样本数和三组按图像时间查到的变换。用 `exit` 离开容器内的终端。仿真仍在运行。想换自己的订阅器，可以从[这个只读示例](../practice/drone/tests/ros_probe.py)开始。
+检查 `received` 中七个话题的样本数。`synchronized` 和 `depth_synchronized` 分别给出下视、前向图像与各自内参和 TF 的匹配结果。前向画面中心的深度为 `center_m`，超出量程时为 `null`。只检查无人机可追加 `--uav-only`。用 `exit` 离开容器内的终端。仿真仍在运行。想换自己的订阅器，可以从[这个只读示例](../practice/drone/tests/ros_probe.py)开始。
 
 **下一步小实验**　打开[把俯拍图中的两台小车放回地图](results/drone-camera/)。先目测一台车的像素位置，运行示例检查图像时间和内容，再用相机内参、对应时刻的 TF 和已知地平面估计地图坐标。这个例子只读归档，可在没有 ROS 的电脑上做。
 

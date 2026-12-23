@@ -28,3 +28,7 @@ jobs:
             --allocator practice/algorithms/air_first.py --seeds 42
       - run: bash robotnik.sh oath-setup
       - run: bash robotnik.sh oath-test
+      - name: Check drone mounts, camera formats and flight interfaces
+        run: |
+          bash robotnik.sh drone setup --host
+          bash robotnik.sh drone test
