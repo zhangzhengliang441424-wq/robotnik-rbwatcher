@@ -61,8 +61,9 @@ class Replay:
 
     def step(self, dt):
         self.time += dt
-        if self.run.air and self.run.source == 'model':
-            self.run.air.advance(dt)
+        if self.run.source == 'model':
+            for executor in self.run.executors.values():
+                executor.advance(dt)
         fleet = self.run.fleet
         for name, (token, path) in list(self.jobs.items()):
             xy = move(self.positions[name], path, dt * fleet.robots[name].speed)

@@ -2,6 +2,7 @@
 from math import dist, inf, isfinite
 
 import numpy as np
+from decision_budget import remaining
 from scipy.optimize import Bounds, LinearConstraint, milp
 from sklearn.cluster import AgglomerativeClustering
 
@@ -67,7 +68,9 @@ def inspection_route(robot, tasks, distance, cap, *, start_distance=None):
     def optimize(objective):
         answer = milp(objective, integrality=integrality,
                       bounds=bounds, constraints=LinearConstraint(rows, lower, upper),
-                      options={'mip_rel_gap': 0.0, 'time_limit': 10})
+                      options={'mip_rel_gap': 0.0, 'time_limit': remaining(10.)})
+        if answer.status == 1:
+            raise TimeoutError(f'Inspection MILP timed out: {answer.message}')
         if not answer.success:
             raise RuntimeError(f'Inspection MILP: {answer.message}')
         return answer

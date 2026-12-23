@@ -63,10 +63,13 @@ class BatchPlan:
             raise ValueError('执行环境或每台车的任务上限不正确')
         if not isfinite(args.decision_timeout) or not .1 <= args.decision_timeout <= 60.:
             raise ValueError('程序决策时限必须为 0.1 到 60 秒')
+        if backend == 'gazebo' and args.decision_timeout > 5:
+            raise ValueError('Gazebo decision budget exceeds the 5 s bridge limit')
         scenarios = tuple(Scenario.load(path) for path in cases)
         target = args.target if args.target is not None else config.get('target')
         for case in scenarios:
             case.selected(target)
+            case.check_backend(backend)
             if backend == 'sitl' and not case.flight:
                 raise ValueError('PX4 软件在环只适用于空地场景')
             if backend == 'gazebo' and case.flight and not case.gazebo:

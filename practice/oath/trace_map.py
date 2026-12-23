@@ -37,7 +37,7 @@ def background(folder, digest, bounds):
 
 
 def read_tracks(folder, state, start, end):
-    tracks = {key: {} for key in state['robots'] if key != AIRCRAFT}
+    tracks = {key: {} for key, r in state['robots'].items() if key != AIRCRAFT and r.get('mobility') != 'air'}
     trajectory = folder / 'trajectory.csv'
     if not trajectory.is_file():
         raise ValueError('缺少 trajectory.csv，请使用原始实验目录。便携归档可用 lab trace 做文字回放')
@@ -98,6 +98,10 @@ def assemble(folder):
                 events.append([round((stamp - start) * 1000), 'frame', name, task])
     events.sort(key=lambda e: e[0])
     tasks = {k: v['pickup'] for k, v in state['tasks'].items()}
+    for _, kind, name, label in events:
+        if (kind == 'succeeded' and label in state.get('alternatives', {})
+                and state['robots'][name]['mobility'] == 'air'):
+            tasks[label] = state['alternatives'][label]['pickup']
     points = list(tasks.values()) + [p[1:3] for series in tracks.values() for p in series]
     x, y = zip(*points)
     if not all(isfinite(v) for v in (*x, *y)) or end <= 0:

@@ -1,0 +1,10 @@
+version: 1
+name: multi
+scene: scenes/multi.yaml
+tasks: ../oath/fixtures/station-eight.csv
+events:
+  - {at: 0, operation: add_task, data: {id: A08, type: aerial, site: N08}}
+  - {at: 0, operation: add_task, data: {id: A01, type: aerial, site: N01}}
+max_batch: 1
+tick_s: 0.5
+horizon_s: 400

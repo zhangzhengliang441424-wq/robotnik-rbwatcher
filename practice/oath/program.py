@@ -134,10 +134,11 @@ class LocalModule:
 
     def request(self, snapshot):
         """Bounded synchronous inference for allocation or reproducible virtual time."""
+        from decision_budget import remaining
         packet = json.dumps(snapshot, allow_nan=False).encode()
         if len(packet) > PACKET:
             raise ValueError('Algorithm input exceeds 128 KiB')
-        self.sock.settimeout(self.timeout)
+        self.sock.settimeout(min(self.timeout, remaining(self.timeout)))
         self.sock.send(packet)
         response = self.sock.recv(8193)
         if not response:

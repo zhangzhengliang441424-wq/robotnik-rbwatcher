@@ -807,7 +807,7 @@ case ${1:-help} in
     help|-h|--help)
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
-        echo "oath-setup [--sitl|--gazebo] 准备巡检环境，可选编译 PX4 独立仿真或共用场景仿真"
+        echo "oath-setup [--map-only|--sitl|--gazebo] 准备巡检环境，可选编译 PX4 独立仿真或共用场景仿真"
         echo "lab list | inspect | plan | run | trace | check | archive | compare | batch  分步学习与批量对照"
         echo "drone 独立 PX4 无人机 | drone setup 准备 | drone start 启动 | drone status 状态 | drone fly N08 仿真飞行"
         echo "oath-test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | oath-air 独立飞控 | oath-gz 变电站双车与 PX4 共用物理场景"

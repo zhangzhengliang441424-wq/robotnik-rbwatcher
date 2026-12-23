@@ -48,9 +48,14 @@ def verify_sources(upstream):
         check(upstream / PACKAGE / name, digest)
 
 
-def prepare(directory):
+def verify_auction(upstream):
+    name = 'nodes/taskassign_cluster_node.py'
+    check(upstream / PACKAGE / name, SOURCES[name])
+
+
+def prepare(directory, *, map_only=False):
     # Only the three definitions used for inspection. Leave full reference clones untouched.
-    for name, digest in SOURCES.items():
+    for name, digest in (() if map_only else SOURCES.items()):
         fetch(directory / PACKAGE / name,
               f'{RAW}/NancyLi02/OATH_Planner/{UPSTREAM_COMMIT}/{PACKAGE}/{name}', digest)
     pgm = fetch(directory / 'demo_map.pgm',
@@ -80,4 +85,6 @@ def prepare(directory):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, default=CACHE)
-    print('Offline map (no live Nav2 probe):', prepare(parser.parse_args().out))
+    parser.add_argument('--map-only', action='store_true')
+    args = parser.parse_args()
+    print('Offline map (no live Nav2 probe):', prepare(args.out, map_only=args.map_only))

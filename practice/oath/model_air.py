@@ -6,9 +6,9 @@ from pathlib import Path
 from air.plan import AIRCRAFT
 
 
-def check_model(path, token, task, plan):
+def check_model(path, token, task, plan, robot=AIRCRAFT):
     report = json.loads(path.read_text())
-    if (report['profile'] != 'model' or report['simulated'] is not True or report['token'] != token
+    if (report.get('robot', AIRCRAFT) != robot or report['profile'] != 'model' or report['simulated'] is not True or report['token'] != token
             or report['task'] != task.id or report['site'] != task.site or report['landed'] is not True
             or report['review_of'] != task.review_of or report['plan_sha256'] != plan.digest
             or report['goal_xyz'] != [*task.pickup, plan.height]
@@ -39,7 +39,7 @@ class ModelAircraft:
 
     def finish(self, command, outcome, evidence=''):
         self.seen.add(command['token'])
-        self.result = dict(token=command['token'], robot=AIRCRAFT, outcome=outcome,
+        self.result = dict(token=command['token'], robot=command['robot'], outcome=outcome,
                            evidence=evidence, reason='' if evidence else 'model cancellation')
         self.job, self.phase, self.xy, self.z = None, 'idle', self.plan.home, 0.
 
@@ -53,7 +53,7 @@ class ModelAircraft:
         duration, t = plan.estimate(goal), self.elapsed
         if t >= duration:
             path = Path('replay', job['token'] + '.json')
-            report = dict(profile='model', simulated=True, task=job['task'], site=job['site'],
+            report = dict(profile='model', simulated=True, robot=job['robot'], task=job['task'], site=job['site'],
                           token=job['token'], review_of=job.get('review_of'), plan_sha256=plan.digest,
                           duration_s=duration, goal_xyz=[*goal, h], landed=True)
             (self.output / path).write_text(json.dumps(report) + '\n')

@@ -16,6 +16,7 @@ from model_air import check_model
 from records import INPUT_FILES, artifact, check_ground
 from records import check_sample as check_sample
 from shared_goal import verify_selection
+from decision_budget import allocation_limit
 
 
 def require(condition, message):
@@ -78,6 +79,35 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
     async_dispatches = 0
     counts = Counter()
     tasks = state['tasks']
+    aircraft = {name for name, r in state['robots'].items() if r['mobility'] == 'air'}
+    variants = state.get('alternatives', {})
+    if 'roadmap' in manifest:
+        import yaml
+        scene = yaml.safe_load((run / 'scene.yaml').read_text()) if 'scene' in manifest['hashes'] else {}
+        scenario = yaml.safe_load((run / 'scenario.yaml').read_text()) if 'scenario' in manifest['hashes'] else {}
+        expected_air = scene.get('aircraft', [AIRCRAFT] if plan else [])
+        require(aircraft == set(expected_air) and (source == 'model' or not aircraft or aircraft == {AIRCRAFT}),
+                'Aircraft roster differs from configuration')
+        if 'station' in manifest['hashes']:
+            station = yaml.safe_load((run / 'station.yaml').read_text())
+            require(set(state['robots']) - aircraft == set(station['robots']),
+                    'Ground roster differs from configuration')
+        require(manifest['roadmap'] == scene.get('roadmap', 'upstream'), 'Unexpected roadmap')
+        require({k: v['site'] for k, v in variants.items()} == scenario.get('alternatives', {}),
+                'Alternative observation catalog changed')
+        for key, view in variants.items():
+            site = plan.sites[view['site']]
+            require(tasks[key]['priority'] == view['priority'] and tasks[key]['kind'] == 1 and view['kind'] == AERIAL and key == view['id']
+                    and tuple(view['pickup']) == site.xy and view['height_m'] == plan.height
+                    and tasks[key]['equipment'] == view['equipment'] == site.equipment,
+                    'Observation does not match the inspection goal')
+        budget = manifest['allocation_budget_s']
+        require(budget == allocation_limit(manifest['decision_timeout_s'], source),
+                'Allocation budget mismatch')
+        for event in events:
+            if event['event'] in ('allocation', 'allocation_idle'):
+                require(event['budget_s'] == budget and 0 <= event['decision_s'] <= budget,
+                        'Invalid decision time or budget')
     require(bool(tasks), 'No tasks in this run')
     if expected is not None:
         labels = set(expected)
@@ -95,7 +125,8 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
             continue
         counts[kind] += 1
         robot, label, token = event['robot'], event['task'], identifier(event['token'])
-        task = SimpleNamespace(**tasks[label])
+        concrete = variants.get(label, tasks[label]) if robot in aircraft else tasks[label]
+        task = SimpleNamespace(**concrete)
         if kind == 'executing':
             if field:
                 require(not active if robot == AIRCRAFT else AIRCRAFT not in active,
@@ -107,7 +138,7 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
             capability = state['robots'][robot]['capability']
             require(1 <= task.kind <= len(capability) and capability[task.kind - 1] == 1,
                     f'Invalid capability for {robot} and {label}')
-            require((task.kind == AERIAL) == (robot == AIRCRAFT), 'Ground/air dispatch mismatch')
+            require((task.kind == AERIAL) == (robot in aircraft), 'Ground/air dispatch mismatch')
             if getattr(task, 'review_of', None):
                 require(task.review_of in completed, 'Review before verified source task')
             async_dispatches += bool(active)
@@ -127,11 +158,11 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
             require(plan is not None, 'Missing flight plan')
             path = artifact(run, evidence)
             if source == 'model':
-                info = check_model(path, token, task, plan)
+                info = check_model(path, token, task, plan, robot)
             else:
                 require(path == run / 'flight' / token / 'observation.json', 'Unexpected receipt path')
                 info = verify_proof(path, token, label, plan.profile, plan=plan, visit=task)
-            flights.append(dict(task=label, profile=info['profile'], site=info['site'],
+            flights.append(dict(task=label, robot=robot, profile=info['profile'], site=info['site'],
                                 planned_m=2 * (dist(task.pickup, plan.home) + plan.height),
                                 duration_s=info['duration_s'],
                                 estimated_error_m=info.get('observation', {}).get('error_m')))
@@ -141,6 +172,9 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
         else:
             check_ground(run, evidence, task, token, source)
         completed[label] = event
+    if 'completed_by' in state:
+        require(state['completed_by'] == {k: e['robot'] for k, e in completed.items()},
+                'Completion owner differs from the evidence')
     require(not active and not any(r['active'] for r in state['robots'].values()), 'Unclosed lease')
     require(not require_concurrent or async_dispatches > 0, 'Concurrent dispatch was expected')
     exceptions = dict.fromkeys(blocked, 'blocked') | dict.fromkeys(failed, 'failed')
@@ -167,7 +201,8 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
         writer.writerow(['task', 'type', 'state', 'robot', 'completion_sim_s', 'evidence'])
         for label, task in tasks.items():
             event = completed.get(label, {})
-            writer.writerow([label, task['kind'], task['state'], event.get('robot', ''),
+            kind = variants.get(label, task)['kind'] if event.get('robot') in aircraft else task['kind']
+            writer.writerow([label, kind, task['state'], event.get('robot', ''),
                              event.get('sim_s', ''), event.get('evidence', '')])
     (run / 'audit.json').write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
     return report

@@ -1,0 +1,4 @@
+robots:
+  robot: {initial_xy: [0, 0], speed: 0.5, capabilities: [normal]}
+  robot_2: {initial_xy: [0, -2], speed: 0.25, capabilities: [normal, special]}
+  robot_3: {initial_xy: [-3.2, -3.342], speed: 0.4, capabilities: [normal, special]}

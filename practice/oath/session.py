@@ -10,6 +10,7 @@ from air.evidence import verify_proof
 from air.interlock import JointInterlock
 from air.plan import AERIAL, AIRCRAFT, MARGIN, identifier, number, pair
 from allocation_api import AllocationError, ExternalAllocator
+from decision_budget import allocation_limit
 from program import API_VERSION, Program, proposal
 from records import RunRecord, artifact, check_ground
 from scenario import Timeline
@@ -20,17 +21,18 @@ from station_config import SENSORS, make_fleet, parse_visit
 class Experiment:
     def __init__(self, args, *, plan=None, connection=None, source='ros', executor=None):
         self.args, self.plan, self.source = args, plan, source
-        self.air = self.program = self.allocator = None
+        self.program = self.allocator = None
+        self.executors = {}
+        self.telemetry = {}
+        self.trails = {}
         self.allocation_error = ''
-        self.air_info = {}
-        self.trail = deque(maxlen=100)
         self.permit = connection.permit if connection else None
         self.initialize(args.out)
         try:
             if args.program:
                 self.program = Program(args.program, self.output, args.decision_timeout)
             if args.allocator:
-                self.allocator = ExternalAllocator(args.allocator, self.output, min(args.decision_timeout, 2.),
+                self.allocator = ExternalAllocator(args.allocator, self.output, self.fleet.decision_timeout,
                                                     self.algorithm_input)
                 self.fleet.allocator = self.allocator
                 self.fleet.mode = 'external'
@@ -39,7 +41,10 @@ class Experiment:
                 if executor is None:
                     from air.executor import AirExecutor
                     executor = AirExecutor
-                self.air = executor(plan, connection, self.output)
+                for name in self.aircraft:
+                    self.executors[name] = executor(plan, connection, self.output)
+                    self.telemetry[name] = {}
+                    self.trails[name] = deque(maxlen=100)
             self.save()
         except BaseException:
             self.close()
@@ -48,6 +53,13 @@ class Experiment:
     def initialize(self, directory):
         self.fleet = make_fleet(self.args, self.plan)
         scenario = getattr(self.args, 'scenario', None)
+        self.aircraft = tuple(name for name, model in self.fleet.models.items()
+                              if model is not self.fleet.ground)
+        if self.plan and self.source != 'model' and self.aircraft != (AIRCRAFT,):
+            raise ValueError('One PX4 executor per live station is required')
+        if self.fleet.alternatives and (self.source == 'field' or self.plan.profile == 'field'):
+            raise ValueError('Alternative views are simulation-only')
+        self.fleet.decision_timeout = allocation_limit(self.args.decision_timeout, self.source)
         self.timeline = Timeline(scenario)
         self.goals = scenario.shared_goal if scenario else None
         self.target = getattr(self.args, 'target', None)
@@ -59,7 +71,7 @@ class Experiment:
         self.record = RunRecord(directory, self.source)
         self.output = self.record.output
         self.obstacles, self.sent, self.replanning = [], {}, {}
-        self.ground = set(self.fleet.robots) - {AIRCRAFT}
+        self.ground = set(self.fleet.robots).difference(self.aircraft)
         self.ready = set()
         self.interlock = (JointInterlock(self.ground, self.plan.home)
                           if self.plan and self.plan.profile == 'field' and self.ground else None)
@@ -75,14 +87,24 @@ class Experiment:
             self.program.close()
         if self.allocator:
             self.allocator.close()
-        if self.air:
-            self.air.close()
-            self.air = None
+        for executor in self.executors.values():
+            executor.close()
+        self.executors.clear()
+
+    @property
+    def air(self):
+        """Compatibility access for the single-aircraft PX4 entry points."""
+        return self.executors.get(AIRCRAFT)
+
+    @property
+    def air_info(self):
+        return self.telemetry.get(AIRCRAFT, {})
 
     def snapshot(self):
         state = self.fleet.snapshot()
         state.update(seed=self.args.seed, obstacles=self.obstacles, metrics=self.record.metrics(self.fleet),
                      source=self.source, evidence=self.record.proofs.copy())
+        state['completed_by'] = {label: self.record.last_execution[label] for label in self.record.proofs}
         for name, robot in state['robots'].items():
             robot['ready'] = name in self.ready and robot['online']
         if self.plan:
@@ -91,11 +113,12 @@ class Experiment:
                                    radius_m=self.plan.radius, keepouts=self.plan.keepouts,
                                    permit=self.permit,
                                    sites={k: asdict(v) for k, v in self.plan.sites.items()})
-            robot = state['robots'][AIRCRAFT]
-            robot.update({k: v for k, v in self.air_info.items()
-                          if k not in ('time', 'result', 'token', 'ready')})
-            robot.setdefault('phase', 'unknown')
-            robot['trail_xyz'] = list(self.trail)
+            for name, info in self.telemetry.items():
+                robot = state['robots'][name]
+                robot.update({k: v for k, v in info.items()
+                              if k not in ('time', 'result', 'token', 'ready')})
+                robot.setdefault('phase', 'unknown')
+                robot['trail_xyz'] = list(self.trails[name])
         if self.interlock:
             state['field_interlock'] = self.interlock.status()
         if self.goals:
@@ -254,26 +277,27 @@ class Experiment:
         for name, xy in positions.items():
             self.record.ground(name, xy, sim, fleet)
             fleet.robots[name] = replace(fleet.robots[name], xy=xy)
-        if self.air:
-            info = self.air_info = self.air.observe()
+        for name, executor in self.executors.items():
+            info = self.telemetry[name] = executor.observe()
+            trail = self.trails[name]
             if 'simulator_sha256' in info:
                 self.record.bind_simulator(info['simulator_sha256'])
             if 'xy' in info and 'z' in info and info.get('token'):
                 sample = (*info['xy'], info['z'])
-                if not self.trail or dist(self.trail[-1], sample) > .1:
-                    self.trail.append(sample)
+                if not trail or dist(trail[-1], sample) > .1:
+                    trail.append(sample)
             if 'xy' in info:
-                fleet.robots[AIRCRAFT] = replace(fleet.robots[AIRCRAFT], xy=pair(info['xy']))
+                fleet.robots[name] = replace(fleet.robots[name], xy=pair(info['xy']))
                 if info['ready']:
-                    ready.add(AIRCRAFT)
+                    ready.add(name)
             if self.interlock:
                 self.interlock.observe(fleet, info, ready, positions)
         self.ready = ready
 
     def settle(self, results, sim):
         for name, (label, token) in list(self.fleet.active.items()):
-            air = name == AIRCRAFT
-            result = self.air_info.get('result') if air else results.get(token)
+            air = name in self.executors
+            result = self.telemetry[name].get('result') if air else results.get(token)
             if not result or (air and result['token'] != token):
                 if not air and sim - self.sent[token] > self.args.nav_timeout:
                     self.replanning.setdefault(name, 'failed')
@@ -281,15 +305,20 @@ class Experiment:
             if result['robot'] != name:
                 raise ValueError('Result and leased vehicle differ')
             reason = result.get('reason', '')
-            task = self.fleet.tasks[label]
+            task = self.fleet.visit(name, self.fleet.tasks[label])
             status, evidence = result['outcome'], result['evidence']
             digest = None
-            outcome = 'failed' if air else self.replanning.get(name, 'failed')
+            # Only the virtual executor can acknowledge a simulated offline
+            # event without involving a flight controller or a real aircraft.
+            if air and self.source != 'model':
+                outcome = 'failed'
+            else:
+                outcome = self.replanning.get(name, 'failed')
             if (status == 'succeeded' if air else status.startswith('succeeded')):
                 try:
                     if air and self.source == 'model':
                         from model_air import check_model
-                        check_model(artifact(self.output, evidence), token, task, self.plan)
+                        check_model(artifact(self.output, evidence), token, task, self.plan, name)
                     elif air:
                         expected = self.output / 'flight' / token / 'observation.json'
                         path = (artifact(self.output, evidence) if self.plan.profile == 'gazebo'
@@ -323,7 +352,7 @@ class Experiment:
         if self.interlock and self.ready:
             # A user allocator may take seconds. Check the worker again before
             # releasing queued jobs, even if no lease existed before allocation.
-            self.air_info = self.air.observe()
+            self.telemetry[AIRCRAFT] = self.air.observe()
             self.interlock.filter_motion(fleet, self.air_info, self.ready)
             self.interlock.before_dispatch(fleet, self.ready, self.replanning)
         for name in sorted(self.ready):
@@ -331,21 +360,22 @@ class Experiment:
             if job:
                 self.sent[job['token']] = sim
                 self.record.dispatched(name, job['task']['id'])
-        commands, sortie = [], None
+        commands, sorties = [], {}
         for name, (label, token) in fleet.active.items():
-            task = fleet.tasks[label]
+            task = fleet.visit(name, fleet.tasks[label])
             cancel = name in self.replanning
             command = dict(operation='cancel' if cancel else 'execute', robot=name, token=token)
-            if name == AIRCRAFT:
-                sortie = dict(**command, task=label, site=task.site, review_of=task.review_of)
-                if self.air_info.get('token') != token and self.air_info.get('phase') == 'idle':
-                    self.trail.clear()
+            if name in self.executors:
+                info = self.telemetry[name]
+                sorties[name] = dict(**command, task=label, site=task.site, review_of=task.review_of)
+                if info.get('token') != token and info.get('phase') == 'idle':
+                    self.trails[name].clear()
             else:
                 if not cancel:
                     command.update(skill=SENSORS[task.kind], xy=task.pickup)
                 commands.append(command)
-        if self.air:
-            self.air.dispatch(sortie)
+        for name, executor in self.executors.items():
+            executor.dispatch(sorties.get(name))
         return commands
 
     def update(self, data):

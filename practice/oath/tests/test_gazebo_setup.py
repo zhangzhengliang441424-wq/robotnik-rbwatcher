@@ -33,6 +33,7 @@ class GazeboSetup(unittest.TestCase):
             target = self.root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)
+        (self.root / "practice/oath").mkdir(parents=True, exist_ok=True)
         (self.root / 'practice/oath/bootstrap.sh').write_text('exit 0\n')
         self.script('git', """
 if [[ "$3" == remote ]]; then

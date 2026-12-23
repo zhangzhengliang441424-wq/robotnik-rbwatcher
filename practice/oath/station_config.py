@@ -6,7 +6,7 @@ import numpy as np
 import yaml
 from air.plan import AERIAL, AIRCRAFT, identifier, number, pair
 from core import Robot, Task
-from inspection import InspectionFleet
+from inspection import CLUSTER_MODES, InspectionFleet
 from prepare_station import PACKAGE, ROOT, verify_sources
 from routing import SortieRouting
 from station_roadmap import StationRoadmap
@@ -47,9 +47,9 @@ def load_robots(path, air):
     config = yaml.safe_load(path.read_text())['robots']
     robots = []
     for name, spec in config.items():
-        skills = spec['oath_skills']
-        if not skills or not set(skills) <= GROUND.keys() or name == AIRCRAFT:
-            raise ValueError('Invalid OATH capability or reserved vehicle name')
+        skills = spec.get('capabilities', spec.get('oath_skills'))
+        if not isinstance(skills, list) or not skills or not set(skills) <= GROUND.keys() or name == AIRCRAFT:
+            raise ValueError('Invalid ground capability or reserved vehicle name')
         mask = tuple(int(key in skills) for key in GROUND) + ((0,) if air else ())
         robots.append(Robot(identifier(name), pair(spec['initial_xy']), mask,
                             speed=number(spec['speed'], .01, 5., 'ground speed')))
@@ -57,7 +57,14 @@ def load_robots(path, air):
 
 
 def make_fleet(args, plan=None):
-    verify_sources(args.upstream)
+    scenario = getattr(args, 'scenario', None)
+    native = scenario and scenario.roadmap == 'native'
+    if not native:
+        verify_sources(args.upstream)
+    elif (getattr(args, 'command', None) != 'inspect' and args.mode in CLUSTER_MODES
+          and not getattr(args, 'allocator', None)):
+        from prepare_station import verify_auction
+        verify_auction(args.upstream)
     source = args.upstream / PACKAGE
     graph, robots, tasks, routing = None, [], [], {}
     if args.sites:
@@ -66,14 +73,28 @@ def make_fleet(args, plan=None):
         with np.load(args.map, allow_pickle=False) as snap:
             if 'frame' in snap and str(snap['frame']) != 'robot_map':
                 raise ValueError('Expected the aligned robot_map occupancy grid')
-            graph = StationRoadmap(source, snap['occupancy'], float(snap['resolution']),
+            graph = StationRoadmap(None if native else source, snap['occupancy'], float(snap['resolution']),
                                    snap['origin'], [t.pickup for t in tasks], .40, 2400,
                                    seed=args.seed)
     if plan:
         routing[AERIAL] = SortieRouting(plan)
-        robots.append(Robot(AIRCRAFT, plan.home, (0, 0, 1), capacity=1, speed=plan.speed))
-    return InspectionFleet(graph, robots, tasks, source / 'nodes/taskassign_cluster_node.py',
-                           args.max_batch, args.mode, routing=routing)
+        names = scenario.aircraft if scenario else (AIRCRAFT,)
+        robots.extend(Robot(name, plan.home, (0, 0, 1), capacity=1, speed=plan.speed)
+                      for name in names)
+    fleet = InspectionFleet(graph, robots, tasks, source / 'nodes/taskassign_cluster_node.py',
+                            args.max_batch, args.mode, routing=routing)
+    if scenario:
+        for label, site in scenario.alternatives:
+            ground = fleet.tasks.get(label)
+            view = parse_visit(dict(id=label, type='aerial', site=site), fleet, plan)
+            if (not ground or ground.kind != GROUND['normal'] or not ground.equipment
+                    or ground.equipment != view.equipment):
+                raise ValueError(f'{label} requires an RGB task and a view of the same equipment')
+            fleet.alternatives[label] = view
+            if fleet.status[label] == 'impossible':
+                fleet.status[label] = 'pending'
+                fleet.events.append(dict(event='alternative_available', task=label, site=site))
+    return fleet
 
 
 def parse_visit(data, fleet, plan=None, permit=None):

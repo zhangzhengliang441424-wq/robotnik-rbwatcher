@@ -25,7 +25,7 @@ def validate_routes(fleet, routes, reachable, free):
         for label in labels:
             if not isinstance(label, str) or label in seen or label not in tasks:
                 raise AllocationError(f'Duplicate or unavailable task {label}')
-            task = tasks[label]
+            task = fleet.visit(name, tasks[label])
             if not fleet.eligible(robot, task):
                 raise AllocationError(f'Ineligible assignment {name} -> {label}')
             eta += (model.cost(robot, task.pickup)[1] if previous is None
@@ -47,7 +47,7 @@ def cost_table(fleet, tasks, free):
         limit = model.limit(fleet.batch_size)
         for t in tasks:
             valid = fleet.eligible(robot, t)
-            first[t.id] = model.cost(robot, t.pickup)[1] if valid else None
+            first[t.id] = model.cost(robot, fleet.visit(robot.id, t).pickup)[1] if valid else None
             if valid and limit > 1:
                 legs[t.id] = {}
                 for other in tasks:
@@ -75,6 +75,10 @@ class ExternalAllocator(LocalModule):
             with (self.directory / 'allocations.jsonl').open('a') as stream:
                 stream.write(json.dumps(dict(input=state, output=routes), allow_nan=False) + '\n')
             return routes, []
+        except TimeoutError as exc:
+            self.error = 'Allocator stopped. Decision timed out'
+            self.close()
+            raise TimeoutError(self.error) from exc
         except (ValueError, OSError, RuntimeError) as exc:
             self.error = str(exc)
             self.close()

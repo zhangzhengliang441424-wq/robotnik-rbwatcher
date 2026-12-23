@@ -36,6 +36,7 @@ def setup(args):
     validate(args)
     backend = getattr(args, 'backend', None)
     args.localization, args.arrival = gazebo_options(backend, args)
+    scenario.check_backend(backend or 'model')
     gazebo = backend == 'gazebo'
     if gazebo:
         if scenario.flight and not scenario.gazebo:
@@ -57,6 +58,9 @@ def inspect_case(args):
     for name, robot in fleet.robots.items():
         skills = [SKILLS[n] for n, bit in enumerate(robot.capability, 1) if bit]
         print(f'  {name} 在 {robot.xy}，速度 {robot.speed} m/s，可执行 {"、".join(skills)}')
+    print('路网', scenario.roadmap)
+    for key, site in scenario.alternatives:
+        print(f'任选一种方式完成 {key}，地面拍照或航拍 {site}')
     print(f'开局任务来自 {scenario.sites.name}')
     for t in fleet.tasks.values():
         print(f'  {t.id}  {SKILLS[t.kind]}  {t.pickup}')

@@ -25,10 +25,18 @@ def measure(directory):
     metrics = state['metrics']
     events = [json.loads(line) for line in (run / 'events.jsonl').read_text().splitlines()]
     durations = [e['duration_s'] * 1000 for e in events if e['event'] == 'allocation']
+    decisions = [e['decision_s'] * 1000 for e in events
+                 if e['event'] in ('allocation', 'allocation_idle') and 'decision_s' in e]
     if not durations:
         raise ValueError('No allocation rounds')
     controls = {k: config[k] for k in ('source', 'seed', 'hashes', 'max_batch', 'program_sha256', 'flight')}
     controls.update({k: config.get(k) for k in ('platform', 'nav_timeout_s', 'decision_timeout_s', 'upstream')})
+    controls['roadmap'] = config.get('roadmap', 'upstream')
+    if controls['roadmap'] == 'native':
+        # CWA belongs to the OATH policy here, not the shared graph.
+        controls.pop('upstream')
+    controls['allocation_budget_s'] = config.get('allocation_budget_s')
+    controls['alternatives'] = state.get('alternatives', {})
     controls['simulator_sha256'] = config.get('simulator_sha256')
     if 'shared_goal' in config:
         controls['shared_goal'] = config['shared_goal']
@@ -59,6 +67,9 @@ def measure(directory):
                 air_planned_m=round(sum(f['planned_m'] for f in report['flights']), 4),
                 interruptions=report['event_counts'].get('interrupted', 0),
                 failures=metrics['execution_failures'], reassignments=metrics['reassignments'],
+                allocation_budget_s=config.get('allocation_budget_s'),
+                decisions=len(decisions), mean_decision_ms=round(mean(decisions), 4) if decisions else None,
+                max_decision_ms=round(max(decisions), 4) if decisions else None,
                 rounds=len(durations), mean_allocation_ms=round(mean(durations), 4),
                 max_allocation_ms=round(max(durations), 4), run=run.name, error='', **runtime)
 
@@ -165,6 +176,17 @@ def batch(args, execute, default_output):
                 except (ValueError, OSError, RuntimeError, TypeError, KeyError, subprocess.SubprocessError) as exc:
                     row = dict(scenario=scenario.name, seed=seed, algorithm=identity,
                                verified=False, run=path.name, error=str(exc)[:500])
+                    events = path / 'events.jsonl'
+                    if events.is_file():
+                        for line in events.read_text().splitlines():
+                            try:
+                                event = json.loads(line)
+                            except ValueError:
+                                continue
+                            if event.get('event') == 'allocator_error':
+                                row.update(allocation_budget_s=event.get('budget_s'),
+                                           decision_timeout=event.get('timed_out'),
+                                           failed_decision_s=event.get('decision_s'))
                     print('未通过', path.name, row['error'], flush=True)
                 rows.append(row)
                 save(rows, folder)

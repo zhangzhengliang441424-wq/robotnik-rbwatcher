@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
-from air.plan import identifier, number
+from air.plan import AIRCRAFT, identifier, number
 from prepare_station import ROOT
 from shared_goal import SharedGoal
 from station_config import parse_visit
@@ -45,6 +45,9 @@ class Scenario:
     tick: float
     horizon: float
     shared_goal: SharedGoal | None = None
+    aircraft: tuple = ()
+    roadmap: str = 'upstream'
+    alternatives: tuple = ()
 
     @classmethod
     def load(cls, name):
@@ -52,10 +55,21 @@ class Scenario:
         if not source.is_file():
             source = EXPERIMENTS / (identifier(str(name)) + '.yaml')
         source = source.resolve()
-        data = document(source, SCHEMA, {'shared_goal'})
+        data = document(source, SCHEMA, {'shared_goal', 'alternatives'})
         shared = SharedGoal.load(data['shared_goal']) if 'shared_goal' in data else None
         scene = (source.parent / data['scene']).resolve()
-        cfg = document(scene, {'map', 'fleet', 'air', 'frame'}, ('air_gazebo',))
+        cfg = document(scene, {'map', 'fleet', 'air', 'frame'}, ('air_gazebo', 'aircraft', 'roadmap'))
+        aircraft = cfg.get('aircraft', [AIRCRAFT] if cfg['air'] else [])
+        if (not isinstance(aircraft, list) or bool(aircraft) != bool(cfg['air'])
+                or len({identifier(k) for k in aircraft}) != len(aircraft)):
+            raise ValueError('Expected distinct aircraft IDs and a matching air plan')
+        roadmap = cfg.get('roadmap', 'upstream')
+        if roadmap not in ('upstream', 'native'):
+            raise ValueError('Expected roadmap: native or upstream')
+        alternatives = data.get('alternatives', {})
+        if not isinstance(alternatives, dict) or (alternatives and (not aircraft or shared)):
+            raise ValueError('Alternatives need a flight plan and cannot be combined with shared_goal')
+        alternatives = tuple((identifier(k), identifier(v)) for k, v in alternatives.items())
         if type(data['version']) is not int or data['version'] != 1 or cfg['frame'] != 'robot_map':
             raise ValueError('Only version 1 scenarios in robot_map are supported')
         batch = data['max_batch']
@@ -76,7 +90,16 @@ class Scenario:
                    (scene.parent / cfg['fleet']).resolve(), (source.parent / data['tasks']).resolve(),
                    (scene.parent / cfg['air']).resolve() if cfg['air'] is not None else None,
                    (scene.parent / cfg['air_gazebo']).resolve() if cfg.get('air_gazebo') else None,
-                   tuple(data['events']), batch, tick, horizon, shared)
+                   tuple(data['events']), batch, tick, horizon, shared,
+                   tuple(aircraft), roadmap, alternatives)
+
+    def check_backend(self, backend):
+        if backend != 'model' and self.aircraft and self.aircraft != (AIRCRAFT,):
+            raise ValueError('Multiple or renamed aircraft require the model backend')
+        if backend == 'gazebo':
+            from station_config import CONFIG
+            if self.station.read_bytes() != CONFIG.read_bytes():
+                raise ValueError('Gazebo requires the installed two-vehicle station configuration')
 
     def selected(self, target):
         if self.shared_goal:

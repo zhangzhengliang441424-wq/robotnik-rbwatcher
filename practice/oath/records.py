@@ -12,6 +12,7 @@ from time import monotonic
 import numpy as np
 from core import UPSTREAM_COMMIT
 from PIL import Image
+from decision_budget import allocation_limit
 from prepare_station import ROOT
 
 INPUT_FILES = {'map': 'occupancy.npz', 'station': 'station.yaml', 'sites': 'targets.csv',
@@ -126,6 +127,10 @@ class RunRecord:
                            seed=args.seed, allocator_sha256=allocator.digest if allocator else None,
                            program_sha256=program.digest if program else None,
                            flight=('model' if self.source == 'model' else plan.profile) if plan else None)
+        self.config['allocation_budget_s'] = allocation_limit(args.decision_timeout, self.source)
+        self.config['roadmap'] = scenario.roadmap if scenario else 'upstream'
+        if self.config['roadmap'] == 'native' and (allocator or args.mode not in ('oath', 'oath_scarcity')):
+            self.config['upstream'] = None
         if image_id := getattr(args, 'fleet_image_sha256', None):
             self.config['software']['fleet_image_sha256'] = image_id
         self.write_manifest()

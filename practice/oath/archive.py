@@ -5,7 +5,6 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
 
-from air.plan import AIRCRAFT
 from check_live import audit
 from records import INPUT_FILES, artifact
 
@@ -35,7 +34,7 @@ def archive(directory, destination):
                 if event['event'] == 'succeeded':
                     token, task = event['token'], event['task']
                     src = artifact(run, event['evidence'])
-                    if event['robot'] == AIRCRAFT:
+                    if state['robots'][event['robot']]['mobility'] == 'air':
                         dest = bundle / 'flight' / token / 'observation.json'
                     elif state['source'] in ('model', 'replay'):
                         dest = bundle / 'replay' / (token + '.json')
@@ -43,7 +42,7 @@ def archive(directory, destination):
                         dest = bundle / 'samples' / ('oath_' + token) / src.name
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     copyfile(src, dest)
-                    if event['robot'] == AIRCRAFT and state['flight']['profile'] in ('gazebo', 'field'):
+                    if state['robots'][event['robot']]['mobility'] == 'air' and state['flight']['profile'] in ('gazebo', 'field'):
                         copyfile(src.with_name('frame.png'), dest.with_name('frame.png'))
                     event['evidence'] = state['evidence'][task] = str(dest.relative_to(bundle))
                 stream.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + '\n')

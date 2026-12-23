@@ -5,6 +5,7 @@ from time import perf_counter
 from uuid import uuid4
 
 import policies
+from decision_budget import decision_budget
 from allocation_api import AllocationError, validate_routes
 from policies import ALLOCATION_MODES as ALLOCATION_MODES
 from policies import BASELINE_MODES as BASELINE_MODES
@@ -35,6 +36,8 @@ class InspectionFleet:
             if len(models) != 1:
                 raise ValueError('One mobility model per vehicle is required')
             self.models[robot.id] = models.pop()
+        self.alternatives = {}
+        self.decision_timeout = None
         self.tasks = {}
         self.status = {}
         self.queues = {name: [] for name in self.robots}
@@ -92,7 +95,14 @@ class InspectionFleet:
                 self.release_queue(name)
         self.events.append(dict(event='map_updated', revision=self.graph.revision))
 
+    def visit(self, name, task):
+        """Resolve a logical goal to exactly one feasible observation per mobility."""
+        if task.id in self.alternatives and self.models[name] is not self.ground:
+            return replace(self.alternatives[task.id], priority=task.priority)
+        return task
+
     def reachable(self, robot, task):
+        task = self.visit(robot.id, task)
         return compatible(robot, task) and self.models[robot.id].reachable(robot, task)
 
     def eligible(self, robot, task):
@@ -123,7 +133,7 @@ class InspectionFleet:
                 reachable.append(task)
         if not reachable:
             return
-        free = [r for r in free if any(compatible(r, task) for task in reachable)]
+        free = [r for r in free if any(compatible(r, self.visit(r.id, task)) for task in reachable)]
         starts = {robot.id: self.models[robot.id].start(robot.xy) for robot in free}
         free = [r for r in free if starts[r.id][0] or starts[r.id][1] is not None]
         reachable = [task for task in reachable if any(self.eligible(robot, task) for robot in free)]
@@ -138,13 +148,20 @@ class InspectionFleet:
             return
         reachable, free, starts = candidates
         try:
-            routes, bids = self.allocator.propose(self, reachable, free)
+            with decision_budget(self.decision_timeout):
+                decision_start = perf_counter()
+                routes, bids = self.allocator.propose(self, reachable, free)
+                duration = perf_counter() - decision_start
             batches = validate_routes(self, routes, reachable, free)
-        except AllocationError as exc:
+        except (AllocationError, TimeoutError, RuntimeError) as exc:
             # A rejected plan is atomic. Never silently fall back to a different algorithm.
             self.paused = True
-            self.events.append(dict(event='allocator_error', reason=str(exc)))
-            raise
+            self.events.append(dict(event='allocator_error', reason=str(exc),
+                                    decision_s=perf_counter() - decision_start,
+                                    budget_s=self.decision_timeout, timed_out=isinstance(exc, TimeoutError)))
+            if isinstance(exc, AllocationError):
+                raise
+            raise AllocationError(str(exc)) from exc
         for batch in batches:
             name, route = batch['robot'], batch['tasks']
             if starts[name][1] is not None:
@@ -156,10 +173,13 @@ class InspectionFleet:
             for label in route:
                 self.status[label] = 'assigned'
         if not batches:
+            self.events.append(dict(event='allocation_idle', decision_s=duration,
+                                    budget_s=self.decision_timeout))
             return
         self.round += 1
         elapsed = perf_counter() - started
-        self.latest = dict(round=self.round, bids=bids, batches=batches, duration_s=elapsed)
+        self.latest = dict(round=self.round, bids=bids, batches=batches, duration_s=elapsed,
+                           decision_s=duration, budget_s=self.decision_timeout)
         self.events.append(dict(event='allocation', **self.latest))
 
     def cluster_and_bid(self, tasks, free):
@@ -174,7 +194,7 @@ class InspectionFleet:
         self.active[name] = (label, token)
         self.status[label] = 'executing'
         self.events.append(dict(event='executing', robot=name, task=label, token=token))
-        return dict(task=asdict(self.tasks[label]), token=token)
+        return dict(task=asdict(self.visit(name, self.tasks[label])), token=token)
 
     def finish(self, name, token, outcome, evidence='', reason='', *, digest=None):
         label, active_token = self.active.get(name, ('', ''))
@@ -194,7 +214,7 @@ class InspectionFleet:
             else:
                 self.attempts[label] += 1
                 self.failed_robots[label].add(name)
-                if not any(compatible(r, self.tasks[label]) and r.id not in self.failed_robots[label]
+                if not any(compatible(r, self.visit(r.id, self.tasks[label])) and r.id not in self.failed_robots[label]
                            for r in self.robots.values()):
                     self.failed_robots[label].clear()
                 limit = self.models[name].attempt_limit
@@ -216,4 +236,6 @@ class InspectionFleet:
         return dict(round=self.round, mode=self.mode, paused=self.paused,
                     revision=getattr(self.graph, 'revision', 0),
                     tasks={key: dict(**asdict(task), state=self.status[key]) for key, task in self.tasks.items()},
+                    alternatives={key: asdict(replace(view, priority=self.tasks[key].priority))
+                                  for key, view in self.alternatives.items()},
                     robots=robots, allocation=self.latest)

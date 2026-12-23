@@ -37,6 +37,9 @@ def validate(args):
     if (not 1 <= args.max_batch <= 50 or not isfinite(args.nav_timeout) or args.nav_timeout <= 0
             or not .1 <= args.decision_timeout <= 60.):
         raise ValueError('Invalid batch size, navigation or decision timeout')
+    if (getattr(args, 'backend', None) == 'gazebo' or getattr(args, 'fleet_engine', None)
+            or getattr(args, 'gazebo_engine', None)) and args.decision_timeout > 5:
+        raise ValueError('Gazebo decision budget exceeds the 5 s bridge limit')
     # The launcher may change directories to keep the Unix socket below sun_path limits.
     base = Path(os.environ.get('OATH_CALLER_DIR', '.')).resolve()
     for key in ('map', 'sites', 'station', 'upstream', 'out', 'air_plan', 'px4_sitl'):

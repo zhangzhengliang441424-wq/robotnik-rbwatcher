@@ -49,21 +49,25 @@ class StationRoadmap(Roadmap):
         self.radius = radius
         self.obstacles = []
         self.allowed = prep(affine_transform(area, transform))
-        seq, probability = upstream_defs(source / 'Adaptive_Halton.py', 'halton_sequence',
-                                         'density_probability')
-        xmin, ymin, xmax, ymax = area.bounds
-        cap = samples * 15
-        points_grid = np.column_stack((xmin + seq(cap, 2) * (xmax - xmin),
-                                      ymin + seq(cap, 3) * (ymax - ymin)))
-        cells = np.floor(points_grid).astype(int)
-        rng = np.random.RandomState(seed)
-        samples_grid = []
-        for point, (col, row) in zip(points_grid, cells):
-            if allowed[row, col] and rng.rand() < probability(
-                    clear[row, col], radius, radius + .2, .5, .2):
-                samples_grid.append(point)
-                if len(samples_grid) == samples:
-                    break
+        if source is None:
+            from portable_graph import sample_cells
+            samples_grid = sample_cells(allowed, area.bounds, samples, seed)
+        else:
+            seq, probability = upstream_defs(source / 'Adaptive_Halton.py', 'halton_sequence',
+                                             'density_probability')
+            xmin, ymin, xmax, ymax = area.bounds
+            cap = samples * 15
+            points_grid = np.column_stack((xmin + seq(cap, 2) * (xmax - xmin),
+                                          ymin + seq(cap, 3) * (ymax - ymin)))
+            cells = np.floor(points_grid).astype(int)
+            rng = np.random.RandomState(seed)
+            samples_grid = []
+            for point, (col, row) in zip(points_grid, cells):
+                if allowed[row, col] and rng.rand() < probability(
+                        clear[row, col], radius, radius + .2, .5, .2):
+                    samples_grid.append(point)
+                    if len(samples_grid) == samples:
+                        break
         if len(samples_grid) != samples:
             raise ValueError('Insufficient collision-free sample points')
         points = np.asarray(samples_grid) * resolution @ rotation.T + offset
