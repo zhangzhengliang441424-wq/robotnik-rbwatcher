@@ -29,6 +29,7 @@
 | `OATH-7a` | 障碍设备区展示场景与对照 | 变电站变压器间隔 10 点跨障夹具、离线与 Gazebo 四模式实测及对比图 | `DONE` | 协同收口（Antigravity 接管完结 + Review #006 PASS） | 无（已释放） | [AI_HANDOFF.md · 交接 #013](AI_HANDOFF.md) |
 | `OATH-7b` | RViz 分簇包络与首轮对照升级 | 修复 2 点巨圆/偏角中心，改为圆角胶囊/外扩凸包并叠加首轮分簇半透明外框 | `DONE` | 协同收口（Antigravity 接管完结 + Review #006 PASS） | 无（已释放） | [AI_HANDOFF.md · 交接 #013](AI_HANDOFF.md) |
 | `OATH-8` | 地图坐标系对齐与跨障重标定 | 修复 `fleet` 模式 `demo_map.yaml` 原点 `(-19,+6)` 错位，对齐 RViz 与 Gazebo 真机位置并重验 8/10/11 任务 | `DONE` | 协同收口（Review #007 PASS） | 无（已释放） | [AI_HANDOFF.md · 交接 #014](AI_HANDOFF.md) |
+| `LAB-1` | 通用算法验证平台 | 可选执行方式、可配置车机、计算预算、回归 | `IN_REVIEW` | Codex | 无（已释放） | [复核记录](results/lab-1/) |
 | `OATH-9` | 空地协同与复现性 | PX4 多旋翼接入、干净环境复现、分级验证 | `IN_REVIEW` | Codex | 无（已释放） | `OATH-8` |
 | `T0` | 早期基线梳理 | 全局项目架构梳理、功能现状核查与建立 `docs/` 协作机制 | `DONE` | Antigravity | 无（已释放） | 无 |
 | `T1`–`T5` | （已归档让位于 OATH 主线） | 早期通用策略框架规划（相关需求已并入 `OATH-2b`–`OATH-5`） | `ARCHIVED` | — | 无 | `T0` |
@@ -125,3 +126,5 @@
 - **2026-12-08**：Codex 完成 `OATH-8`（双车 `fleet` 模式下 `demo_map.yaml` 原点 `(+19.0, -6.0)` 对齐至 `[-10.371, -66.367, 0.0]`、重建 `oath-station-roadmap-aligned`、平移 10 点障碍夹具/事件表/RViz 视野、新增 `OATH_RECORD_TRUTH=1` 与 `P05` 柜体停靠硬校验并重跑全套 8/10/11 任务演示与对照）；Antigravity 完成独立审计（审查报告 #007 `PASS`，全部 8 项独立与历史回归检查均零报错通过），提交交接 #016 并正式将 **`OATH-8` 标为 `DONE`**、释放全部文件锁。
 
 - **2026-12-20**　Codex 将 `OATH-9` 转入 `IN_REVIEW` 并释放文件锁。按项目负责人最新要求，独立无人机接入和验收不再启动 OATH。保留原有三组对照、批跑和本分支较早的验证记录。详见[交接 #017](AI_HANDOFF.md)、[飞行核验](PLATFORM_RESULTS.md#16-独立无人机接入)和 [PR #1](https://github.com/zhangzhengliang441424-wq/robotnik-rbwatcher/pull/1)。无实体飞行结论。
+
+- 2026-12-23　LAB-1 按项目负责人要求实施，开发和干净检出复测完成。文件锁已释放，保留 PR 审查流程。

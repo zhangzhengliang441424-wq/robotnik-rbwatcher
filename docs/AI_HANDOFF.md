@@ -503,3 +503,9 @@ OATH-6c 已提交并进入独立复核。算法恢复为 `9ceebd0`，AMCL 试验
 3. **复核飞控边界**　`practice/results/drone-sih-release` 用 PX4 SIH 验证遥测往返。`practice/results/drone-sih-cancel` 做了[取消与抢占反例](results/verification/drone-sih-cancel.json)。[独立测试日志](results/verification/drone-52e6de9.txt)覆盖 42 项检查及合成 MAVLink 串口。容器和环境问题、原始路径、执行结果与限制见[第 15、16 节](PLATFORM_RESULTS.md#15-在-32-gb-的-vfs-主机上重新构建)。
 4. **已有成果**　分支前期完成的[算法入口](ALGORITHM_GUIDE.md)、[任务与批次](EXPERIMENT_GUIDE.md)和[7 组调度归档](results/)继续保留。项目负责人调整优先级后，只进行独立无人机及传感器复测。调度归档不计入这次独立验证。
 5. **待复核**　建议从新的 Linux 检出运行 `drone setup --host`、`drone test --bench` 和三条 `drone check`，再按[运行说明](results/verification/)检查软件在环。Podman 与桌面窗口路径仍需另验。独立实机单点入口没有地面互锁。未经[现场验收](FIELD_CHECKLIST.md)不要用它指挥实体设备。台架、硬件在环、实飞和真实双车协同均未测试。
+
+### 交接 #018 · 2026-12-23 · LAB-1 算法实验平台第一阶段
+
+项目负责人指定在当前分支完成并复核。实现见 [平台使用说明](LAB_PLATFORM.md)，覆盖独立路网、车机互选、多车多机离线模型和统一决策预算。新增 [choice](../practice/experiments/choice.yaml) 和 [multi](../practice/experiments/multi.yaml) 两个入口，保留旧实验配置与现场互锁。
+
+从干净检出重测，按执行令牌、任务归属和证据摘要复查了[16 轮批次](results/lab-1/)。本次验证限离线模型、回归与历史回执。多机仿真不涉及多架 PX4 实例。文件锁已释放，LAB-1 转入 IN_REVIEW，未改动 OATH-9 的原有审查状态。
