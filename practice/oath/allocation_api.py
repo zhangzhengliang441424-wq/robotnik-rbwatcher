@@ -43,19 +43,54 @@ def cost_table(fleet, tasks, free):
     costs = {}
     for robot in free:
         model = fleet.models[robot.id]
-        first, legs = {}, {}
+        first, legs, reach = {}, {}, {}
         limit = model.limit(fleet.batch_size)
         for t in tasks:
             valid = fleet.eligible(robot, t)
-            first[t.id] = model.cost(robot, fleet.visit(robot.id, t).pickup)[1] if valid else None
+            first_visit = fleet.visit(robot.id, t)
+            first[t.id] = model.cost(robot, first_visit.pickup)[1] if valid else None
+            if model is fleet.ground:
+                if fleet.routing.get(t.kind, fleet.ground) is fleet.ground:
+                    duration = model.cost(robot, t.pickup)[1]
+                    reach[t.id] = duration if isfinite(duration) else None
+                else:
+                    reach[t.id] = None
+            else:
+                reach[t.id] = first[t.id]
             if valid and limit > 1:
                 legs[t.id] = {}
                 for other in tasks:
                     if other != t and fleet.eligible(robot, other):
-                        duration = model.leg_time(robot, t, other)
+                        other_visit = fleet.visit(robot.id, other)
+                        duration = model.leg_time(robot, first_visit, other_visit)
                         legs[t.id][other.id] = duration if isfinite(duration) else None
-        costs[robot.id] = dict(limit=limit, first_s=first, next_s=legs)
+        costs[robot.id] = dict(limit=limit, first_s=first, next_s=legs, reach_s=reach)
     return costs
+
+
+def planning_context(fleet, tasks, free):
+    """Public planning view for allocators without exposing live graph or fleet objects."""
+    ground_tasks = [t for t in tasks if fleet.routing.get(t.kind, fleet.ground) is fleet.ground]
+    distances = {}
+    for a in ground_tasks:
+        row = {}
+        for b in ground_tasks:
+            if a.id == b.id:
+                row[b.id] = 0.0
+            else:
+                d = fleet.graph.distance(a.pickup, b.pickup)
+                row[b.id] = d if isfinite(d) else None
+        distances[a.id] = row
+    online = [robot for name, robot in fleet.robots.items() if fleet.online[name]]
+    supply = {
+        label: sorted(robot.id for robot in online if fleet.eligible(robot, task))
+        for label, task in fleet.tasks.items()
+        if fleet.status[label] == 'pending'
+    }
+    return dict(eligible_tasks=[t.id for t in tasks],
+                costs=cost_table(fleet, tasks, free),
+                task_distances_m=distances,
+                pending_suppliers=supply)
 
 
 class ExternalAllocator(LocalModule):
@@ -69,7 +104,7 @@ class ExternalAllocator(LocalModule):
 
     def propose(self, fleet, tasks, free):
         state = self.snapshot()
-        state.update(eligible_tasks=[t.id for t in tasks], costs=cost_table(fleet, tasks, free))
+        state.update(planning_context(fleet, tasks, free))
         try:
             routes = self.request(state)
             with (self.directory / 'allocations.jsonl').open('a') as stream:

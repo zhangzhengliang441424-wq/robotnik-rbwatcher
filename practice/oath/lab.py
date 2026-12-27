@@ -8,12 +8,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from air.plan import FlightPlan
-from allocation_api import cost_table
+from allocation_api import planning_context
 from batch_plan import ARRIVALS, BACKENDS, LOCALIZATIONS, gazebo_options
 from demo import Replay
-from inspection import ALLOCATION_MODES
 from live import session_args, validate
 from model_air import ModelAircraft
+from policies import ALLOCATION_MODES, MODE_CHOICES, PLUGIN_ALIASES, resolve_allocator_mode
 from prepare_station import CACHE, ROOT
 from scenario import EXPERIMENTS, Scenario
 from session import Experiment
@@ -31,6 +31,8 @@ def output_name(command):
 def setup(args):
     scenario = Scenario.load(args.case)
     scenario.configure(args)
+    if args.command != 'inspect':
+        args.mode, args.allocator = resolve_allocator_mode(args.mode, getattr(args, 'allocator', None))
     args.upstream = args.upstream or Path(os.getenv('OATH_UPSTREAM', CACHE))
     args.out = args.out or output_name(args.command)
     validate(args)
@@ -110,7 +112,7 @@ def plan_only(args):
             raise ValueError('首轮没有处于就绪状态的可执行任务')
         tasks, free, _ = candidates
         view = run.algorithm_input()
-        view.update(eligible_tasks=[t.id for t in tasks], costs=cost_table(fleet, tasks, free))
+        view.update(planning_context(fleet, tasks, free))
         print('从当前位置到首项任务的预计移动时间，单位为秒。无人机计往返，横线表示无法接单。')
         print('下表展示平台代价。直线最近邻按直线距离排序，OATH 还会考虑分组和能力。')
         print('任务'.ljust(9), *(r.id.rjust(10) for r in free))
@@ -257,7 +259,7 @@ def parser_for_lab():
         if cmd == 'inspect':
             p.add_argument('--upstream', type=Path)
             p.add_argument('--seed', type=int, default=42)
-            p.set_defaults(out=None, mode='oath', nav_timeout=420., decision_timeout=5.)
+            p.set_defaults(out=None, mode='dijkstra_nearest', nav_timeout=420., decision_timeout=5.)
         else:
             session_args(p, required=False)
             p.add_argument('--backend', choices=BACKENDS, default='model',
@@ -270,7 +272,7 @@ def parser_for_lab():
     batch.add_argument('cases', nargs='*', help='一个或多个场景名，也可改用 --config')
     batch.add_argument('--config', type=Path, help='批次 YAML。命令行指定的种子、算法、后端和派单上限优先')
     batch.add_argument('--dry-run', action='store_true', help='预览轮数与实验条件，不启动执行器')
-    batch.add_argument('--modes', nargs='+', choices=ALLOCATION_MODES)
+    batch.add_argument('--modes', nargs='+', choices=MODE_CHOICES)
     batch.add_argument('--allocator', action='append', default=[], help='可多次添加独立算法')
     batch.add_argument('--seeds', nargs='+', type=int)
     batch.add_argument('--max-batch', type=int, help='覆盖每轮每车任务上限，默认读取各场景 YAML')
@@ -278,7 +280,8 @@ def parser_for_lab():
     batch.add_argument('--target', help=target_help)
     batch.add_argument('--out', type=Path)
     batch.add_argument('--upstream', type=Path)
-    batch.add_argument('--decision-timeout', type=float, default=5.)
+    batch.add_argument('--decision-timeout', type=float, default=5.,
+                       help='单轮分配墙钟预算（秒）；离线模型可设为 0 关闭')
     batch.add_argument('--backend', choices=BACKENDS)
     batch.add_argument('--localization', choices=LOCALIZATIONS, help=localization_help)
     batch.add_argument('--arrival', choices=ARRIVALS, help=arrival_help)
@@ -290,9 +293,10 @@ def parser_for_lab():
     archive = sub.add_parser('archive', help='把本轮配置、代码快照和采样证据保存到可移动目录')
     archive.add_argument('folder', type=Path)
     archive.add_argument('--out', type=Path, required=True)
-    check = sub.add_parser('check', help='核验单轮任务、令牌和证据')
+    check = sub.add_parser('check', help='核验单轮任务、令牌和证据（默认只读）')
     check.add_argument('folder', type=Path)
     check.add_argument('--expect', nargs='+', help='核对完整任务编号，包括预期由算法追加的任务')
+    check.add_argument('--write', action='store_true', help='同时写出或更新 audit.json 与 checked-tasks.csv')
     compare = sub.add_parser('compare', help='核验并比较已有的同条件实验')
     compare.add_argument('runs', type=Path, nargs='+')
     compare.add_argument('--out', type=Path)
@@ -304,6 +308,8 @@ def main():
     if args.command == 'list':
         print('场景', ', '.join(p.stem for p in sorted(EXPERIMENTS.glob('*.yaml'))))
         print('内置分配算法', ', '.join(ALLOCATION_MODES))
+        print('可选插件算法', ', '.join(p.name for p in sorted((ROOT / 'practice/algorithms').glob('*.py'))))
+        print('兼容别名（映射到外部分配器）', ', '.join(PLUGIN_ALIASES))
         print('独立分配算法示例', MATCHING)
         print('三算法批次示例', EXPERIMENTS / 'batches/three.yaml')
     elif args.command == 'inspect':
@@ -323,7 +329,7 @@ def main():
         print('已核验并归档', archive(args.folder, args.out))
     elif args.command == 'check':
         from check_live import audit
-        print(json.dumps(audit(args.folder, expected=args.expect), indent=2, ensure_ascii=False))
+        print(json.dumps(audit(args.folder, expected=args.expect, write=args.write), indent=2, ensure_ascii=False))
     elif args.command == 'batch':
         from comparison import batch
         batch(args, execute, output_name('batch'))

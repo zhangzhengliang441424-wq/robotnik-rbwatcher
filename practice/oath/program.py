@@ -5,6 +5,7 @@ import json
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
 from hashlib import sha256
@@ -13,8 +14,41 @@ from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[2]
 PROGRAMS = ROOT / '.run/programs'
-PACKET = 128 * 1024
+MAX_INPUT = 16 * 1024 * 1024
+MAX_OUTPUT = 1 * 1024 * 1024
+_HEADER = struct.Struct('>I')
 API_VERSION = 1
+
+
+def _send_frame(sock, payload):
+    sock.sendall(_HEADER.pack(len(payload)) + payload)
+
+
+def _recv_exact(sock, size):
+    data = bytearray()
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            if not data:
+                return b''
+            raise EOFError('Truncated frame')
+        data.extend(chunk)
+    return bytes(data)
+
+
+def _recv_frame(sock, max_size):
+    header = _recv_exact(sock, _HEADER.size)
+    if not header:
+        return b''
+    (length,) = _HEADER.unpack(header)
+    if length > max_size:
+        raise ValueError(f'Frame exceeds limit ({length} > {max_size} bytes)')
+    if length == 0:
+        return b''
+    payload = _recv_exact(sock, length)
+    if len(payload) < length:
+        raise EOFError('Truncated frame payload')
+    return payload
 
 
 def source_bytes(path, entry=None):
@@ -76,13 +110,13 @@ def worker(fd, path, digest, entry):
         callback = scope[entry]
         if not callable(callback):
             raise TypeError(f'Invalid entry point {entry}')
-        channel.sendall(b'ready')
-        while packet := channel.recv(PACKET):
+        _send_frame(channel, b'ready')
+        while packet := _recv_frame(channel, MAX_INPUT):
             answer = callback(json.loads(packet))
             data = json.dumps(answer, allow_nan=False).encode()
-            if len(data) > 8192:
-                raise ValueError('Program output exceeds 8 KiB')
-            channel.sendall(data)
+            if len(data) > MAX_OUTPUT:
+                raise ValueError(f'Program output exceeds {MAX_OUTPUT} bytes')
+            _send_frame(channel, data)
 
 
 class LocalModule:
@@ -96,8 +130,8 @@ class LocalModule:
         with path.open('xb') as stream:
             stream.write(code)
         path.chmod(0o444)
-        self.sock, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-        self.sock.setblocking(False)
+        self.sock, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._rx_buf = bytearray()
         with child, (directory / f'{self.filename}.log').open('xb') as log:
             self.proc = subprocess.Popen(
                 [sys.executable, '-I', '-u', __file__, '_worker', str(child.fileno()), str(path.resolve()),
@@ -110,7 +144,7 @@ class LocalModule:
         self.error = ''
         try:
             self.sock.settimeout(30.)
-            if self.sock.recv(32) != b'ready':
+            if _recv_frame(self.sock, 64) != b'ready':
                 raise ValueError(f'Failed to load {self.entry}(). See {self.filename}.log')
             self.sock.setblocking(False)
         except BaseException:
@@ -136,11 +170,24 @@ class LocalModule:
         """Bounded synchronous inference for allocation or reproducible virtual time."""
         from decision_budget import remaining
         packet = json.dumps(snapshot, allow_nan=False).encode()
-        if len(packet) > PACKET:
-            raise ValueError('Algorithm input exceeds 128 KiB')
-        self.sock.settimeout(min(self.timeout, remaining(self.timeout)))
-        self.sock.send(packet)
-        response = self.sock.recv(8193)
+        if len(packet) > MAX_INPUT:
+            raise ValueError(f'Algorithm input exceeds {MAX_INPUT} bytes')
+        default = None if (self.timeout is None or self.timeout <= 0) else self.timeout
+        limit = remaining(default)
+        if default is None:
+            effective = limit
+        elif limit is None:
+            effective = default
+        else:
+            effective = min(default, limit)
+        try:
+            self.sock.settimeout(effective)
+            _send_frame(self.sock, packet)
+            response = _recv_frame(self.sock, MAX_OUTPUT)
+        except EOFError as exc:
+            raise RuntimeError(f'Program disconnected. See {self.filename}.log') from exc
+        finally:
+            self.sock.setblocking(False)
         if not response:
             raise RuntimeError(f'Program disconnected. See {self.filename}.log')
         self.count += 1
@@ -167,23 +214,39 @@ class Program(LocalModule):
             raise RuntimeError('Algorithm exited. Inspect algorithm.log')
         if self.pending:
             sent, original = self.pending
-            if now - sent > self.timeout:
+            if self.timeout and self.timeout > 0 and now - sent > self.timeout:
                 raise TimeoutError('Decision timed out')
             try:
-                response = self.sock.recv(8193)
+                while True:
+                    chunk = self.sock.recv(65536)
+                    if not chunk:
+                        raise RuntimeError('Algorithm disconnected. Inspect algorithm.log')
+                    self._rx_buf.extend(chunk)
             except BlockingIOError:
+                pass
+            if len(self._rx_buf) < _HEADER.size:
                 return
-            if not response:
-                raise RuntimeError('Algorithm disconnected. Inspect algorithm.log')
+            (frame_len,) = _HEADER.unpack_from(self._rx_buf, 0)
+            if frame_len > MAX_OUTPUT:
+                raise ValueError(f'Program output exceeds {MAX_OUTPUT} bytes')
+            total = _HEADER.size + frame_len
+            if len(self._rx_buf) < total:
+                return
+            response = bytes(self._rx_buf[_HEADER.size:total])
+            del self._rx_buf[:total]
             self.pending = None
             self.count += 1
             if enabled and revision == original:
                 return proposal(json.loads(response))
         if enabled and now >= self.next_run:
             packet = json.dumps(snapshot(), allow_nan=False).encode()
-            if len(packet) > PACKET:
-                raise ValueError('Algorithm input exceeds 128 KiB')
-            self.sock.send(packet)
+            if len(packet) > MAX_INPUT:
+                raise ValueError(f'Algorithm input exceeds {MAX_INPUT} bytes')
+            try:
+                self.sock.settimeout(self.timeout if (self.timeout and self.timeout > 0) else 5.)
+                _send_frame(self.sock, packet)
+            finally:
+                self.sock.setblocking(False)
             self.pending = (now, revision)
             self.next_run = now + .5
 

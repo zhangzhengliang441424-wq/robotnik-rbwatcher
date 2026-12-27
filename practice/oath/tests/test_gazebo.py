@@ -83,8 +83,14 @@ class WorkshopTests(unittest.TestCase):
             self.assertEqual(plan and plan.profile, 'gazebo' if name == 'air-ground' else None)
             command = bridge_command(args, 'trial', plan)
             self.assertEqual(command[2], expected)
-            for key, value in (('--seed', '57'), ('--max-batch', '2'), ('--mode', 'oath_scarcity')):
+            for key, value in (('--seed', '57'), ('--max-batch', '2')):
                 self.assertEqual(command[command.index(key) + 1], value)
+            self.assertIn('--allocator', command)
+            self.assertTrue(command[command.index('--allocator') + 1].endswith('practice/algorithms/oath_scarcity.py'))
+        args = parser_for_lab().parse_args(['run', 'ground', '--backend', 'gazebo', '--mode', 'dijkstra_nearest'])
+        _, plan = setup(args)
+        command = bridge_command(args, 'trial', plan)
+        self.assertEqual(command[command.index('--mode') + 1], 'dijkstra_nearest')
 
     def test_ground_localization_requires_matching_simulation_before_start(self):
         args = parser_for_lab().parse_args(['run', 'ground', '--localization', 'amcl'])

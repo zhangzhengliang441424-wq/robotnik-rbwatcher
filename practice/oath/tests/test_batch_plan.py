@@ -21,10 +21,34 @@ class BatchPlanTests(unittest.TestCase):
 
     def test_file_and_old_flags_describe_the_same_12_trials(self):
         plan = BatchPlan.load(self.args('--config', EXAMPLE))
-        original = BatchPlan.load(self.args('ground', 'air-ground', '--seeds', 42, 43))
-        self.assertEqual(plan, original)
+        oath_plugin = EXPERIMENTS.parent / 'algorithms/oath.py'
+        explicit = BatchPlan.load(self.args('ground', 'air-ground', '--modes', 'euclid_nearest', 'dijkstra_nearest',
+                                            '--allocator', oath_plugin, '--seeds', 42, 43))
+        self.assertEqual(plan, explicit)
         self.assertEqual(plan.describe()['trials'], 12)
+        self.assertEqual(plan.describe()['decision_timeout_s'], 5.)
+        self.assertEqual(len(plan.describe()['software']['code_sha256']), 64)
         self.assertEqual(BatchPlan.load(self.args('ground')).seeds, (42,))
+        self.assertEqual([m[0] for m in BatchPlan.load(self.args('ground')).methods],
+                         ['euclid_nearest', 'dijkstra_nearest'])
+
+    def test_allocator_only_batch_does_not_inject_baseline_modes(self):
+        with TemporaryDirectory() as path:
+            a = Path(path) / 'a.py'
+            b = Path(path) / 'b.py'
+            a.write_text('def allocate(snapshot): return {}\n')
+            b.write_text('def allocate(snapshot): return {"robot": []}\n')
+            plan = BatchPlan.load(self.args('choice', '--allocator', a, '--allocator', b))
+            self.assertEqual([m[0] for m in plan.methods], ['external', 'external'])
+            self.assertEqual(plan.describe()['trials'], 2)
+
+    def test_zero_decision_timeout_allowed_only_on_model_backend(self):
+        plan = BatchPlan.load(self.args('choice', '--decision-timeout', '0'))
+        self.assertEqual(plan.decision_timeout, 0.)
+        self.assertEqual(plan.describe()['decision_timeout_s'], 0.)
+        for backend in ('sitl', 'gazebo'):
+            with self.subTest(backend=backend), self.assertRaises(ValueError):
+                BatchPlan.load(self.args('air-ground', '--backend', backend, '--decision-timeout', '0'))
 
     def test_outage_experiment_changes_only_vehicle_availability(self):
         plan = BatchPlan.load(self.args('--config', EXPERIMENTS / 'batches/outage.yaml'))

@@ -46,7 +46,7 @@ class Scenario:
     horizon: float
     shared_goal: SharedGoal | None = None
     aircraft: tuple = ()
-    roadmap: str = 'upstream'
+    roadmap: str = 'native'
     alternatives: tuple = ()
 
     @classmethod
@@ -63,7 +63,7 @@ class Scenario:
         if (not isinstance(aircraft, list) or bool(aircraft) != bool(cfg['air'])
                 or len({identifier(k) for k in aircraft}) != len(aircraft)):
             raise ValueError('Expected distinct aircraft IDs and a matching air plan')
-        roadmap = cfg.get('roadmap', 'upstream')
+        roadmap = cfg.get('roadmap', 'native')
         if roadmap not in ('upstream', 'native'):
             raise ValueError('Expected roadmap: native or upstream')
         alternatives = data.get('alternatives', {})

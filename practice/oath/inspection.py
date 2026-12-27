@@ -9,15 +9,13 @@ from decision_budget import decision_budget
 from allocation_api import AllocationError, validate_routes
 from policies import ALLOCATION_MODES as ALLOCATION_MODES
 from policies import BASELINE_MODES as BASELINE_MODES
-from policies import CLUSTER_MODES as CLUSTER_MODES
-from policies import SCARCITY_BID_FACTOR as SCARCITY_BID_FACTOR
 from routing import PRIORITY, GroundRouting, compatible
 from routing import inspection_route as inspection_route
 
 
 class InspectionFleet:
     """Single-owner event processor. A lease stays held until terminal execution feedback."""
-    def __init__(self, graph, robots, tasks, upstream_node, batch_size=1, mode='oath', *, routing=None):
+    def __init__(self, graph, robots, tasks, upstream_node=None, batch_size=1, mode='dijkstra_nearest', *, routing=None):
         self.graph = graph
         robots = list(robots)
         self.robots = {robot.id: robot for robot in robots}
@@ -49,7 +47,6 @@ class InspectionFleet:
         if mode not in ALLOCATION_MODES:
             raise ValueError('Unknown allocation mode')
         self.mode = mode
-        self.upstream_node = upstream_node
         self.allocator = policies
         self.paused = True
         self.round = 0
@@ -109,6 +106,8 @@ class InspectionFleet:
         if not self.reachable(robot, task):
             return False
         failures = self.failed_robots[task.id]
+        if self.models[robot.id].attempt_limit <= 1 and robot.id in failures:
+            return False
         return robot.id not in failures or not any(
             self.online[name] and name not in failures and self.reachable(other, task)
             for name, other in self.robots.items())
@@ -182,10 +181,6 @@ class InspectionFleet:
                            decision_s=duration, budget_s=self.decision_timeout)
         self.events.append(dict(event='allocation', **self.latest))
 
-    def cluster_and_bid(self, tasks, free):
-        """Compatibility entry point for the independent obstacle review."""
-        return policies.cluster_and_bid(self, tasks, free)
-
     def next_job(self, name):
         if self.paused or not self.online[name] or name in self.active or not self.queues[name]:
             return None
@@ -214,11 +209,20 @@ class InspectionFleet:
             else:
                 self.attempts[label] += 1
                 self.failed_robots[label].add(name)
-                if not any(compatible(r, self.visit(r.id, self.tasks[label])) and r.id not in self.failed_robots[label]
-                           for r in self.robots.values()):
-                    self.failed_robots[label].clear()
-                limit = self.models[name].attempt_limit
-                self.status[label] = 'failed' if self.attempts[label] >= limit else 'pending'
+                compatible_robots = [r for r in self.robots.values()
+                                     if compatible(r, self.visit(r.id, self.tasks[label]))]
+                if not any(r.id not in self.failed_robots[label] for r in compatible_robots):
+                    self.failed_robots[label] = {
+                        r for r in self.failed_robots[label]
+                        if self.models[r].attempt_limit <= 1
+                    }
+                limit = max((self.models[r.id].attempt_limit for r in compatible_robots),
+                            default=self.models[name].attempt_limit)
+                still_possible = any(
+                    not (self.models[r.id].attempt_limit <= 1 and r.id in self.failed_robots[label])
+                    for r in compatible_robots
+                )
+                self.status[label] = 'failed' if self.attempts[label] >= limit or not still_possible else 'pending'
         self.events.append(dict(event=outcome, robot=name, task=label, token=token, evidence=evidence,
                                 reason=reason, sha256=digest))
         return True

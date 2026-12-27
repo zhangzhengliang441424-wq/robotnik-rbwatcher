@@ -4,7 +4,6 @@ from math import dist, inf, isfinite
 import numpy as np
 from decision_budget import remaining
 from scipy.optimize import Bounds, LinearConstraint, milp
-from sklearn.cluster import AgglomerativeClustering
 
 PRIORITY = {'low': 1, 'normal': 2, 'high': 4}
 
@@ -66,9 +65,13 @@ def inspection_route(robot, tasks, distance, cap, *, start_distance=None):
     benefit = np.array([0] * chosen + weights + [0] * n)
 
     def optimize(objective):
+        options = {'mip_rel_gap': 0.0}
+        limit = remaining(None)
+        if limit is not None:
+            options['time_limit'] = limit
         answer = milp(objective, integrality=integrality,
                       bounds=bounds, constraints=LinearConstraint(rows, lower, upper),
-                      options={'mip_rel_gap': 0.0, 'time_limit': remaining(10.)})
+                      options=options)
         if answer.status == 1:
             raise TimeoutError(f'Inspection MILP timed out: {answer.message}')
         if not answer.success:
@@ -120,28 +123,6 @@ class GroundRouting:
         return inspection_route(robot, tasks, self.graph.distance, cap,
                                 start_distance=self.graph.robot_distance)
 
-    def groups(self, tasks, fleet_size, available, scarcity):
-        # Partition before clustering so infinity never reaches sklearn.
-        remaining = tasks[:]
-        groups = []
-        count = max(4, fleet_size + 1)
-        while remaining:
-            root = remaining[0]
-            component = [task for task in remaining if (not scarcity or task.kind == root.kind)
-                         and isfinite(self.graph.distance(root.pickup, task.pickup))]
-            if not component:
-                raise RuntimeError('Reachable task has no roadmap connection')
-            included = {task.id for task in component}
-            remaining = [task for task in remaining if task.id not in included]
-            matrix = np.asarray([[self.graph.distance(a.pickup, b.pickup) for b in component]
-                                 for a in component])
-            k = min(len(component), max(available, round(count * len(component) / len(tasks))))
-            labels = (AgglomerativeClustering(n_clusters=k, metric='precomputed', linkage='average')
-                      .fit_predict(matrix) if len(component) > 1 else [0])
-            groups.extend([[task for task, t in zip(component, labels) if t == index]
-                           for index in range(k)])
-        return groups
-
 
 class SortieRouting:
     """One named view per lease. No snapping to ground vertices or ground heatmap."""
@@ -175,6 +156,3 @@ class SortieRouting:
         if len(tasks) != 1:
             raise ValueError('One observation per sortie')
         return [tasks[0].id], self.plan.estimate(tasks[0].pickup)
-
-    def groups(self, tasks, fleet_size, available, scarcity):
-        return [[task] for task in tasks]

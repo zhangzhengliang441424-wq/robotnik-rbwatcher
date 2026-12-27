@@ -6,7 +6,7 @@ import numpy as np
 import yaml
 from air.plan import AERIAL, AIRCRAFT, identifier, number, pair
 from core import Robot, Task
-from inspection import CLUSTER_MODES, InspectionFleet
+from inspection import InspectionFleet
 from prepare_station import PACKAGE, ROOT, verify_sources
 from routing import SortieRouting
 from station_roadmap import StationRoadmap
@@ -58,14 +58,10 @@ def load_robots(path, air):
 
 def make_fleet(args, plan=None):
     scenario = getattr(args, 'scenario', None)
-    native = scenario and scenario.roadmap == 'native'
+    native = (scenario.roadmap == 'native') if scenario else True
     if not native:
         verify_sources(args.upstream)
-    elif (getattr(args, 'command', None) != 'inspect' and args.mode in CLUSTER_MODES
-          and not getattr(args, 'allocator', None)):
-        from prepare_station import verify_auction
-        verify_auction(args.upstream)
-    source = args.upstream / PACKAGE
+    source = None if native else (args.upstream / PACKAGE)
     graph, robots, tasks, routing = None, [], [], {}
     if args.sites:
         robots = load_robots(args.station, plan is not None)
@@ -73,7 +69,7 @@ def make_fleet(args, plan=None):
         with np.load(args.map, allow_pickle=False) as snap:
             if 'frame' in snap and str(snap['frame']) != 'robot_map':
                 raise ValueError('Expected the aligned robot_map occupancy grid')
-            graph = StationRoadmap(None if native else source, snap['occupancy'], float(snap['resolution']),
+            graph = StationRoadmap(source, snap['occupancy'], float(snap['resolution']),
                                    snap['origin'], [t.pickup for t in tasks], .40, 2400,
                                    seed=args.seed)
     if plan:
@@ -81,8 +77,7 @@ def make_fleet(args, plan=None):
         names = scenario.aircraft if scenario else (AIRCRAFT,)
         robots.extend(Robot(name, plan.home, (0, 0, 1), capacity=1, speed=plan.speed)
                       for name in names)
-    fleet = InspectionFleet(graph, robots, tasks, source / 'nodes/taskassign_cluster_node.py',
-                            args.max_batch, args.mode, routing=routing)
+    fleet = InspectionFleet(graph, robots, tasks, None, args.max_batch, args.mode, routing=routing)
     if scenario:
         for label, site in scenario.alternatives:
             ground = fleet.tasks.get(label)

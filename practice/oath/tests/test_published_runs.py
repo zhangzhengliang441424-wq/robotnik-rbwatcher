@@ -28,7 +28,7 @@ class PublishedRuns(unittest.TestCase):
                 self.assertTrue((folder / 'archive.json').is_file())
                 actual = audit(folder, expected=labels, require_concurrent=True, write=False)
                 saved = json.loads((folder / 'audit.json').read_text())
-                for key in ('source', 'tasks', 'completed', 'event_counts', 'concurrent_dispatches'):
+                for key in ('source', 'tasks', 'completed', 'event_counts', 'concurrent_dispatches', 'flights'):
                     self.assertEqual(actual[key], saved[key])
                 self.assertEqual(actual['completed'], len(labels))
                 self.assertEqual(actual['event_counts'].get('interrupted', 0), int(name == 'gazebo-dynamic'))

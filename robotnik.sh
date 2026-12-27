@@ -596,7 +596,11 @@ case ${1:-help} in
             [[ $# -le 2 ]] || { echo '一次只选一个准备环境。' >&2; exit 2; }
             mkdir -p "$root/.run"
             [[ -x "$drone_python" ]] || python3 -m venv "$root/.run/drone-env"
-            "$drone_python" -m pip install -r "$root/practice/drone/requirements.txt"
+            pip_args=(-r "$root/practice/drone/requirements.txt")
+            if "$drone_python" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)'; then
+                pip_args+=(-c "$root/docs/results/verification/constraints-py312.txt")
+            fi
+            "$drone_python" -m pip install "${pip_args[@]}"
             case "${2:-}" in
                 --host) exit 0 ;;
                 --sitl) exec bash "$root/practice/drone/setup_sitl.sh" ;;
@@ -615,6 +619,7 @@ case ${1:-help} in
     lab|air-demo|air-status|air-field|algorithm|oath-test)
         host_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
         [[ -x "$host_python" ]] || { echo '请先运行 bash robotnik.sh oath-setup。' >&2; exit 1; }
+        export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}" OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
         exec "$host_python" "$root/practice/oath/cli.py" "$@" ;;
     oath-setup)
         if [[ "${2:-}" == --gazebo && $# == 2 ]]; then
@@ -807,8 +812,8 @@ case ${1:-help} in
     help|-h|--help)
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
-        echo "oath-setup [--map-only|--sitl|--gazebo] 准备巡检环境，可选编译 PX4 独立仿真或共用场景仿真"
-        echo "lab list | inspect | plan | run | trace | check | archive | compare | batch  分步学习与批量对照"
+        echo "oath-setup [--map-only|--with-oath-upstream|--sitl|--gazebo] 准备巡检环境（默认仅离线地图，无需 OATH 上游），可选编译 PX4"
+        echo "lab list | inspect | plan | run | trace | check | archive | compare | batch  分步学习与批量对照（OATH 作为 practice/algorithms/ 可选插件）"
         echo "drone 独立 PX4 无人机 | drone setup 准备 | drone start 启动 | drone status 状态 | drone fly N08 仿真飞行"
         echo "oath-test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | oath-air 独立飞控 | oath-gz 变电站双车与 PX4 共用物理场景"
         echo "algorithm install 文件.py / algorithm list 安装或列出伴随计算机程序"

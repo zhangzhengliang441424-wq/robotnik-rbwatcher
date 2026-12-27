@@ -12,6 +12,7 @@
   "flights": [
     {
       "task": "A08",
+      "robot": "uav_1",
       "profile": "gazebo",
       "site": "N08",
       "planned_m": 30.700367808317072,

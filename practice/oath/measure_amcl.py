@@ -17,7 +17,7 @@ from run_gazebo_mode import (
 )
 from summarize_gazebo_bench import summarize_mode
 from gazebo.localization import ROBOTS, summarize_localization, write_attempt_positions
-from inspection import ALLOCATION_MODES
+from policies import MODE_CHOICES
 
 TERMINAL = {'completed', 'failed', 'blocked', 'impossible'}
 
@@ -198,7 +198,7 @@ def main():
     display = parser.add_mutually_exclusive_group()
     display.add_argument('--demo', action='store_true', help='Open the live OATH inspection map using truth TF')
     display.add_argument('--headless', action='store_true', help='Run AMCL without Gazebo GUI or RViz')
-    parser.add_argument('--mode', choices=ALLOCATION_MODES, default='oath')
+    parser.add_argument('--mode', choices=MODE_CHOICES, default='oath')
     parser.add_argument('--sites', type=Path, default=Path(os.getenv('OATH_SITES', DEFAULT_SITES)))
     parser.add_argument('--map', type=Path, default=Path(os.getenv('OATH_MAP', DEFAULT_MAP)))
     parser.add_argument('--out', type=Path, required=True)

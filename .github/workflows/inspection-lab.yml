@@ -21,12 +21,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: bash robotnik.sh oath-setup --map-only
-      - name: Test external policies without the reference checkout
-        run: |
-          bash robotnik.sh lab batch choice multi --modes dijkstra_nearest \
-            --allocator practice/algorithms/air_first.py --seeds 42
       - run: bash robotnik.sh oath-setup
+      - name: Test external policies including standalone OATH plugin without upstream checkout
+        run: |
+          bash robotnik.sh lab batch choice multi \
+            --allocator practice/algorithms/oath.py \
+            --allocator practice/algorithms/air_first.py --seeds 42
       - run: bash robotnik.sh oath-test
       - name: Check drone mounts, camera formats and flight interfaces
         run: |
