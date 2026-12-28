@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "upstream": "e92537df9adab63200cdb9e55116c73e2df90c23",
+  "source": "ros",
+  "scenario": "air-ground",
+  "mode": "oath",
+  "max_batch": 1,
+  "hashes": {
+    "map": "336547b578f05a90f77d10b27b24ae744dd5a28fa7c784869e9159f1c8f94b86",
+    "station": "495fd5a0c268a2c97e1317d56104b7772365be9af83edbaf5d4e507fcff77373",
+    "sites": "cc1b8f6a35191621756fa09caff81735d50febc0fbcdea981265bae3b3b133d7",
+    "air_plan": "cfabc14b8ddfe57323c33b2a35a7ec6a28a82e64be0c8f9972fd1367bc66baf4",
+    "scenario": "900ba4681b4a420c906b6d5e440f6007a992b6965d407d7dd39ab1bd99401697",
+    "scene": "4b6b7a26569b78aa4389e7608ba5d98cb46f54124c8e54652abb67fe091ed160"
+  },
+  "seed": 42,
+  "allocator_sha256": null,
+  "program_sha256": null,
+  "flight": "gazebo"
+}

@@ -1,0 +1,13 @@
+{
+  "models_commit": "e05f4312d3f28aa621157610584a4870406cb6d3",
+  "profile": "gazebo",
+  "px4_commit": "54f0455ffcd755534539a7cf33a09a20bf71d29d",
+  "sha256": {
+    "bin/px4": "75c1cd0dfd65f867e04ed0a2792796674ef5edbdb17a56bcc70d874f9ff01059",
+    "etc/init.d-posix/airframes/4014_gz_x500_mono_cam_down": "8bb8c14c642674c51d09d594bfd5728b3bdaabd4b64eb0fb0b38a13782839158",
+    "models/mono_cam/model.sdf": "58f1077f3171497bf19631fbb4297a8ae02e14070c0c4e401c667a4c210ad6b2",
+    "models/x500/model.sdf": "76d8668c9c1a10348f9b7011d892203f319e5051dc8c0eb06c62e52db8e6714e",
+    "models/x500_base/model.sdf": "d97e53de8c50f167b0b3a4f86dc21413236387f7b72cb817549362b63534e83c",
+    "models/x500_mono_cam_down/model.sdf": "1b9541b75cf53e511f8eac11670ea01dfccb08aa90074062c6f65d65c1f36178"
+  }
+}

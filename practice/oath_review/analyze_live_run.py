@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from io import StringIO
 import csv
 import json
 from math import hypot
@@ -41,9 +42,9 @@ def audit_run(run_dir: Path, repo_root: Path) -> dict[str, Any]:
     sim_seconds_reported = float(status.get("metrics", {}).get("sim_seconds", 0.0))
     # Infer execution window [started_sim, finished_sim] if terminal
     exec_events = [e for e in events if e.get("event") in ("executing", "succeeded", "failed", "interrupted")]
-    max_ev_sim = max((float(e["sim_s"]) for e in events), default=0.0)
+    max_ev_sim = max((float(e['sim_s'] or 0.) for e in exec_events), default=0.0)
     # Use trajectory final sim_s or max event sim_s
-    with traj_path.open(newline="", encoding="utf-8") as stream:
+    with (traj_path.open(newline="", encoding="utf-8") if traj_path.exists() else StringIO()) as stream:
         reader = csv.DictReader(stream)
         for row in reader:
             traj_rows += 1
@@ -56,7 +57,7 @@ def audit_run(run_dir: Path, repo_root: Path) -> dict[str, Any]:
     finished_sim = max_ev_sim if (terminal and events) else (last_sim_s or max_ev_sim)
     started_sim = finished_sim - sim_seconds_reported if sim_seconds_reported > 0 else (first_sim_s or 0.0)
 
-    with traj_path.open(newline="", encoding="utf-8") as stream:
+    with (traj_path.open(newline="", encoding="utf-8") if traj_path.exists() else StringIO()) as stream:
         for row in csv.DictReader(stream):
             sim_s = float(row["sim_s"])
             if sim_s < started_sim - 1e-6 or sim_s > finished_sim + 1e-6:
@@ -71,7 +72,7 @@ def audit_run(run_dir: Path, repo_root: Path) -> dict[str, Any]:
     alloc_events = [e for e in events if e.get("event") == "allocation"]
     alloc_ms = [float(e.get("duration_s", 0.0)) * 1000.0 for e in alloc_events]
     succeeded_events = [e for e in events if e.get("event") == "succeeded"]
-    added_at = {e["task"]: float(e["sim_s"]) for e in events if e.get("event") == "added"}
+    added_at = {e["task"]: max(started_sim, float(e["sim_s"] or 0.)) for e in events if e.get("event") == "added"}
     exec_first: dict[str, float] = {}
     for e in exec_events:
         if e.get("event") == "executing":
@@ -81,6 +82,8 @@ def audit_run(run_dir: Path, repo_root: Path) -> dict[str, Any]:
     for e in succeeded_events:
         ev_raw = e.get("evidence", "")
         mapped = map_container_evidence_path(ev_raw, repo_root)
+        if mapped is not None and not mapped.is_absolute():
+            mapped = run_dir / mapped
         exists = mapped is not None and mapped.is_file()
         size_bytes = mapped.stat().st_size if exists and mapped is not None else 0
         evidence_checks.append(

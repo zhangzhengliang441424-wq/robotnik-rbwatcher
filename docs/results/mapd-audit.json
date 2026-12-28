@@ -1,0 +1,433 @@
+[
+  {
+    "case": "Case 1: Normal Heterogeneous Task Assignment",
+    "status": "PASS",
+    "details": {
+      "official-paper": {
+        "passed": true,
+        "roadmap": {
+          "points": 1033,
+          "edges": 2586,
+          "intersecting_edges": 0,
+          "length_mismatches": 0,
+          "finite_ok": true,
+          "symmetry_ok": true,
+          "diag_zero_ok": true,
+          "triangle_violations": 0,
+          "shortcut_violations": 0,
+          "detour_pair_count": 325,
+          "sample_detours": [
+            {
+              "pair": [
+                "bb",
+                "db"
+              ],
+              "euclid": 2.5,
+              "dijkstra": 4.063
+            },
+            {
+              "pair": [
+                "bb",
+                "eb"
+              ],
+              "euclid": 7.106,
+              "dijkstra": 8.669
+            },
+            {
+              "pair": [
+                "bb",
+                "gb"
+              ],
+              "euclid": 2.5,
+              "dijkstra": 4.646
+            },
+            {
+              "pair": [
+                "bb",
+                "bc"
+              ],
+              "euclid": 9.5,
+              "dijkstra": 16.892
+            },
+            {
+              "pair": [
+                "bb",
+                "dc"
+              ],
+              "euclid": 12.0,
+              "dijkstra": 18.106
+            }
+          ]
+        },
+        "allocation": {
+          "bid_rows": 95,
+          "psi_errors": 0,
+          "gamma_errors": 0,
+          "score_errors": 0,
+          "assignment_batches": 16,
+          "rounds": 16,
+          "async_single_bidder_rounds": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "capability_violations": 0,
+          "precedence_violations": 0,
+          "capacity_violations": 0,
+          "duplicate_pickups": 0,
+          "missing_tasks": [],
+          "extra_tasks": [],
+          "total_roadmap_distance": 325.1975,
+          "virtual_makespan": 110.9027,
+          "allocation_wall_s": 0.0296,
+          "solver_wall_s": 0.0863
+        }
+      },
+      "two-paper": {
+        "passed": true,
+        "roadmap": {
+          "points": 1018,
+          "edges": 2547,
+          "intersecting_edges": 0,
+          "length_mismatches": 0,
+          "finite_ok": true,
+          "symmetry_ok": true,
+          "diag_zero_ok": true,
+          "triangle_violations": 0,
+          "shortcut_violations": 0,
+          "detour_pair_count": 97,
+          "sample_detours": [
+            {
+              "pair": [
+                "bb",
+                "bc"
+              ],
+              "euclid": 9.5,
+              "dijkstra": 16.892
+            },
+            {
+              "pair": [
+                "bb",
+                "bd"
+              ],
+              "euclid": 13.793,
+              "dijkstra": 18.187
+            },
+            {
+              "pair": [
+                "bb",
+                "cd"
+              ],
+              "euclid": 16.008,
+              "dijkstra": 19.895
+            },
+            {
+              "pair": [
+                "bb",
+                "be"
+              ],
+              "euclid": 10.0,
+              "dijkstra": 17.176
+            },
+            {
+              "pair": [
+                "bb",
+                "ce"
+              ],
+              "euclid": 18.173,
+              "dijkstra": 22.314
+            }
+          ]
+        },
+        "allocation": {
+          "bid_rows": 28,
+          "psi_errors": 0,
+          "gamma_errors": 0,
+          "score_errors": 0,
+          "assignment_batches": 8,
+          "rounds": 8,
+          "async_single_bidder_rounds": [
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "capability_violations": 0,
+          "precedence_violations": 0,
+          "capacity_violations": 0,
+          "duplicate_pickups": 0,
+          "missing_tasks": [],
+          "extra_tasks": [],
+          "total_roadmap_distance": 194.8911,
+          "virtual_makespan": 115.7705,
+          "allocation_wall_s": 0.0304,
+          "solver_wall_s": 0.0206
+        }
+      }
+    }
+  },
+  {
+    "case": "Case 2: Dynamic Task Addition During Execution",
+    "status": "IMPLEMENTED",
+    "details": {
+      "roadmap_methods": [
+        "add_obstacle",
+        "add_task_anchor",
+        "center_anchor",
+        "connectors",
+        "distance",
+        "distances_from",
+        "point_allowed",
+        "recovery_start",
+        "recovery_visible",
+        "robot_distance",
+        "visible"
+      ],
+      "run_functions": [
+        "author_plan",
+        "load_scenario",
+        "main",
+        "render",
+        "replace",
+        "simulate",
+        "solve_mapd",
+        "validate_mapd",
+        "write_csv"
+      ],
+      "finding": "API inventory only. Live task insertion is exercised by test_oath_dynamic.py."
+    }
+  },
+  {
+    "case": "Case 3: Dynamic Obstacle Update & Path/Distance Recalculation",
+    "status": "PASS",
+    "details": {
+      "local_cache_invalidated": true,
+      "static_obstacle_detours": [
+        {
+          "pair": [
+            "bb",
+            "bc"
+          ],
+          "euclid": 9.5,
+          "dijkstra": 16.892
+        },
+        {
+          "pair": [
+            "cb",
+            "db"
+          ],
+          "euclid": 5.025,
+          "dijkstra": 6.211
+        },
+        {
+          "pair": [
+            "bc",
+            "bd"
+          ],
+          "euclid": 10.0,
+          "dijkstra": 16.192
+        }
+      ],
+      "runtime_obstacle_api_present": true,
+      "lru_cached_methods_needing_invalidation": [
+        "distances_from",
+        "connectors",
+        "distance"
+      ],
+      "disconnected_task_clustering_error": "ValueError: Input X contains infinity or a value too large for dtype('float64').",
+      "finding": "The local cache check and upstream clustering probe have different scopes. The frozen author class receives an intentionally disconnected matrix. The live allocator clusters reachable components separately."
+    }
+  },
+  {
+    "case": "Case 4: Task Priority Modification",
+    "status": "IMPLEMENTED",
+    "details": {
+      "task_dataclass_fields": [
+        "id",
+        "kind",
+        "pickup",
+        "delivery",
+        "delivery_id",
+        "priority"
+      ],
+      "task_priority_api_present": true,
+      "finding": "API inventory only. See test_oath_dynamic.py for pending-task priority and starvation."
+    }
+  },
+  {
+    "case": "Case 5: Asynchronous Completion & Remaining-Task Reclustering",
+    "status": "PASS",
+    "details": {
+      "async_reclustering_verified": true,
+      "upstream_milp_single_pickup_bug_confirmed": true,
+      "paper_milp_multi_pickup_verified": true,
+      "comparison": {
+        "official-upstream": {
+          "rounds": 22,
+          "assignment_batches": 25,
+          "batch_sizes": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "async_single_bidder_rounds": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22
+          ],
+          "total_roadmap_distance": 385.3469,
+          "virtual_makespan": 98.4007,
+          "allocation_wall_s": 0.0292,
+          "solver_wall_s": 0.0824
+        },
+        "official-paper": {
+          "rounds": 16,
+          "assignment_batches": 16,
+          "batch_sizes": [
+            2,
+            3,
+            3,
+            2,
+            1,
+            1,
+            1,
+            3,
+            2,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "async_single_bidder_rounds": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          "total_roadmap_distance": 325.1975,
+          "virtual_makespan": 110.9027,
+          "allocation_wall_s": 0.0296,
+          "solver_wall_s": 0.0863
+        },
+        "two-paper": {
+          "rounds": 8,
+          "assignment_batches": 8,
+          "batch_sizes": [
+            2,
+            3,
+            1,
+            2,
+            1,
+            1,
+            1,
+            1
+          ],
+          "async_single_bidder_rounds": [
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "total_roadmap_distance": 194.8911,
+          "virtual_makespan": 115.7705,
+          "allocation_wall_s": 0.0304,
+          "solver_wall_s": 0.0206
+        }
+      }
+    }
+  },
+  {
+    "case": "Case 6: Incompatible Tasks (Paper) & Failure Handling (Paper + Extended)",
+    "status": "PASS",
+    "details": {
+      "6a_cwa_skips_incompatible_cluster": true,
+      "6a_solve_mapd_unfiltered_route": [
+        [
+          "pickup",
+          "bb"
+        ],
+        [
+          "delivery",
+          "bb"
+        ]
+      ],
+      "6a_solve_mapd_picked_incompatible_task": false,
+      "6a_validate_mapd_caught_mismatch": false,
+      "6a_validate_error": "",
+      "6b_navigation_or_robot_failure_recovery_implemented": true,
+      "finding": "CWA and core.solve_mapd() both enforce capability filtering (Eq. 10f); direct mixed call excluded type-2 task dc. InspectionFleet reassigned a failed visit from A to B in the offline probe."
+    }
+  },
+  {
+    "case": "OATH-2a: Substation OccupancyGrid Halton Roadmap",
+    "status": "PASS",
+    "details": {
+      "vertices": 2412,
+      "edges": 6347,
+      "unsafe_edges_clearance_check": 0,
+      "length_mismatches": 0,
+      "targets": 12,
+      "finite_symmetric_zero_diag": true,
+      "min_graph_minus_euclid": 0.0,
+      "max_graph_minus_euclid": 4.9609
+    }
+  }
+]

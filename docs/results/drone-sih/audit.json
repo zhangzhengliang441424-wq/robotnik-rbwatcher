@@ -1,0 +1,19 @@
+{
+  "profile": "sitl",
+  "completed": 1,
+  "flights": [
+    {
+      "token": "4194144c78df4341adb7335283f1b992",
+      "task": "view_4194144c78df4341adb7335283f1b992",
+      "site": "N01",
+      "outcome": "succeeded",
+      "duration_s": 54.2053,
+      "error_m": 0.04505,
+      "evidence": "flight/4194144c78df4341adb7335283f1b992/observation.json",
+      "sha256": "5b5a77b9c6ccc0d1623d91ba617111247101c67922411d370f73b4a766e4a557",
+      "landed": true,
+      "armed": false,
+      "simulator_sha256": "cb636cffc8aca8f2723d153e7ab1821555b5b0675f76202db315001c5bbe1030"
+    }
+  ]
+}

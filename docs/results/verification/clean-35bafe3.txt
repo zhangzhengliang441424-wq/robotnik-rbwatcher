@@ -1,0 +1,136 @@
+test_camera_probe_does_not_open_a_flight_link_or_keep_the_image (test_air.FlightTests.test_camera_probe_does_not_open_a_flight_link_or_keep_the_image) ... ok
+test_cancel_before_execution_and_expired_permit (test_air.FlightTests.test_cancel_before_execution_and_expired_permit) ... ok
+test_cancellation_low_battery_and_missed_frame_do_not_complete (test_air.FlightTests.test_cancellation_low_battery_and_missed_frame_do_not_complete) ... ok
+test_discontinuity_and_stale_link_do_not_fabricate_outcome (test_air.FlightTests.test_discontinuity_and_stale_link_do_not_fabricate_outcome) ... ok
+test_field_plan_offline_has_no_serial_side_effects (test_air.FlightTests.test_field_plan_offline_has_no_serial_side_effects) ... ok
+test_field_requires_frame_and_rejects_tampering (test_air.FlightTests.test_field_requires_frame_and_rejects_tampering) ... ok
+test_frames_roundtrip_and_sign (test_air.FlightTests.test_frames_roundtrip_and_sign) ... ok
+test_gazebo_frame_requires_new_stamp_and_nearby_pose (test_air.FlightTests.test_gazebo_frame_requires_new_stamp_and_nearby_pose) ... ok
+test_gazebo_uses_workshop_plan_and_never_accepts_a_serial_device (test_air.FlightTests.test_gazebo_uses_workshop_plan_and_never_accepts_a_serial_device) ... ok
+test_handoff_requires_pilot_correct_home_and_good_health (test_air.FlightTests.test_handoff_requires_pilot_correct_home_and_good_health) ... ok
+test_no_field_arm_or_reentry_after_pilot_takeover (test_air.FlightTests.test_no_field_arm_or_reentry_after_pilot_takeover) ... ok
+test_reject_bad_plan_and_unsafe_entire_leg (test_air.FlightTests.test_reject_bad_plan_and_unsafe_entire_leg) ... ok
+test_reordered_leases_and_consumed_field_permit (test_air.FlightTests.test_reordered_leases_and_consumed_field_permit) ... ok
+test_sitl_arm_climb_dwell_and_confirmed_landing (test_air.FlightTests.test_sitl_arm_climb_dwell_and_confirmed_landing) ... ok
+test_worker_confirms_ground_only_with_fresh_disarmed_and_landed_telemetry (test_air.FlightTests.test_worker_confirms_ground_only_with_fresh_disarmed_and_landed_telemetry) ... ok
+test_wrong_actual_position_or_reused_camera_proof_rejected (test_air.FlightTests.test_wrong_actual_position_or_reused_camera_proof_rejected) ... ok
+test_interrupted_serial_write_is_not_retried_or_reported_as_success (test_air.WireTests.test_interrupted_serial_write_is_not_retried_or_reported_as_success) ... ok
+test_invalid_estimate_and_reboot_never_mark_ready (test_air.WireTests.test_invalid_estimate_and_reboot_never_mark_ready) ... ok
+test_passive_report_does_not_print_location_when_port_disconnects (test_air.WireTests.test_passive_report_does_not_print_location_when_port_disconnects) ... ok
+test_passive_status_saves_a_location_free_report_even_when_the_link_is_incomplete (test_air.WireTests.test_passive_status_saves_a_location_free_report_even_when_the_link_is_incomplete) ... ok
+test_passive_window_keeps_earlier_gaps_without_counting_the_same_poll_twice (test_air.WireTests.test_passive_window_keeps_earlier_gaps_without_counting_the_same_poll_twice) ... ok
+test_pty_decodes_px4_without_writing_and_ignores_other_systems (test_air.WireTests.test_pty_decodes_px4_without_writing_and_ignores_other_systems) ... ok
+test_rejected_command_requires_matching_sender_and_target (test_air.WireTests.test_rejected_command_requires_matching_sender_and_target) ... ok
+test_serial_handoff_sends_only_permitted_commands_and_locks_after_one_visit (test_air.WireTests.test_serial_handoff_sends_only_permitted_commands_and_locks_after_one_visit)
+A PTY contrasts wire-level output with synthetic pilot and camera feedback. ... ok
+test_file_and_old_flags_describe_the_same_12_trials (test_batch_plan.BatchPlanTests.test_file_and_old_flags_describe_the_same_12_trials) ... ok
+test_gazebo_localization_in_file_and_overrides (test_batch_plan.BatchPlanTests.test_gazebo_localization_in_file_and_overrides) ... ok
+test_outage_experiment_changes_only_vehicle_availability (test_batch_plan.BatchPlanTests.test_outage_experiment_changes_only_vehicle_availability) ... ok
+test_preview_overrides_file_and_never_imports_plugin (test_batch_plan.BatchPlanTests.test_preview_overrides_file_and_never_imports_plugin) ... ok
+test_reject_invalid_or_executable_config (test_batch_plan.BatchPlanTests.test_reject_invalid_or_executable_config) ... ok
+test_reject_mixed_or_ambiguous_inputs (test_batch_plan.BatchPlanTests.test_reject_mixed_or_ambiguous_inputs) ... ok
+test_all_failed_html_escapes_program_message (test_comparison.Comparisons.test_all_failed_html_escapes_program_message) ... ok
+test_complete_pairs_only (test_comparison.Comparisons.test_complete_pairs_only) ... ok
+test_outage_chart_matches_the_checked_in_summary (test_comparison.Comparisons.test_outage_chart_matches_the_checked_in_summary) ... ok
+test_outage_uses_paired_seeds_and_rejects_missing_or_mixed_runs (test_comparison.Comparisons.test_outage_uses_paired_seeds_and_rejects_missing_or_mixed_runs) ... ok
+test_review_archive_and_separate_arrival_rules (test_comparison.Comparisons.test_review_archive_and_separate_arrival_rules) ... ok
+test_audit_recomputes_pose_metrics_and_confirms_tf_mode (test_gazebo.WorkshopTests.test_audit_recomputes_pose_metrics_and_confirms_tf_mode) ... ok
+test_both_runners_cannot_stop_unrelated_fleets (test_gazebo.WorkshopTests.test_both_runners_cannot_stop_unrelated_fleets) ... ok
+test_camera_program_uses_actual_rgb_and_aerial_frame_from_archive (test_gazebo.WorkshopTests.test_camera_program_uses_actual_rgb_and_aerial_frame_from_archive) ... ok
+test_cleanup_uses_immutable_id_once (test_gazebo.WorkshopTests.test_cleanup_uses_immutable_id_once) ... ok
+test_ground_localization_requires_matching_simulation_before_start (test_gazebo.WorkshopTests.test_ground_localization_requires_matching_simulation_before_start) ... ok
+test_ground_probe_aligns_samples_and_excludes_aircraft (test_gazebo.WorkshopTests.test_ground_probe_aligns_samples_and_excludes_aircraft) ... ok
+test_owner_matches_unique_label_and_full_id_only (test_gazebo.WorkshopTests.test_owner_matches_unique_label_and_full_id_only) ... ok
+test_program_waits_for_post_completion_decisions (test_gazebo.WorkshopTests.test_program_waits_for_post_completion_decisions) ... ok
+test_scenario_selects_world_and_keeps_overrides (test_gazebo.WorkshopTests.test_scenario_selects_world_and_keeps_overrides) ... ok
+test_cached_flight_package_does_not_hide_missing_images_or_mounts (test_gazebo_setup.GazeboSetup.test_cached_flight_package_does_not_hide_missing_images_or_mounts) ... ok
+test_docker_vfs_reuses_one_desktop_layer_and_recovers_its_runtime_tag (test_gazebo_setup.GazeboSetup.test_docker_vfs_reuses_one_desktop_layer_and_recovers_its_runtime_tag) ... ok
+test_partial_or_stale_package_replaced_only_after_success (test_gazebo_setup.GazeboSetup.test_partial_or_stale_package_replaced_only_after_success) ... ok
+test_setup_downloads_actor_once_and_scopes_the_ca_to_build_steps (test_gazebo_setup.GazeboSetup.test_setup_downloads_actor_once_and_scopes_the_ca_to_build_steps) ... ok
+test_all_modes_separate_mobility_and_preserve_tokens (test_lab.LabTests.test_all_modes_separate_mobility_and_preserve_tokens) ... ok
+test_archive_survives_move_and_detects_tampering (test_lab.LabTests.test_archive_survives_move_and_detects_tampering) ... ok
+test_clearances_named_views_and_dependencies (test_lab.LabTests.test_clearances_named_views_and_dependencies) ... ok
+test_configuration_changed_after_run (test_lab.LabTests.test_configuration_changed_after_run) ... ok
+test_cost_api_includes_time_limits_and_cross_domain_nulls (test_lab.LabTests.test_cost_api_includes_time_limits_and_cross_domain_nulls) ... ok
+test_different_seeds_not_compared (test_lab.LabTests.test_different_seeds_not_compared) ... ok
+test_dry_plan_cannot_dispatch (test_lab.LabTests.test_dry_plan_cannot_dispatch) ... ok
+test_external_controls_order_without_calling_cwa (test_lab.LabTests.test_external_controls_order_without_calling_cwa) ... ok
+test_field_program_cannot_release_a_ground_job_and_sortie_in_the_same_tick (test_lab.LabTests.test_field_program_cannot_release_a_ground_job_and_sortie_in_the_same_tick) ... ok
+test_install_is_immutable_and_does_not_execute_code (test_lab.LabTests.test_install_is_immutable_and_does_not_execute_code) ... ok
+test_invalid_foreign_plans_are_rejected_atomically (test_lab.LabTests.test_invalid_foreign_plans_are_rejected_atomically) ... ok
+test_joint_does_not_release_sortie_if_handoff_lost_during_allocation (test_lab.LabTests.test_joint_does_not_release_sortie_if_handoff_lost_during_allocation) ... ok
+test_joint_ground_waits_for_positive_landed_state_before_any_sortie (test_lab.LabTests.test_joint_ground_waits_for_positive_landed_state_before_any_sortie) ... ok
+test_joint_link_loss_cancels_vehicle_leases_then_requires_ack_and_resume (test_lab.LabTests.test_joint_link_loss_cancels_vehicle_leases_then_requires_ack_and_resume) ... ok
+test_joint_rechecks_after_allocation_before_releasing_any_ground_queue (test_lab.LabTests.test_joint_rechecks_after_allocation_before_releasing_any_ground_queue) ... ok
+test_planner_owns_shutdown_of_both_callback_processes (test_lab.LabTests.test_planner_owns_shutdown_of_both_callback_processes) ... ok
+test_platform_clock_and_hash_cannot_change (test_lab.LabTests.test_platform_clock_and_hash_cannot_change) ... ok
+test_preview_uses_backend_cost_without_starting_a_simulator (test_lab.LabTests.test_preview_uses_backend_cost_without_starting_a_simulator) ... ok
+test_program_stale_decision_and_disallowed_commands (test_lab.LabTests.test_program_stale_decision_and_disallowed_commands) ... ok
+test_review_chain_and_tampered_audit (test_lab.LabTests.test_review_chain_and_tampered_audit) ... ok
+test_scenario_preserves_event_order (test_lab.LabTests.test_scenario_preserves_event_order) ... ok
+test_stalled_algorithm_pauses_scheduler_without_losing_existing_lease (test_lab.LabTests.test_stalled_algorithm_pauses_scheduler_without_losing_existing_lease) ... ok
+test_synthetic_air_result_from_ground_bridge_is_ignored (test_lab.LabTests.test_synthetic_air_result_from_ground_bridge_is_ignored) ... ok
+test_portable_trials_and_recorded_outcomes (test_published_runs.PublishedRuns.test_portable_trials_and_recorded_outcomes) ... ok
+test_changed_goal_cannot_pass_offline_verification (test_shared_goal.SharedGoalTests.test_changed_goal_cannot_pass_offline_verification) ... ok
+test_gazebo_and_batch_keep_explicit_target (test_shared_goal.SharedGoalTests.test_gazebo_and_batch_keep_explicit_target) ... ok
+test_invalid_pairing_and_field_selection_are_rejected (test_shared_goal.SharedGoalTests.test_invalid_pairing_and_field_selection_are_rejected) ... ok
+test_running_display_keeps_routing_arrows_and_stable_status_bar (test_shared_goal.SharedGoalTests.test_running_display_keeps_routing_arrows_and_stable_status_bar) ... ok
+test_select_before_start_preserves_ground_tasks_and_does_not_dispatch (test_shared_goal.SharedGoalTests.test_select_before_start_preserves_ground_tasks_and_does_not_dispatch) ... ok
+test_automated_runners_stop_on_disconnection_without_waiting_for_horizon (test_start.StartTests.test_automated_runners_stop_on_disconnection_without_waiting_for_horizon) ... ok
+test_exact_expected_tasks_can_include_generated_reviews (test_start.StartTests.test_exact_expected_tasks_can_include_generated_reviews) ... ok
+test_example_never_uses_a_simulation_default_on_a_field_profile (test_start.StartTests.test_example_never_uses_a_simulation_default_on_a_field_profile) ... ok
+test_missing_flight_process_cannot_begin (test_start.StartTests.test_missing_flight_process_cannot_begin) ... ok
+test_running_firmware_is_part_of_comparison_and_audit (test_start.StartTests.test_running_firmware_is_part_of_comparison_and_audit) ... ok
+test_sitl_waits_at_zero_until_ready (test_start.StartTests.test_sitl_waits_at_zero_until_ready) ... ok
+test_worker_disconnect_differs_from_waiting_for_first_sample (test_start.StartTests.test_worker_disconnect_differs_from_waiting_for_first_sample) ... ok
+test_labels_stay_inert_and_export_does_not_overwrite (test_trace_map.TraceMapTests.test_labels_stay_inert_and_export_does_not_overwrite) ... ok
+test_model_does_not_invent_aircraft_positions (test_trace_map.TraceMapTests.test_model_does_not_invent_aircraft_positions) ... ok
+test_reject_field_and_missing_trace (test_trace_map.TraceMapTests.test_reject_field_and_missing_trace) ... ok
+test_time_origin_and_ground_truth_instead_of_estimated_position (test_trace_map.TraceMapTests.test_time_origin_and_ground_truth_instead_of_estimated_position) ... ok
+
+----------------------------------------------------------------------
+Ran 88 tests in 23.445s
+
+OK
+Robot-only recovery charges the approach and rejects occupied, unknown, far and blocked starts
+Scarcity protection, homogeneous clusters, release, offline and unreachable fallback passed
+Obstacle invalidated cached distances and eligibility; online anchor connected
+Async tasks, priority, takeover, bounded retry, and no stranded empty rounds passed
+Costmap JSON remains readable with trailing warnings
+{
+  "status": "PASS",
+  "source": "gazebo-dynamic",
+  "ros_serialization": false,
+  "roadmap_nodes": 2408,
+  "roadmap_edge_vertices": 12668,
+  "layer_marker_counts": {
+    "obstacles": 2,
+    "clusters": 24,
+    "tasks": 23,
+    "robots": 14,
+    "assignments": 8,
+    "hud": 1
+  },
+  "hud_sample": "OATH HUD | mode=oath round=1 paused=False rev=1\ntasks={'completed': 7, 'executing': 3, 'assigned': 1} | dist=(robot:21.8m, robot_2:26.7m) | reassg=1 fail=0 sim=124.8s"
+}
+{
+  "case_1_heterogeneous_12site": "PASS",
+  "case_2_dynamic_add_task": "PASS",
+  "case_3_dynamic_obstacle": "PASS",
+  "case_4_priority_escalation": "PASS",
+  "case_5_async_reclustering": "PASS",
+  "case_6_incompat_fail_offline": "PASS"
+}
+批量实验 practice/results/clean-release-f/comparison
+ground  seed=42  euclid_nearest  8/8  82.5 s  地面 49.3598 m  空中 0 架次
+ground  seed=42  dijkstra_nearest  8/8  89.0 s  地面 48.7546 m  空中 0 架次
+ground  seed=42  oath  8/8  112.5 s  地面 46.543 m  空中 0 架次
+ground  seed=42  oath_scarcity  8/8  91.5 s  地面 50.5867 m  空中 0 架次
+ground  seed=42  matching  8/8  89.0 s  地面 48.7546 m  空中 0 架次
+air-ground  seed=42  euclid_nearest  11/11  99.5 s  地面 45.4545 m  空中 2 架次
+air-ground  seed=42  dijkstra_nearest  11/11  99.5 s  地面 45.4545 m  空中 2 架次
+air-ground  seed=42  oath  11/11  86.0 s  地面 53.3708 m  空中 2 架次
+air-ground  seed=42  oath_scarcity  11/11  86.0 s  地面 54.3331 m  空中 2 架次
+air-ground  seed=42  matching  11/11  99.5 s  地面 45.4545 m  空中 2 架次
+结果 practice/results/clean-release-f/comparison/summary.csv 网页报告 practice/results/clean-release-f/comparison/report.html
+Regression results practice/results/clean-release-f

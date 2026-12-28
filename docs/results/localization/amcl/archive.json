@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "source_run": "oath-live-47d32eb0ced446fbb1a475e23edb941b",
+  "sha256": {
+    "attempt_positions.csv": "012699386a4100303bb88760ff475b7f7fe3fdda633bb732c1e75cb0afbbb904",
+    "events.jsonl": "e4033b39027640864bc0c1a993576b9257f6bfbdb21a887100aaa5babd40ea88",
+    "flight/bcd54ceb1c034f05bd9dcf81f1439c01/frame.png": "30ad85790dc9811c6d983c258e38bc1c81ea578fcaa2071be8f1efd6ae76d32f",
+    "flight/bcd54ceb1c034f05bd9dcf81f1439c01/observation.json": "44047cfd70f17f666d46a217b7a6b74caea905866c0991c229cf61df135f45f2",
+    "flight/revision": "014df277405cda3afec22d42ed37616732768f1da8fa25780d40168457758b8f",
+    "flight/simulator.json": "6cb3ed8c7bd9004bd60161bb022658f7c20b2f18f5cd84fb5a8b4d2928f6482f",
+    "flight-plan.json": "cfabc14b8ddfe57323c33b2a35a7ec6a28a82e64be0c8f9972fd1367bc66baf4",
+    "localization.csv": "e00772555db1b53c18a9386873b1c9b9727bd17c747ec639f10cb83911118210",
+    "localization.json": "7f88515e7211e13e6b746a044e014881adcf8a772bc893f8c2b170df863c9bf5",
+    "occupancy.npz": "336547b578f05a90f77d10b27b24ae744dd5a28fa7c784869e9159f1c8f94b86",
+    "run.json": "e080da79641a81e724fa873f61e47728b4c42d1e9095bda8038537ab5aa72ef4",
+    "samples/oath_07ecbd52d9544ecfa6e0c51e10a4fadb/photo-24600000000.png": "8125a9fb5ca33b62b27ded19d256fc58722397d809ea85b8f6bfe9f2f9b6eae4",
+    "samples/oath_bcd7eb275d704f618714880426afc1d3/scan-25800000000.pcd": "74e80b80ef580983ffab358160236e50b77583daf536dfda1dd73a60f81a4649",
+    "scenario.yaml": "082da11b63b0f5c380af75168471a1023475781be8ef96832f31dd01f38315e2",
+    "scene.yaml": "4b6b7a26569b78aa4389e7608ba5d98cb46f54124c8e54652abb67fe091ed160",
+    "station.yaml": "495fd5a0c268a2c97e1317d56104b7772365be9af83edbaf5d4e507fcff77373",
+    "status.json": "33ed94f3e4077bffb1e656549ce3242228ec4a90336b19896c5c6a5c03c3aa0c",
+    "targets.csv": "c19ac612afa711dc31154084d97261fca369066869ea59d2a5d8f2bdfcb19055"
+  }
+}

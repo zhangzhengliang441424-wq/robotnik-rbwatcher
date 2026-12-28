@@ -1,0 +1,7 @@
+# Add external policies with --allocator. The native graph is shared within each seed.
+version: 1
+cases: [../choice.yaml, ../multi.yaml]
+modes: [dijkstra_nearest, oath, oath_scarcity]
+seeds: [42, 43]
+backend: model
+max_batch: 1

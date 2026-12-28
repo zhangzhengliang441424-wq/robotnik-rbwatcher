@@ -70,8 +70,13 @@ DRIVE
 
 prepare_platform() {
     use_ros
+    if ! ros2 pkg prefix diff_drive_controller >/dev/null 2>&1; then
+        echo "运行镜像缺少双车差速控制器，请先运行 bash robotnik.sh build 更新镜像。" >&2
+        exit 1
+    fi
     configure_drive
-    if [[ ! -x /practice/fleet_ws/install/station_fleet/lib/station_fleet/sim_odometry ||
+    if [[ ! -s /practice/fleet_ws/install/setup.bash ||
+          ! -x /practice/fleet_ws/install/station_fleet/lib/station_fleet/sim_odometry ||
           ! -r /practice/fleet_ws/install/station_fleet/share/station_fleet/config/equipment-inspection.xml ||
           ! -r /practice/fleet_ws/install/station_fleet/share/station_fleet/srv/OathCommand.srv ]]; then
         (cd /practice/fleet_ws && flock .build.lock colcon build --packages-select station_fleet --symlink-install)
@@ -84,13 +89,41 @@ prepare_platform() {
     source /practice/fleet_ws/install/setup.bash
 }
 
+start_xvfb() {
+    [[ "${RB_HEADLESS:-}" == 1 ]] || return 0
+    if ! command -v Xvfb >/dev/null; then
+        echo "无头相机渲染需要 Xvfb，请重建运行镜像。" >&2
+        exit 1
+    fi
+    export DISPLAY=:91
+    rm -f /tmp/.X91-lock /tmp/.X11-unix/X91
+    Xvfb "$DISPLAY" -screen 0 1280x720x24 -nolisten tcp &
+    local xvfb_pid=$! i
+    for ((i=0; i<50; i++)); do
+        [[ -S /tmp/.X11-unix/X91 ]] && return 0
+        kill -0 "$xvfb_pid" 2>/dev/null || { echo "Xvfb 启动失败。" >&2; exit 1; }
+        sleep .1
+    done
+    echo "等待 Xvfb 就绪超时。" >&2
+    exit 1
+}
+
 # These actions run only inside the dedicated simulation container.
 case ${1:-} in
     _drive) use_ros; configure_drive; exit ;;
     _platform)
         if [[ "$RB_MODE" == task8 ]]; then export RB_SIM_ODOM=1; fi
+        start_xvfb
         prepare_platform
+        if [[ -d /opt/rb-px4/models ]]; then
+            export GZ_SIM_RESOURCE_PATH="/opt/rb-px4/models:${GZ_SIM_RESOURCE_PATH:-}"
+        fi
+        mkdir -p /practice/results
         session=$(mktemp -d "/practice/results/session-${RB_MODE}-XXXXXXXX")
+        # A mapped root and the host operator can have different UIDs.
+        # Keep session directories private and let the host validate sensor files.
+        chown --reference=/practice/results "$session"
+        umask 022
         export ROS_LOG_DIR="$session/ros"
         mkdir "$ROS_LOG_DIR"
         echo "运行记录 $session"
@@ -134,6 +167,7 @@ case ${1:-} in
                     rbwatcher_behaviors/action/ExecuteBehaviorTree "$(< /practice/task8-goal.yaml)" ;;
         esac ;;
     _verify)
+        start_xvfb
         prepare_platform
         shift
         exec python3 /practice/verify.py "$@" ;;
@@ -152,7 +186,8 @@ case ${1:-} in
             keys+=("${key//-/_}")
         done < <(find /ws/src -type f -name '*ros-jazzy-robotnik*.deb' -print0)
         (( ${#debs[@]} )) || { echo "Missing Robotnik packages for $arch"; exit 1; }
-        apt-get install -y "${debs[@]}"
+        # configure_drive uses this plugin even when the upstream workshop omits it.
+        apt-get install -y ros-jazzy-diff-drive-controller "${debs[@]}"
         if [[ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]]; then rosdep init; fi
         rosdep update --rosdistro jazzy
         packages=$(colcon list --base-paths src --paths-only)
@@ -165,6 +200,7 @@ case ${1:-} in
         source /opt/ros/jazzy/setup.bash
         MAKEFLAGS=-j2 CMAKE_BUILD_PARALLEL_LEVEL=2 colcon build --parallel-workers 2 --cmake-args -DBUILD_TESTING=OFF
         source install/setup.bash
+        ros2 pkg prefix diff_drive_controller >/dev/null
         test -s "$(ros2 pkg prefix --share electrical_substation_world)/worlds/electrical_substation.world"
         test -s "$(ros2 pkg prefix --share rbwatcher_behaviors)/config/default_tree.xml"
         for launch in robotnik_gazebo_ignition/launch/{spawn_world,spawn_robot}.launch.py \
@@ -188,6 +224,7 @@ PS1="(${RB_LAB_NAME:-rb-lab}) \w $ "
 RC
         exec /bin/bash -i ;;
     _bringup)
+        start_xvfb
         use_ros
         configure_drive
         declare -a jobs=()
@@ -296,6 +333,7 @@ fetch_source() {
     if [[ ! -d "$src/.git" ]]; then
         tmp=$(mktemp -d "$root/src/clone.XXXXXXXX")
         if git clone --branch jazzy-devel --single-branch "$repo" "$tmp"; then
+            git -C "$tmp" checkout --detach 9ef92fb7e652293c9c66a713c4d937700023ea96
             mv -T "$tmp" "$src"
         else
             rmdir "$tmp" 2>/dev/null || true
@@ -304,6 +342,29 @@ fetch_source() {
     fi
     [[ "$(git -C "$src" remote get-url origin)" == "$repo" ]] || { echo "src/workshop 指向其他仓库。"; return 1; }
     git -C "$src" submodule update --init --recursive --jobs 3
+    local module patch
+    for module in rbwatcher_behaviors simple_person_detector; do
+        patch="$root/patches/workshop/$module.patch"
+        if git -C "$src/src/$module" apply --reverse --check "$patch" 2>/dev/null; then
+            continue
+        fi
+        git -C "$src/src/$module" apply --check "$patch" || {
+            echo "工作区与补丁不匹配，已保留现有文件。请检查 $module" >&2
+            return 1
+        }
+        git -C "$src/src/$module" apply "$patch"
+    done
+}
+# Only disposable download steps may see an explicitly supplied public CA bundle.
+download_options() {
+    download_args=()
+    [[ -n "${RB_BUILD_CA:-}" ]] || return 0
+    local bundle
+    bundle=$(realpath -e -- "$RB_BUILD_CA")
+    [[ -f "$bundle" && -s "$bundle" ]] || { echo "找不到构建用公共 CA 文件。" >&2; return 1; }
+    download_args=(-v "$bundle:/run/rb-build-ca.pem:ro" -e SSL_CERT_FILE=/run/rb-build-ca.pem
+                   -e PIP_CERT=/run/rb-build-ca.pem -e GIT_SSL_CAINFO=/run/rb-build-ca.pem
+                   -e CURL_CA_BUNDLE=/run/rb-build-ca.pem -e REQUESTS_CA_BUNDLE=/run/rb-build-ca.pem)
 }
 build() {
     engine
@@ -311,54 +372,110 @@ build() {
     local ctx="$root/.build-context"
     mkdir -p "$ctx"
     cp "${BASH_SOURCE[0]}" "$ctx/robotnik.sh"
-    cat > "$ctx/Containerfile" <<'EOF'
-FROM docker.io/osrf/ros:jazzy-desktop
-SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
-ENV DEBIAN_FRONTEND=noninteractive
-WORKDIR /ws
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential python3-colcon-common-extensions python3-rosdep ros-jazzy-ros-gz ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-slam-toolbox libgl1-mesa-dri && rm -rf /var/lib/apt/lists/*
-COPY src/ /ws/src/
-COPY .build-context/robotnik.sh /usr/local/bin/rb-workshop
-RUN ["/bin/bash", "/usr/local/bin/rb-workshop", "_build_deps"]
-RUN ["/bin/bash", "/usr/local/bin/rb-workshop", "_compile"]
-ENTRYPOINT ["/bin/bash", "/usr/local/bin/rb-workshop"]
-EOF
-    printf '%s\n' '*' '!src' '!src/**' '**/.git' '!.build-context' '!.build-context/robotnik.sh' > "$root/.dockerignore"
-    "$runner" build -t "$image" -f "$ctx/Containerfile" "$root"
+    local -a options=()
+    local files="$root/containers" storage=
+    if [[ "$runner" == docker ]]; then
+        storage=$("$runner" info --format '{{.Driver}}')
+    fi
+    if [[ "$runner" == docker && ( "$storage" == vfs || -n "${RB_BUILD_CA:-}" ) ]]; then
+        # Keep the desktop base for ordinary Docker builds with a private CA.
+        # VFS instead installs the required tools on ROS Core in a single layer.
+        if [[ "$storage" == vfs ]]; then
+            options+=(--build-arg ROS_IMAGE=docker.io/library/ros:jazzy-ros-core)
+        fi
+        if [[ -n "${RB_BUILD_CA:-}" ]]; then
+            [[ -f "$RB_BUILD_CA" && -s "$RB_BUILD_CA" ]] || { echo "找不到构建用公共 CA 文件。" >&2; return 1; }
+            options+=(--secret "id=build_ca,src=$RB_BUILD_CA")
+        fi
+        DOCKER_BUILDKIT=1 "$runner" build "${options[@]}" -t "$image" -t "$runtime_image" -f "$files/WorkshopVfs.Containerfile" "$root"
+    else
+        "$runner" build -t "$image" -f "$files/Workshop.Containerfile" "$root"
+        if "$runner" image inspect "$runtime_image" >/dev/null 2>&1; then
+            build_runtime --refresh
+        fi
+    fi
     git -C "$root/src/workshop" rev-parse HEAD > "$root/logs/upstream-commit.txt"
     git -C "$root/src/workshop" submodule status --recursive >> "$root/logs/upstream-commit.txt"
 }
 build_runtime() {
-    "$runner" image inspect "$runtime_image" >/dev/null 2>&1 && return 0
-    "$runner" build -t "$runtime_image" -f - "$root/.build-context" <<EOF
-FROM $image
-RUN mkdir /tmp/rb-apt && \
-    sed 's/^Types: deb deb-src/Types: deb/' /etc/apt/sources.list.d/ros2.sources > /tmp/rb-apt/ros2.sources && \
-    sed 's/^Components:.*/Components: main/; s/ noble-backports//' /etc/apt/sources.list.d/ubuntu.sources > /tmp/rb-apt/ubuntu.sources && \
-    apt-get update -o Dir::Etc::sourceparts=/tmp/rb-apt && \
-    apt-get install -y --no-install-recommends ros-jazzy-rmw-cyclonedds-cpp && \
-    rm -rf /var/lib/apt/lists/* /tmp/rb-apt
-EOF
+    if [[ ${1:-} != --refresh ]] && "$runner" image inspect "$runtime_image" >/dev/null 2>&1; then
+        return 0
+    fi
+    mkdir -p "$root/.build-context"
+    if [[ "$runner" == docker ]] && [[ "$("$runner" image inspect \
+            --format '{{ index .Config.Labels "org.robotnik.oath.cyclone" }}' "$image" 2>/dev/null)" == 1 ]]; then
+        "$runner" tag "$image" "$runtime_image"
+    else
+        "$runner" build -t "$runtime_image" --build-arg "BASE_IMAGE=$image" \
+            -f "$root/containers/Cyclone.Containerfile" "$root/.build-context"
+    fi
 }
+build_gazebo_px4() (
+    engine
+    local target="$root/.run/px4-gazebo" code="$root/practice/drone" stage
+    local -a download_args
+    exec 9>"$root/.run/px4-gazebo.lock"
+    flock -n 9 || { echo "另一项 PX4 构建正在进行。" >&2; return 1; }
+    # Host assets, image tags and the PX4 package have independent lifetimes.
+    if ! "$runner" image inspect "$image" >/dev/null 2>&1; then
+        build
+    elif [[ ! -f "$root/src/workshop/src/rbwatcher_behaviors/package.xml" ||
+            ! -f "$root/src/workshop/src/simple_person_detector/simple_person_detector/detector_node.py" ]]; then
+        fetch_source
+    fi
+    build_runtime
+    worker_asset
+    if [[ -d "$target" ]] && python3 "$code/gazebo/runtime.py" "$target"; then
+        echo "已有 Gazebo 飞控 $target"
+        return
+    fi
+    # Never combine two PX4 builds or replace the last package with a failed build.
+    stage=$(mktemp -d "$root/.run/px4-build.XXXXXXXX")
+    echo "正在准备 PX4 仿真包 $stage"
+    mkdir "$stage/new"
+    download_options
+    "$runner" run --rm --init "${download_args[@]}" --entrypoint /bin/bash \
+        -v "$code/gazebo/build.sh:/build-px4.sh:ro" -v "$code/px4-revisions.txt:/px4-revisions.txt:ro" \
+        -v "$stage/new:/opt/rb-px4" -e OATH_BUILD_JOBS="${OATH_BUILD_JOBS:-2}" "$runtime_image" /build-px4.sh
+    python3 "$code/gazebo/runtime.py" "$stage/new"
+    if [[ -e "$target" || -L "$target" ]]; then
+        mv -T -- "$target" "$stage/previous"
+        echo "上一版仿真包已保留在 $stage/previous"
+    fi
+    mv -T -- "$stage/new" "$target"
+    rmdir "$stage" 2>/dev/null || true
+)
 worker_asset() (
     local mesh="$root/.run/workshop-actor.dae" download
     [[ -s "$mesh" ]] && return
     mkdir -p -m 700 "$root/.run"
     download=$(mktemp "$root/.run/workshop-actor.XXXXXXXX")
     trap 'rm -f -- "$download"' EXIT
-    "$runner" run --rm --entrypoint curl "$image" -fsSL --retry 2 --max-time 300 \
+    local -a download_args fetch=(curl)
+    if command -v curl >/dev/null; then
+        if [[ -n "${RB_BUILD_CA:-}" ]]; then fetch+=(--cacert "$RB_BUILD_CA"); fi
+    else
+        download_options
+        fetch=("$runner" run --rm "${download_args[@]}" --entrypoint curl "$image")
+    fi
+    "${fetch[@]}" -fsSL --retry 2 --max-time 300 \
         'https://fuel.gazebosim.org/1.0/Mingfei/models/actor/tip/files/meshes/walk.dae' > "$download"
     test "$(wc -c < "$download")" -gt 100000
     mv -- "$download" "$mesh"
 )
 start_sim() (
     engine
+    if [[ "$1" == platform && "$("$runner" inspect --format '{{.State.Running}}' "rb-$2" 2>/dev/null)" == true ]]; then
+        echo "rb-$2 已运行。可用 status、logs 或 stop 管理。"
+        return
+    fi
     local gui=true
     local domain=42
     local -a opts=(-v "$root/robotnik.sh:/usr/local/bin/rb-workshop:ro")
     local phase=0
     local -a entry=(_bringup)
     local run_image="$image" mode cookie=
+    if [[ "$1" != platform && "$1" != verify && "$1" != shell ]]; then opts+=(-w /ws); fi
     if [[ "$1" == platform || "$1" == verify || ( "$1" == shell && -n "${2:-}" ) ]]; then
         build_runtime
         run_image="$runtime_image"
@@ -370,21 +487,32 @@ start_sim() (
         if [[ -r "$cjk_font" ]]; then
             opts+=(-v "$cjk_font:$cjk_font:ro")
         fi
-        opts+=(-v "$root/src/workshop/src/rbwatcher_behaviors:/opt/rb-behaviors:ro")
+        if [[ -d "$root/src/workshop/src/rbwatcher_behaviors" ]]; then
+            opts+=(-v "$root/src/workshop/src/rbwatcher_behaviors:/opt/rb-behaviors:ro")
+        fi
         worker_asset
         opts+=(-v "$root/.run/workshop-actor.dae:/opt/rb-actor/walk.dae:ro")
         local detector="$root/src/workshop/src/simple_person_detector/simple_person_detector/detector_node.py"
-        opts+=(-v "$detector:/ws/install/simple_person_detector/lib/python3.12/site-packages/simple_person_detector/detector_node.py:ro")
+        if [[ -f "$detector" ]]; then
+            opts+=(-v "$detector:/ws/install/simple_person_detector/lib/python3.12/site-packages/simple_person_detector/detector_node.py:ro")
+        fi
     fi
     if [[ "$1" == platform ]]; then
         mode=$2
         name=rb-$mode
         case "$mode" in task8) domain=43 ;; fleet) domain=44 ;; esac
-        if [[ "$("$runner" inspect --format '{{.State.Running}}' "$name" 2>/dev/null)" == true ]]; then
-            echo "$name 已运行。可用 status、logs 或 stop 管理。"
-            return
-        fi
         opts+=(-d -v "$root/practice:/practice" -w /practice -e "RB_MODE=$mode" -e "GZ_PARTITION=$name")
+        if [[ "$mode" == fleet && -n "${RB_TRIAL_TOKEN:-}" ]]; then
+            [[ "$RB_TRIAL_TOKEN" =~ ^[0-9a-f]{32}$ ]] || { echo "实验编号无效" >&2; exit 2; }
+            opts+=(--label "org.robotnik.oath.trial=$RB_TRIAL_TOKEN")
+        fi
+        if [[ " ${*:3} " == *" px4:=true "* ]]; then
+            python3 "$root/practice/drone/gazebo/runtime.py" "$root/.run/px4-gazebo" || {
+                echo '请先运行 bash robotnik.sh drone setup。' >&2
+                exit 1
+            }
+            opts+=(-v "$root/.run/px4-gazebo:/opt/rb-px4:ro")
+        fi
         entry=(_platform "${@:3}")
     fi
     if [[ "$1" == verify ]]; then
@@ -413,7 +541,9 @@ start_sim() (
         phase=${1#phase}
         opts+=(-v "$root/experiment.py:/opt/rb-experiment.py:ro")
     fi
-    if [[ "${1:-}" == headless ]]; then gui=false
+    if [[ ( "$1" == platform && " $* " == *" gui:=false "* && " $* " == *" rviz:=false "* ) || "$1" == verify || "$1" == headless ]]; then
+        gui=false
+        opts+=(-e RB_HEADLESS=1)
     else
         : "${DISPLAY:?请在 Ubuntu 桌面终端运行，或使用 headless 模式}"
         mkdir -p -m 700 "$root/.run"
@@ -471,6 +601,50 @@ case ${1:-help} in
         fi
         bash "$0" build
         exec bash "$0" start ;;
+    drone)
+        shift
+        drone_python="$root/.run/drone-env/bin/python"
+        if [[ "${1:-}" == setup ]]; then
+            case "${2:-}" in
+                --help|-h) echo 'drone setup [--gazebo|--sitl|--host]'; exit 0 ;;
+                --gazebo|--sitl|--host|"") ;;
+                *) echo 'drone setup [--gazebo|--sitl|--host]' >&2; exit 2 ;;
+            esac
+            [[ $# -le 2 ]] || { echo '一次只选一个准备环境。' >&2; exit 2; }
+            mkdir -p "$root/.run"
+            [[ -x "$drone_python" ]] || python3 -m venv "$root/.run/drone-env"
+            pip_args=(-r "$root/practice/drone/requirements.txt")
+            if "$drone_python" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)'; then
+                pip_args+=(-c "$root/docs/results/verification/constraints-py312.txt")
+            fi
+            "$drone_python" -m pip install "${pip_args[@]}"
+            case "${2:-}" in
+                --host) exit 0 ;;
+                --sitl) exec bash "$root/practice/drone/setup_sitl.sh" ;;
+                *) build_gazebo_px4; exit ;;
+            esac
+        fi
+        if [[ ! -x "$drone_python" ]]; then
+            case "${1:-}" in
+                --help|-h|sites|status|setup|"") drone_python=python3 ;;
+                *) echo '请先执行 bash robotnik.sh drone setup，离线核查只需 setup --host。' >&2; exit 1 ;;
+            esac
+        fi
+        export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
+        if [[ $# == 0 ]]; then set -- --help; fi
+        exec "$drone_python" -m practice.drone "$@" ;;
+    lab|air-demo|air-status|air-field|algorithm|test|oath-test)
+        host_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
+        [[ -x "$host_python" ]] || { echo '请先运行 bash robotnik.sh setup。' >&2; exit 1; }
+        export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}" OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
+        exec "$host_python" "$root/practice/oath/cli.py" "$@" ;;
+    setup|oath-setup)
+        if [[ "${2:-}" == --gazebo && $# == 2 ]]; then
+            bash "$root/practice/oath/bootstrap.sh"
+            build_gazebo_px4
+        else
+            exec bash "$root/practice/oath/bootstrap.sh" "${@:2}"
+        fi ;;
     fetch) fetch_source ;;
     build) build 2>&1 | tee "$root/logs/build.log" ;;
     phase1|phase2)
@@ -515,7 +689,11 @@ case ${1:-help} in
     mission)
         echo "正在启动或连接案例八的变电站仿真…"
         engine
-        start_sim platform task8
+        mission_flags=()
+        if [[ -z "${DISPLAY:-}" ]]; then
+            mission_flags=(gui:=false rviz:=false)
+        fi
+        start_sim platform task8 "${mission_flags[@]}"
         echo "正在等待机器人导航就绪，巡检进度会显示在此终端。"
         rc=0
         "$runner" exec -e "RB_HOST_RESULTS=$root/practice/results" rb-task8 \
@@ -528,35 +706,89 @@ case ${1:-help} in
         if (( rc != 0 )); then echo "案例八退出，状态码 $rc。" >&2; fi
         read -r -p '按回车关闭本窗口。' || true
         exit "$rc" ;;
-    oath)
+    sim|sim-air|sim-gz|oath|oath-air|oath-gz)
         engine
-        start_sim platform fleet
-        station_seed="$root/practice/results/oath-station-roadmap-aligned"
-        station_map="${OATH_MAP:-$station_seed/occupancy.npz}"
-        station_sites="${OATH_SITES:-$station_seed/targets.csv}"
-        station_ref="${OATH_UPSTREAM:-$root/../references/OATH_Planner}"
-        station_python="${OATH_PYTHON:-$root/../references/oath-env/bin/python}"
+        air_flags=()
+        platform_flags=()
+        if [[ "$1" == sim-gz || "$1" == oath-gz ]]; then
+            air_flags=(--air-plan "$root/practice/oath/fixtures/air-gazebo.json" --gazebo-engine "$runner")
+            platform_flags=(px4:=true)
+        elif [[ "$1" == sim-air || "$1" == oath-air ]]; then
+            air_flags=(--air-plan "$root/practice/oath/fixtures/air-sitl.json"
+                       --px4-sitl "${OATH_PX4_BUILD:-$root/.run/PX4-Autopilot/build/px4_sitl_default}")
+        fi
+        if [[ -x "$root/.run/oath-env/bin/python" ]]; then
+            station_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
+            station_map="${OATH_MAP:-$root/.run/oath/occupancy.npz}"
+            station_ref="${OATH_UPSTREAM:-$root/.run/oath}"
+            if [[ "$1" != sim && "$1" != oath ]]; then
+                station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-coop.csv}"
+            else
+                station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-eight.csv}"
+            fi
+        else
+            station_seed="$root/practice/results/oath-station-roadmap-aligned"
+            station_map="${OATH_MAP:-$station_seed/occupancy.npz}"
+            station_sites="${OATH_SITES:-$station_seed/targets.csv}"
+            station_ref="${OATH_UPSTREAM:-$root/../references/OATH_Planner}"
+            station_python="${OATH_PYTHON:-$root/../references/oath-env/bin/python}"
+        fi
         [[ -x "$station_python" && -r "$station_map" && -r "$station_sites" ]] || {
-            echo "缺少 OATH Python 环境或地图、点位文件。请看 practice/oath/README.md。" >&2
+            echo "缺少平台 Python 环境或地图、点位文件。请先运行 bash robotnik.sh setup。" >&2
             exit 1
         }
-        "$runner" exec rb-fleet bash -lc '
-            source /practice/fleet_ws/install/setup.bash
+        if [[ -z "${DISPLAY:-}" ]]; then
+            platform_flags+=(gui:=false rviz:=false)
+        fi
+        start_sim platform fleet "${platform_flags[@]}"
+        if [[ "$1" == sim-gz || "$1" == oath-gz ]] && ! "$runner" exec rb-fleet test -s /opt/rb-px4/revision; then
+            echo "当前 fleet 没有加载 PX4，请先结束旧实验，再用 sim-gz 启动。" >&2
+            exit 1
+        fi
+        "$runner" exec rb-fleet bash -ec '
             cd /practice/fleet_ws
-            flock .build.lock colcon build --symlink-install --packages-select oath_fleet_planner
+            # A symlinked .srv appears before colcon has finished the ROS overlay.
+            for ((attempt=0; attempt<180; attempt++)); do
+                if [[ -s install/setup.bash && -s install/station_fleet/share/station_fleet/srv/OathCommand.srv ]]; then
+                    exec 9>.build.lock
+                    flock 9
+                    source install/setup.bash
+                    exec colcon build --symlink-install --packages-select oath_fleet_planner
+                fi
+                sleep 1
+            done
+            echo "等待 station_fleet 编译超时，请检查仿真日志。" >&2
+            exit 1
         '
         station_socket_dir=$(mktemp -d "$root/practice/.oath-XXXXXXXX")
         station_socket=$(basename "$station_socket_dir")
         station_out="$root/practice/results/oath-live-$(date +%Y%m%d-%H%M%S)-${station_socket#.oath-}"
+        station_truth_dir="/practice/results/$(basename "$station_out")"
+        extra_args=("${@:2}")
+        for ((idx=0; idx<${#extra_args[@]}; idx++)); do
+            custom_out=""
+            if [[ "${extra_args[$idx]}" == --out && $((idx + 1)) -lt ${#extra_args[@]} ]]; then
+                custom_out="${extra_args[$((idx + 1))]}"
+            elif [[ "${extra_args[$idx]}" == --out=* ]]; then
+                custom_out="${extra_args[$idx]#--out=}"
+            fi
+            if [[ -n "$custom_out" ]]; then
+                custom_out_abs=$(realpath -m -- "$custom_out")
+                if [[ "$custom_out_abs" == "$root/practice/"* ]]; then
+                    station_truth_dir="/practice/${custom_out_abs#"$root/practice/"}"
+                fi
+            fi
+        done
         station_python="$(realpath "$(dirname "$station_python")")/$(basename "$station_python")"
         station_map=$(realpath "$station_map")
         station_sites=$(realpath "$station_sites")
-        station_ref=$(realpath "$station_ref")
+        station_ref=$(realpath -m "$station_ref")
         (
+            export OATH_CALLER_DIR="$PWD"
             cd "$station_socket_dir"
-            exec "$station_python" "$root/practice/oath/live.py" --socket planner.sock \
+            exec "$station_python" "$root/practice/oath/live.py" --socket planner.sock --fleet-engine "$runner" \
                 --upstream "$station_ref" --map "$station_map" --sites "$station_sites" \
-                --out "$station_out" "${@:2}"
+                --out "$station_out" "${air_flags[@]}" "${@:2}"
         ) &
         planner_pid=$!
         cleanup_oath() {
@@ -566,6 +798,12 @@ case ${1:-help} in
             rmdir -- "$station_socket_dir"
         }
         trap cleanup_oath EXIT
+        for ((attempt=0; attempt<900; attempt++)); do
+            [[ -S "$station_socket_dir/planner.sock" ]] && break
+            kill -0 "$planner_pid" 2>/dev/null || { wait "$planner_pid"; exit 1; }
+            sleep .1
+        done
+        [[ -S "$station_socket_dir/planner.sock" ]] || { echo "调度桥接启动超时" >&2; exit 1; }
         "$runner" exec rb-fleet bash -lc '
             source /practice/fleet_ws/install/setup.bash
             if [[ "$3" == 1 ]]; then
@@ -582,15 +820,22 @@ case ${1:-help} in
             else
                 exec ros2 launch oath_fleet_planner station.launch.py "socket:=$1"
             fi
-        ' oath "/practice/$station_socket/planner.sock" "/practice/results/$(basename "$station_out")" "${OATH_RECORD_TRUTH:-0}" ;;
-    oathctl)
+        ' sim "/practice/$station_socket/planner.sock" "$station_truth_dir" "${OATH_RECORD_TRUTH:-0}" ;;
+    sim-map|oath-map)
         engine
-        [[ $# -ge 2 ]] || { echo "用法: bash robotnik.sh oathctl 操作 [JSON]" >&2; exit 2; }
+        "$runner" exec rb-fleet bash -ec '
+            source /practice/fleet_ws/install/setup.bash
+            [[ -n "${DISPLAY:-}" ]] || { echo "巡检地图需要图形桌面。无桌面时请用 sim-ctl select_target。" >&2; exit 1; }
+            exec ros2 launch oath_fleet_planner inspection_map.launch.py
+        ' ;;
+    sim-ctl|oathctl)
+        engine
+        [[ $# -ge 2 ]] || { echo "用法: bash robotnik.sh sim-ctl 操作 [JSON]" >&2; exit 2; }
         payload=$(python3 -c 'import json,sys; print(json.dumps(dict(operation=sys.argv[1],payload_json=sys.argv[2])))' "$2" "${3:-"{}"}")
         "$runner" exec rb-fleet bash -lc '
             source /practice/fleet_ws/install/setup.bash
             exec timeout 18 ros2 service call /oath/command station_fleet/srv/OathCommand "$1"
-        ' oathctl "$payload" ;;
+        ' sim-ctl "$payload" ;;
     console)
         engine
         "$runner" exec -it rb-fleet bash /usr/local/bin/rb-workshop _fleet_console ;;
@@ -604,7 +849,15 @@ case ${1:-help} in
     help|-h|--help)
         echo "start task8|fleet 启动仿真 | mission 单圈设备拍照巡检（--workshop 原演示） | console 打开双车操作台"
         echo "status task8|fleet 查看状态 | logs task8|fleet 跟踪日志 | stop task8|fleet 停止"
-        echo "oath 启动 OATH 调度和 ROS 2 适配器 | oathctl 操作 [JSON] 控制已启动的 OATH"
+        echo "setup [--map-only|--with-oath-upstream|--sitl|--gazebo] 准备巡检环境（默认仅离线地图，无需 OATH 上游），可选编译 PX4"
+        echo "lab list | inspect | plan | run | trace | check | archive | compare | batch  分步学习与批量对照（OATH 作为 practice/algorithms/ 可选插件）"
+        echo "drone 独立 PX4 无人机 | drone setup 准备 | drone start 启动 | drone status 状态 | drone fly N08 仿真飞行"
+        echo "test 运行离线测试 | air-demo 运行 PX4 与地面路网回放 | sim-air 独立飞控 | sim-gz 变电站双车与 PX4 共用物理场景"
+        echo "algorithm install 文件.py / algorithm list 安装或列出伴随计算机程序"
+        echo "air-status 查看串口遥测 | air-field 单次实机许可，参数见 --help"
+        echo "sim 启动调度器和 ROS 2 适配器 | sim-ctl 操作 [JSON] 控制已启动的调度器"
+        echo "sim-map 打开 RViz 巡检地图，paired 场景支持在仿真开始前选点"
+        echo "兼容别名：oath-setup / oath-test / oath / oath-air / oath-gz / oathctl / oath-map 仍可继续使用"
         echo "verify [task8|fleet|dynamic|static|workshop] 实测（默认四项） | shell 进入旧版练习环境 | build 构建" ;;
     *) echo "未知命令 $1" >&2; exit 2 ;;
 esac

@@ -1,0 +1,238 @@
+{
+  "case_1_heterogeneous_12site": {
+    "status": "PASS",
+    "details": {
+      "sim_makespan_s": 456.3069,
+      "rounds": 9,
+      "status": {
+        "P01": "completed",
+        "P02": "completed",
+        "P03": "completed",
+        "P04": "completed",
+        "P05": "completed",
+        "P06": "completed",
+        "P07": "completed",
+        "P08": "completed",
+        "P09": "completed",
+        "P10": "completed",
+        "P11": "completed",
+        "P12": "completed"
+      },
+      "completed_count": 12,
+      "completed_order": [
+        {
+          "t_s": 51.161,
+          "robot": "robot",
+          "task": "P05",
+          "leg_m": 24.5805
+        },
+        {
+          "t_s": 79.7501,
+          "robot": "robot_2",
+          "task": "P07",
+          "leg_m": 19.4375
+        },
+        {
+          "t_s": 136.1986,
+          "robot": "robot_2",
+          "task": "P10",
+          "leg_m": 13.6121
+        },
+        {
+          "t_s": 151.0696,
+          "robot": "robot",
+          "task": "P02",
+          "leg_m": 48.9543
+        },
+        {
+          "t_s": 183.5012,
+          "robot": "robot",
+          "task": "P11",
+          "leg_m": 15.2158
+        },
+        {
+          "t_s": 197.3137,
+          "robot": "robot_2",
+          "task": "P03",
+          "leg_m": 14.7788
+        },
+        {
+          "t_s": 211.3917,
+          "robot": "robot",
+          "task": "P04",
+          "leg_m": 12.9452
+        },
+        {
+          "t_s": 248.0643,
+          "robot": "robot",
+          "task": "P08",
+          "leg_m": 17.3363
+        },
+        {
+          "t_s": 268.6481,
+          "robot": "robot_2",
+          "task": "P09",
+          "leg_m": 17.3336
+        },
+        {
+          "t_s": 287.5055,
+          "robot": "robot",
+          "task": "P01",
+          "leg_m": 18.7206
+        },
+        {
+          "t_s": 397.7536,
+          "robot": "robot_2",
+          "task": "P06",
+          "leg_m": 31.7764
+        },
+        {
+          "t_s": 456.3069,
+          "robot": "robot_2",
+          "task": "P12",
+          "leg_m": 14.1383
+        }
+      ],
+      "robot_distance_m": {
+        "robot": 137.7528,
+        "robot_2": 111.0767
+      },
+      "duplicate_completions": false
+    },
+    "special_task_executors": {
+      "P03": "robot_2",
+      "P09": "robot_2",
+      "P06": "robot_2",
+      "P12": "robot_2"
+    }
+  },
+  "case_2_dynamic_add_task": {
+    "status": "PASS",
+    "new_task_xy": [
+      9.534,
+      -41.917
+    ],
+    "revision_before_alloc": 0,
+    "revision_after_anchor": 1,
+    "final_task_count": 13,
+    "dyn_task_state": "completed"
+  },
+  "case_3_dynamic_obstacle": {
+    "status": "PASS",
+    "task_block_3a": {
+      "blocked_task": "P08",
+      "dist_before_m": 58.8794,
+      "dist_after_inf": true,
+      "revision_before": 0,
+      "revision_after": 1,
+      "task_state": "blocked",
+      "remaining_completed": 11,
+      "all_edges_collision_free": true
+    },
+    "corridor_detour_3b": {
+      "pair": [
+        "P03",
+        "P09"
+      ],
+      "obstacle_xy": [
+        25.0424770491863,
+        -21.305888229565923
+      ],
+      "dist_before_m": 17.3336,
+      "dist_after_m": 17.5291,
+      "dist_increased_or_cut": true,
+      "all_edges_collision_free": true
+    }
+  },
+  "case_4_priority_escalation": {
+    "status": "PASS",
+    "single_free_robot_4a": {
+      "passed": true,
+      "escalated_task": "P01",
+      "assigned_batches": [
+        {
+          "robot": "robot_2",
+          "tasks": [
+            "P06",
+            "P01"
+          ],
+          "estimated_seconds": 282.8366669679819
+        }
+      ]
+    },
+    "dual_idle_starvation_probe_4b": {
+      "escalated_kind1_task": "P01",
+      "batches_assigned_count": 2,
+      "assigned_batches": [
+        {
+          "robot": "robot",
+          "tasks": [
+            "P08",
+            "P01"
+          ],
+          "estimated_seconds": 155.20001514767546
+        },
+        {
+          "robot": "robot_2",
+          "tasks": [
+            "P09",
+            "P05"
+          ],
+          "estimated_seconds": 139.41117477455356
+        }
+      ],
+      "nonzero_bid_clusters_per_robot": {
+        "robot": 4,
+        "robot_2": 4
+      },
+      "starvation_observed": false,
+      "cause_ref": "practice/oath/inspection.py: InspectionFleet.cluster_and_bid"
+    }
+  },
+  "case_5_async_reclustering": {
+    "status": "PASS",
+    "round_before": 1,
+    "round_after": 2,
+    "robot_reclustered_batch": [
+      {
+        "robot": "robot",
+        "tasks": [
+          "P02"
+        ],
+        "estimated_seconds": 97.90862932230435
+      }
+    ],
+    "robot2_untouched_active": [
+      "P07",
+      "e1b9685b1d9741169c792fba4b93ecf6"
+    ],
+    "robot2_untouched_queue": [
+      "P10"
+    ]
+  },
+  "case_6_incompat_fail_offline": {
+    "status": "PASS",
+    "incompatibility_6a": {
+      "passed": true,
+      "kind3_state": "impossible",
+      "robot_skipped_spec1": true
+    },
+    "nav_failure_and_retry_cap_6b": {
+      "passed": true,
+      "robot1_failed_task": "Norm2",
+      "robot2_took_over_and_succeeded": true,
+      "spec1_final_state": "failed",
+      "spec1_attempts": 3
+    },
+    "extended_offline_recovery_6c": {
+      "extension": true,
+      "passed": true,
+      "interrupted_task": "ExtB",
+      "takeover_by": "robot_2",
+      "final_status": {
+        "ExtA": "completed",
+        "ExtB": "completed"
+      }
+    }
+  }
+}

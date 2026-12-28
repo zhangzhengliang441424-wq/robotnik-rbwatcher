@@ -1,0 +1,36 @@
+{
+  "source": "Gazebo ROS 2 passive subscriptions",
+  "samples": {
+    "/uav_1/camera/image_raw": {
+      "width": 640,
+      "height": 480,
+      "encoding": "rgb8"
+    },
+    "/robot_2/robotnik_base_control/odom": {
+      "frame": "robot_2_odom"
+    },
+    "/robot/robotnik_base_control/odom": {
+      "frame": "robot_odom"
+    },
+    "/uav_1/ground_truth/pose": {
+      "frame": "robot_map",
+      "xyz": [
+        -3.0000000000271747,
+        0.9999999999900586,
+        -0.01300018470697728
+      ]
+    }
+  },
+  "received": {
+    "/uav_1/camera/image_raw": 3,
+    "/robot_2/robotnik_base_control/odom": 20,
+    "/robot/robotnik_base_control/odom": 20,
+    "/uav_1/ground_truth/pose": 7
+  },
+  "last_sim_s": {
+    "/uav_1/camera/image_raw": 10.4,
+    "/robot_2/robotnik_base_control/odom": 10.596,
+    "/robot/robotnik_base_control/odom": 10.596,
+    "/uav_1/ground_truth/pose": 10.588000000000001
+  }
+}

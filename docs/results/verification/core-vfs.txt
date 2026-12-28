@@ -1,0 +1,17 @@
+Selected lines from the Docker VFS build using ROS Jazzy Core
+#4 [stage-0 1/2] FROM docker.io/library/ros:jazzy-ros-core@sha256:4fe69270d4363c634d1a327663c2e331c23caf13adcb90025cf8ab95e4cbeed4
+#6 1013.4 Summary: 27 packages finished [3min 1s]
+#7 writing image sha256:78bacad950af29149ec75ada202d466e57fc7bcbd5c2e4c066af789b27cba150 done
+#7 naming to localhost/liang-rbwatcher:jazzy done
+#7 naming to localhost/liang-rbwatcher:jazzy-cyclone done
+robotnik.sh: line 792: syntax error near unexpected token `;;'
+
+Retry in the second GitHub checkout at 4750a76 with installed host dependencies and cached PX4 package
+$ bash -n robotnik.sh
+exit status 0
+$ PIP_NO_INDEX=1 PIP_NO_CACHE_DIR=1 bash robotnik.sh drone setup
+已有 Gazebo 飞控 ./.run/px4-gazebo
+exit status 0
+$ docker image inspect localhost/liang-rbwatcher:jazzy localhost/liang-rbwatcher:jazzy-cyclone --format "{{.Id}} {{.Size}}"
+sha256:78bacad950af29149ec75ada202d466e57fc7bcbd5c2e4c066af789b27cba150 4682177120
+sha256:78bacad950af29149ec75ada202d466e57fc7bcbd5c2e4c066af789b27cba150 4682177120

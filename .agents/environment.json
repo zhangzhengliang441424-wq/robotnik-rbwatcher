@@ -1,0 +1,3 @@
+{
+  "install": "touch ~/.bashrc; sed -i '/case \\$- in/,/esac/d' ~/.bashrc 2>/dev/null || true; for l in 'export OPENBLAS_NUM_THREADS=1' 'export OMP_NUM_THREADS=1' 'if command -v pyenv >/dev/null 2>&1; then _pb=$(pyenv prefix)/bin; case \":$PATH:\" in *\":$_pb:\"*) ;; *) export PATH=\"$_pb:$PATH\" ;; esac; unset _pb; fi'; do grep -qxF \"$l\" ~/.bashrc || printf '%s\\n' \"$l\" >> ~/.bashrc; done; bash robotnik.sh setup && bash robotnik.sh drone setup --host"
+}

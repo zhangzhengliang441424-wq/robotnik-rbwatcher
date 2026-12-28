@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "source_run": "oath-live-62ba21191824412d86410f79721ff331",
+  "sha256": {
+    "algorithm.py": "402daf71d5b3c548cc32abd904b98c40275ce15653a62d5443631dada803217e",
+    "allocator.py": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+    "attempt_positions.csv": "bf25f41483135b378517152969fb9733bb261a03cb8f0e3437b746e69f122f36",
+    "events.jsonl": "d9df7c8c1d023f184b95baf35c13f27a8df049a6f1f58ba300e6bb6bad3e4a0a",
+    "flight/38318e0092934be1887f4eba01b71cc2/frame.png": "aa6f53e9a0828f746bdf8106c62d7541d2d45f52bd2159a486053ef9f5729a8d",
+    "flight/38318e0092934be1887f4eba01b71cc2/observation.json": "2a1439a725aeca1591c1f71111fa7ec60ffc042fcc6db39c28f2e060aa6f04ce",
+    "flight/revision": "014df277405cda3afec22d42ed37616732768f1da8fa25780d40168457758b8f",
+    "flight/simulator.json": "6cb3ed8c7bd9004bd60161bb022658f7c20b2f18f5cd84fb5a8b4d2928f6482f",
+    "flight-plan.json": "cfabc14b8ddfe57323c33b2a35a7ec6a28a82e64be0c8f9972fd1367bc66baf4",
+    "localization.csv": "30d248d718f9209500509cfe47123a30c2aa4c9413ed9e4caff01b421bbaa680",
+    "localization.json": "2c20f7004dbedebd2728e7c9a5b9320e98bc3acc9df80afea8e1ece68cd8f4a2",
+    "occupancy.npz": "336547b578f05a90f77d10b27b24ae744dd5a28fa7c784869e9159f1c8f94b86",
+    "run.json": "89d91134be5a4aa8c22fa0c9e89271f1abea36b932f9972e6a88daffe5b4ee6f",
+    "samples/oath_e53e80839494456597ef00213d05be46/photo-23600000000.png": "fd3ec51c077609c4d2bbf77148b552b1db18cb3f4908cecf04370e5201620194",
+    "samples/oath_e95832aec62443eca9a0e0745f85b37c/scan-23600000000.pcd": "ae9c29eadca920cde3a5ba28264e462264346c788bc529d01cd7d3ae7cf29a19",
+    "samples/oath_f7e256e70f0c4079bf30d5490b1d3044/scan-96600000000.pcd": "fa90827ecd7b2bedf106f1b9368b14d40a8a08e7ff2eb8fd9909bdc092d7688c",
+    "scenario.yaml": "0520fc0325fdaf475d7db43cfe6993439baa9a96a4ddf027e310f52a4e8e9bc1",
+    "scene.yaml": "4b6b7a26569b78aa4389e7608ba5d98cb46f54124c8e54652abb67fe091ed160",
+    "station.yaml": "495fd5a0c268a2c97e1317d56104b7772365be9af83edbaf5d4e507fcff77373",
+    "status.json": "9e69a3f0efadfd1678666746d6570a1a7abcdab9ddd96306a2cc953bafd2e6d5",
+    "targets.csv": "c19ac612afa711dc31154084d97261fca369066869ea59d2a5d8f2bdfcb19055"
+  }
+}

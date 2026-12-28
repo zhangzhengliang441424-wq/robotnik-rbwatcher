@@ -1,0 +1,36 @@
+{
+  "profile": "gazebo",
+  "completed": 2,
+  "flights": [
+    {
+      "token": "e043f95e36bc41c7a696396083b665d5",
+      "task": "view_e043f95e36bc41c7a696396083b665d5",
+      "site": "N08",
+      "outcome": "succeeded",
+      "duration_s": 43.596,
+      "error_m": 0.04254,
+      "evidence": "flight/e043f95e36bc41c7a696396083b665d5/observation.json",
+      "sha256": "578dffe658289a5d18b2b2b33b91b7eba5362cd958c85d7d3f01e5963db2ae68",
+      "landed": true,
+      "armed": false,
+      "truth_error_m": 0.08538,
+      "frame": "flight/e043f95e36bc41c7a696396083b665d5/frame.png",
+      "simulator_sha256": "6cb3ed8c7bd9004bd60161bb022658f7c20b2f18f5cd84fb5a8b4d2928f6482f"
+    },
+    {
+      "token": "4383469a95f04d30934941def773b96d",
+      "task": "view_4383469a95f04d30934941def773b96d",
+      "site": "N01",
+      "outcome": "succeeded",
+      "duration_s": 44.0,
+      "error_m": 0.09196,
+      "evidence": "flight/4383469a95f04d30934941def773b96d/observation.json",
+      "sha256": "2884d73ec1b5344e43f9c01a5756a15588e7bfae589516afbe70878a8e791a4d",
+      "landed": true,
+      "armed": false,
+      "truth_error_m": 0.25801,
+      "frame": "flight/4383469a95f04d30934941def773b96d/frame.png",
+      "simulator_sha256": "6cb3ed8c7bd9004bd60161bb022658f7c20b2f18f5cd84fb5a8b4d2928f6482f"
+    }
+  ]
+}

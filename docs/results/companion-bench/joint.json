@@ -1,0 +1,23 @@
+{
+    "source": "synthetic PTY, substituted camera, ideal tracking",
+    "physical_aircraft": false,
+    "completed": 3,
+    "site": "N01",
+    "synthetic_ground_peer": true,
+    "dispatch_order": [
+        "one_view",
+        "G08",
+        "L01"
+    ],
+    "rejected": [
+        "missing_ground_release",
+        "overlapping_ground_and_air_leases"
+    ],
+    "mavlink_commands": [
+        176,
+        21
+    ],
+    "setpoints": 232,
+    "program_sha256": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe",
+    "allocator_sha256": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573"
+}

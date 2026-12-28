@@ -1,0 +1,5 @@
+task,type,state,robot,completion_sim_s,evidence
+G08,1,completed,robot,23.8,samples/oath_e53e80839494456597ef00213d05be46/photo-23600000000.png
+L01,2,completed,robot_2,23.9,samples/oath_e95832aec62443eca9a0e0745f85b37c/scan-23600000000.pcd
+A08,3,completed,uav_1,67.084,flight/38318e0092934be1887f4eba01b71cc2/observation.json
+R08,2,completed,robot_2,96.82,samples/oath_f7e256e70f0c4079bf30d5490b1d3044/scan-96600000000.pcd

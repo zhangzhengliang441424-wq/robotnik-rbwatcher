@@ -1,0 +1,17 @@
+scenario,seed,backend,group,cohort,flight,algorithm,verified,completed,total,sim_s,ground_m,wall_s,sorties,flight_s,air_planned_m,interruptions,failures,reassignments,allocation_budget_s,decisions,mean_decision_ms,max_decision_ms,rounds,mean_allocation_ms,max_allocation_ms,run,error,module
+choice,42,model,aae343579d44e41e,a3aa502eb7de1c73,model,dijkstra_nearest,True,2,2,10.5,7.224,0.234,0,0,0,0,0,0,5.0,1,11.8178,11.8178,1,127.0141,127.0141,choice-42-dijkstra_nearest,,
+choice,42,model,aae343579d44e41e,a3aa502eb7de1c73,model,oath,True,2,2,10.5,7.224,0.5118,0,0,0,0,0,0,5.0,1,82.4279,82.4279,1,212.862,212.862,choice-42-oath,,
+choice,42,model,aae343579d44e41e,a3aa502eb7de1c73,model,oath_scarcity,True,2,2,10.5,7.224,0.5016,0,0,0,0,0,0,5.0,1,10.4419,10.4419,1,311.2229,311.2229,choice-42-oath_scarcity,,
+choice,42,model,aae343579d44e41e,a3aa502eb7de1c73,model,3866fa547a442f297b7f7f959964bb980cc998903b7956f5122a9053d3e52e0f,True,2,2,17.5,2.1592,0.2743,1,17.2503,16.7004,0,0,0,5.0,1,0.8464,0.8464,1,163.3777,163.3777,choice-42-3866fa547a442f29,,air_first
+choice,43,model,dd71e75f31b62d29,a3aa502eb7de1c73,model,dijkstra_nearest,True,2,2,10.0,6.9558,0.6073,0,0,0,0,0,0,5.0,1,74.6486,74.6486,1,479.4854,479.4854,choice-43-dijkstra_nearest,,
+choice,43,model,dd71e75f31b62d29,a3aa502eb7de1c73,model,oath,True,2,2,10.0,6.9558,0.4064,0,0,0,0,0,0,5.0,1,30.1579,30.1579,1,215.8735,215.8735,choice-43-oath,,
+choice,43,model,dd71e75f31b62d29,a3aa502eb7de1c73,model,oath_scarcity,True,2,2,10.0,6.9558,0.293,0,0,0,0,0,0,5.0,1,7.1227,7.1227,1,174.3832,174.3832,choice-43-oath_scarcity,,
+choice,43,model,dd71e75f31b62d29,a3aa502eb7de1c73,model,3866fa547a442f297b7f7f959964bb980cc998903b7956f5122a9053d3e52e0f,True,2,2,17.5,2.22,0.2784,1,17.2503,16.7004,0,0,0,5.0,1,1.0306,1.0306,1,126.0152,126.0152,choice-43-3866fa547a442f29,,air_first
+multi,42,model,d002053c5d2e438a,f1099c9d2f147f35,model,dijkstra_nearest,True,10,10,48.0,36.2836,1.9184,2,34.7039,33.6446,0,0,0,5.0,6,13.6587,58.7236,6,91.9637,257.7977,multi-42-dijkstra_nearest,,
+multi,42,model,d002053c5d2e438a,f1099c9d2f147f35,model,oath,True,10,10,47.5,43.003,1.2137,2,34.7039,33.6446,0,0,0,5.0,6,19.4856,93.443,6,53.7307,178.3412,multi-42-oath,,
+multi,42,model,d002053c5d2e438a,f1099c9d2f147f35,model,oath_scarcity,True,10,10,57.0,41.8415,1.8404,2,34.7039,33.6446,0,0,0,5.0,6,41.609,88.677,6,96.5617,187.7956,multi-42-oath_scarcity,,
+multi,42,model,d002053c5d2e438a,f1099c9d2f147f35,model,3866fa547a442f297b7f7f959964bb980cc998903b7956f5122a9053d3e52e0f,True,10,10,48.0,36.2836,0.915,2,34.7039,33.6446,0,0,0,5.0,6,3.7485,9.7113,6,48.7775,125.481,multi-42-3866fa547a442f29,,air_first
+multi,43,model,13079b0f5ddcc5b8,f1099c9d2f147f35,model,dijkstra_nearest,True,10,10,49.5,36.3631,0.8869,2,34.7039,33.6446,0,0,0,5.0,6,5.9176,15.1351,6,47.7679,125.3053,multi-43-dijkstra_nearest,,
+multi,43,model,13079b0f5ddcc5b8,f1099c9d2f147f35,model,oath,True,10,10,45.0,42.5073,0.7536,2,34.7039,33.6446,0,0,0,5.0,6,13.4216,59.382,6,47.7254,160.8377,multi-43-oath,,
+multi,43,model,13079b0f5ddcc5b8,f1099c9d2f147f35,model,oath_scarcity,True,10,10,57.5,47.4006,1.2721,2,34.7039,33.6446,0,0,0,5.0,6,27.8243,71.5776,6,68.1444,157.8174,multi-43-oath_scarcity,,
+multi,43,model,13079b0f5ddcc5b8,f1099c9d2f147f35,model,3866fa547a442f297b7f7f959964bb980cc998903b7956f5122a9053d3e52e0f,True,10,10,49.5,36.3631,0.915,2,34.7039,33.6446,0,0,0,5.0,6,4.6205,13.0278,6,50.4226,100.5174,multi-43-3866fa547a442f29,,air_first

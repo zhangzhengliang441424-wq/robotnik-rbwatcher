@@ -1,0 +1,26 @@
+{
+  "localization": "truth",
+  "max_alignment_s": 0.2,
+  "robots": {
+    "robot": {
+      "gazebo_distance_m": 4.44851686,
+      "samples": 221,
+      "amcl_updates": 17,
+      "aligned_samples": 221,
+      "max_sample_gap_s": 0.21999999999999886,
+      "median_error_m": 8.881784197001252e-16,
+      "p95_error_m": 0.004334893596386835,
+      "max_error_m": 0.00801873042137164
+    },
+    "robot_2": {
+      "gazebo_distance_m": 2.588709,
+      "samples": 221,
+      "amcl_updates": 12,
+      "aligned_samples": 221,
+      "max_sample_gap_s": 0.21999999999999886,
+      "median_error_m": 0.0,
+      "p95_error_m": 0.0020295001135191486,
+      "max_error_m": 0.005140355345652534
+    }
+  }
+}

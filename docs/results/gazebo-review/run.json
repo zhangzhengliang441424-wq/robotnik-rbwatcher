@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "upstream": "e92537df9adab63200cdb9e55116c73e2df90c23",
+  "source": "ros",
+  "scenario": "review",
+  "mode": "external",
+  "max_batch": 1,
+  "hashes": {
+    "map": "336547b578f05a90f77d10b27b24ae744dd5a28fa7c784869e9159f1c8f94b86",
+    "station": "495fd5a0c268a2c97e1317d56104b7772365be9af83edbaf5d4e507fcff77373",
+    "sites": "c19ac612afa711dc31154084d97261fca369066869ea59d2a5d8f2bdfcb19055",
+    "air_plan": "cfabc14b8ddfe57323c33b2a35a7ec6a28a82e64be0c8f9972fd1367bc66baf4",
+    "scenario": "0520fc0325fdaf475d7db43cfe6993439baa9a96a4ddf027e310f52a4e8e9bc1",
+    "scene": "4b6b7a26569b78aa4389e7608ba5d98cb46f54124c8e54652abb67fe091ed160"
+  },
+  "seed": 42,
+  "allocator_sha256": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+  "program_sha256": "3ac7c987fd267bd0759961c56aab9c76e659986b04fa8ccf8c333bd9788a373d",
+  "flight": "gazebo"
+}

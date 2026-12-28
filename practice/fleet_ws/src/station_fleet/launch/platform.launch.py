@@ -52,10 +52,35 @@ def after_localization(robot, next_actions, *, required=True):
                          next_actions, latched=True, required=required)
 
 
+def add_multicopter(scene):
+    """Place a single PX4 vehicle in the station scene, before the first physics step."""
+    if scene.get("name") != "default" or not Path("/opt/rb-px4/models/x500").is_dir():
+        raise RuntimeError("Expected the workshop world and the drone setup runtime")
+    scene.find("physics/max_step_size").text = "0.004"
+    scene.find("physics/real_time_update_rate").text = "250"
+    for library, name in [("air-pressure", "AirPressure"), ("magnetometer", "Magnetometer")]:
+        ET.SubElement(scene, "plugin", name=f"gz::sim::systems::{name}",
+                      filename=f"libgz-sim-{library}-system.so")
+    drone = ET.SubElement(scene, "include")
+    ET.SubElement(drone, "name").text = "uav_1"
+    ET.SubElement(drone, "uri").text = "file:///practice/drone/gazebo/x500_cameras.sdf"
+    # robot_map (-3, 1) in the workshop ENU world. The PX4 worker verifies this pad before flight.
+    ET.SubElement(drone, "pose").text = "-22 7 0.25 0 0 0"
+
+
 def start_platform(context):
     task8 = LaunchConfiguration("mode").perform(context) == "task8"
+    px4 = LaunchConfiguration("px4").perform(context) == "true"
+    if task8 and px4:
+        raise ValueError("px4 is a fleet-only option")
     truth_map_tf = not task8 and LaunchConfiguration("truth_map_tf").perform(context) == "true"
-    long_routes = truth_map_tf or LaunchConfiguration("long_routes").perform(context) == "true"
+    arrival = LaunchConfiguration("arrival_check").perform(context)
+    if task8 and arrival != "auto":
+        raise ValueError("arrival_check is a fleet-only option")
+    long_routes = (px4 or truth_map_tf or arrival != "auto" or
+                   LaunchConfiguration("long_routes").perform(context) == "true")
+    if arrival == "auto":
+        arrival = "position" if truth_map_tf else "pose"
     gazebo = "robotnik_gazebo_ignition"
     world = Path(get_package_share_directory("electrical_substation_world")) / "worlds/electrical_substation.world"
     spawn_a = include(gazebo, "spawn_robot.launch.py", robot="rbwatcher", robot_id="robot",
@@ -73,6 +98,15 @@ def start_platform(context):
                 tracker["Topic"]["Value"] = "/person_detector/image_annotated"
                 layout["Visualization Manager"]["Displays"].append(tracker)
                 break
+    if px4:
+        layout["Visualization Manager"]["Displays"].extend([
+            {"Class": "rviz_default_plugins/Pose", "Name": "X500 Gazebo pose",
+             "Enabled": True, "Topic": {"Value": "/uav_1/ground_truth/pose"}, "Color": "255; 145; 40"},
+            {"Class": "rviz_default_plugins/Image", "Name": "X500 down camera", "Enabled": True,
+             "Topic": {"Value": "/uav_1/camera/image_raw", "Reliability Policy": "Best Effort"}},
+            {"Class": "rviz_default_plugins/Image", "Name": "X500 forward depth", "Enabled": True,
+             "Topic": {"Value": "/uav_1/depth/image_raw", "Reliability Policy": "Best Effort"}},
+        ])
     layout_dir = TemporaryDirectory(prefix="station_rviz_")
     layout_path = Path(layout_dir.name) / "workshop.rviz"
     layout_path.write_text(yaml.safe_dump(layout, sort_keys=False))
@@ -90,6 +124,8 @@ def start_platform(context):
         base_pose.text = " ".join(pose)
         if stage_worker:
             scene.remove(includes["station_worker_actor"])
+        if px4:
+            add_multicopter(scene)
         world = Path(layout_dir.name) / world.name
         world_data.write(world, encoding="utf-8", xml_declaration=True)
     def cleanup_layout(context):
@@ -103,7 +139,8 @@ def start_platform(context):
                        live_obstacles=LaunchConfiguration("live_obstacles"),
                        workshop_speeds="true" if task8 else "false",
                        long_routes="true" if long_routes else "false",
-                       truth_map_tf="true" if truth_map_tf else "false")
+                       truth_map_tf="true" if truth_map_tf else "false",
+                       arrival_check=arrival)
 
     focus = ExecuteProcess(cmd=["gz", "service", "-s", "/gui/move_to", "--reqtype", "gz.msgs.StringMsg",
                                 "--reptype", "gz.msgs.Boolean", "--timeout", "3000", "--req", 'data: "robot"'],
@@ -135,8 +172,13 @@ def start_platform(context):
         [focus, scan, localization, *after_localization("robot", localized)],
     )
     nodes = [] if task8 else [Node(package="station_fleet", executable="dispatcher", output="screen",
-                                   parameters=[{"policy": LaunchConfiguration("policy"),
-                                                "result_dir": LaunchConfiguration("result_dir")}])]
+                                   parameters=[{"use_sim_time": True, "policy": LaunchConfiguration("policy"),
+                                                "truth_map_tf": truth_map_tf, "long_routes": long_routes,
+                                                "arrival_check": arrival if long_routes else "workshop",
+                                                "live_obstacles": LaunchConfiguration("live_obstacles"),
+                                                "px4": px4, "result_dir": LaunchConfiguration("result_dir")}])]
+    if px4:
+        nodes.append(ExecuteProcess(cmd=["python3", "-m", "drone.ros_sensors"], cwd="/practice", output="screen"))
     if truth_map_tf:
         nodes.extend(Node(package="station_fleet", executable="sim_odometry", output="screen",
                           name=f"{robot}_map_truth", parameters=[{
@@ -159,7 +201,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("mode", default_value=os.environ.get("RB_MODE", "fleet"), choices=["fleet", "task8"]),
         DeclareLaunchArgument("gui", default_value="true", choices=["true", "false"]),
+        DeclareLaunchArgument("px4", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("truth_map_tf", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("arrival_check", default_value="auto", choices=["auto", "position", "pose"]),
         DeclareLaunchArgument("long_routes", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("result_dir", default_value="/practice/results"),

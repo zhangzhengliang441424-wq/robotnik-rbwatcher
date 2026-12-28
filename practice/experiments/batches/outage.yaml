@@ -1,0 +1,10 @@
+# Question: how does robot_2 being unavailable from 2s to 8s affect each algorithm?
+# Paired by roadmap seed and algorithm. Primary outcome: change in mission time.
+# Secondary: change in distance driven. Same 11 tasks and releases in both cases.
+version: 1
+cases: [../always-online.yaml, ../air-ground.yaml]
+modes: [euclid_nearest, dijkstra_nearest, oath]
+seeds: [120, 121, 122, 123, 124, 125, 126, 127, 128, 129,
+        130, 131, 132, 133, 134, 135, 136, 137, 138, 139]
+backend: model
+max_batch: 1

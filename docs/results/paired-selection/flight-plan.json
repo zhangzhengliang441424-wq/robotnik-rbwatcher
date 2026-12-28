@@ -1,0 +1,17 @@
+{
+  "profile": "gazebo",
+  "frame": "robot_map",
+  "home_xy": [-3.0, 1.0],
+  "map_yaw_deg": 0,
+  "height_m": 11,
+  "radius_m": 12,
+  "ceiling_m": 14,
+  "speed_m_s": 1.2,
+  "dwell_s": 2,
+  "min_battery_pct": 50,
+  "keepouts": [{"xy": [6.43, -2.76], "radius_m": 2.0}],
+  "sites": [
+    {"id": "N08", "xy": [-4.71, -3.0], "equipment": "station_electrical_stuff_part_1"},
+    {"id": "N01", "xy": [1.0, -1.0], "equipment": "station_electrical_stuff_part_1"}
+  ]
+}

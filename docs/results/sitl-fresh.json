@@ -1,0 +1,338 @@
+[
+  {
+    "run": "practice/results/fresh-program-a",
+    "scenario": "review",
+    "program_sha256": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe",
+    "allocator_sha256": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+    "simulator_sha256": "cb636cffc8aca8f2723d153e7ab1821555b5b0675f76202db315001c5bbe1030",
+    "commit": "511bc93d0741b0e6bc52344540983858978812c7",
+    "code_sha256": "2ad702c7e0f1a2993e63bd65d7b18f986ddabb8b0305f4760e357fc6cf2b2ce7",
+    "source": "replay",
+    "flight": "sitl",
+    "seed": 42,
+    "tasks": {
+      "G08": "completed",
+      "L01": "completed",
+      "one_view": "failed"
+    },
+    "failure_reason": [
+      "PX4 or estimator unhealthy"
+    ],
+    "verified_flights": [],
+    "ulog_path": "flight/sih/log/2026-12-19/17_20_26.ulg",
+    "ulog_sha256": "d98f92f71b7ecf51ecf5f32a97f5df910c9a7f7787d7d9c8b5c49168ae2169d1",
+    "selected_ulog_messages": [
+      {
+        "boot_s": 14.24,
+        "message": "[commander] Armed by external command"
+      },
+      {
+        "boot_s": 15.236,
+        "message": "[health_and_arming_checks] Preflight Fail: No valid data from Baro 0"
+      },
+      {
+        "boot_s": 15.252,
+        "message": "[vehicle_magnetometer] MAG #0 failed:  TIMEOUT!"
+      },
+      {
+        "boot_s": 16.22,
+        "message": "[failsafe] Failsafe activated"
+      },
+      {
+        "boot_s": 19.352,
+        "message": "[health_and_arming_checks] Preflight Fail: No valid data from Baro 0"
+      },
+      {
+        "boot_s": 19.352,
+        "message": "[health_and_arming_checks] Preflight Fail: No valid data from Compass 0"
+      },
+      {
+        "boot_s": 19.352,
+        "message": "[health_and_arming_checks] Preflight Fail: Battery unhealthy"
+      },
+      {
+        "boot_s": 19.364,
+        "message": "[failsafe] Failsafe activated"
+      },
+      {
+        "boot_s": 21.408,
+        "message": "[health_and_arming_checks] Preflight Fail: No valid data from Baro 0"
+      },
+      {
+        "boot_s": 21.408,
+        "message": "[health_and_arming_checks] Preflight Fail: No valid data from Compass 0"
+      },
+      {
+        "boot_s": 21.408,
+        "message": "[health_and_arming_checks] Preflight Fail: Battery unhealthy"
+      },
+      {
+        "boot_s": 25.26,
+        "message": "[commander] Disarmed by auto preflight disarming"
+      }
+    ],
+    "last_ulog_sample_s": {
+      "sensor_baro": 14.208,
+      "sensor_mag": 14.252,
+      "battery_status": 14.252,
+      "vehicle_gps_position": 14.136,
+      "vehicle_imu": 26.156
+    }
+  },
+  {
+    "run": "practice/results/fresh-program-b",
+    "scenario": "review",
+    "program_sha256": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe",
+    "allocator_sha256": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+    "simulator_sha256": "cb636cffc8aca8f2723d153e7ab1821555b5b0675f76202db315001c5bbe1030",
+    "commit": "511bc93d0741b0e6bc52344540983858978812c7",
+    "code_sha256": "2ad702c7e0f1a2993e63bd65d7b18f986ddabb8b0305f4760e357fc6cf2b2ce7",
+    "source": "replay",
+    "flight": "sitl",
+    "seed": 42,
+    "tasks": {
+      "G08": "completed",
+      "L01": "completed",
+      "one_view": "completed"
+    },
+    "failure_reason": [],
+    "verified_flights": [
+      {
+        "task": "one_view",
+        "profile": "sitl",
+        "site": "N08",
+        "planned_m": 16.700367808317072,
+        "duration_s": 44.87732019900068,
+        "estimated_error_m": 0.23230396357441563
+      }
+    ],
+    "ulog_path": "flight/sih/log/2026-12-19/17_24_03.ulg",
+    "ulog_sha256": "2a095905c91f8c2bdc09f811a3adfb2d6713252fa67b69256c4d647b8491280b",
+    "selected_ulog_messages": [
+      {
+        "boot_s": 14.236,
+        "message": "[commander] Armed by external command"
+      },
+      {
+        "boot_s": 16.072,
+        "message": "[commander] Takeoff detected"
+      },
+      {
+        "boot_s": 54.104,
+        "message": "[commander] Disarmed by landing"
+      }
+    ],
+    "last_ulog_sample_s": {
+      "sensor_baro": 54.008,
+      "sensor_mag": 54.096,
+      "battery_status": 54.996,
+      "vehicle_gps_position": 55.012,
+      "vehicle_imu": 54.648
+    }
+  },
+  {
+    "run": "practice/results/fresh-program-c",
+    "scenario": "review",
+    "program_sha256": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe",
+    "allocator_sha256": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+    "simulator_sha256": "cb636cffc8aca8f2723d153e7ab1821555b5b0675f76202db315001c5bbe1030",
+    "commit": "511bc93d0741b0e6bc52344540983858978812c7",
+    "code_sha256": "48439e7937521a936c53a455b210c5b5561b32954ff417e341f4729215c5a513",
+    "source": "replay",
+    "flight": "sitl",
+    "seed": 42,
+    "tasks": {
+      "G08": "completed",
+      "L01": "completed",
+      "one_view": "completed"
+    },
+    "failure_reason": [],
+    "verified_flights": [
+      {
+        "task": "one_view",
+        "profile": "sitl",
+        "site": "N08",
+        "planned_m": 16.700367808317072,
+        "duration_s": 43.00089008299983,
+        "estimated_error_m": 0.3574257265719584
+      }
+    ],
+    "ulog_path": "flight/sih/log/2026-12-19/17_25_18.ulg",
+    "ulog_sha256": "fadd096d3614a426df1b46497dcd8c2e0793735ff9d2d9503f3652bf292f0de0",
+    "selected_ulog_messages": [
+      {
+        "boot_s": 14.2,
+        "message": "[commander] Armed by external command"
+      },
+      {
+        "boot_s": 15.916,
+        "message": "[commander] Takeoff detected"
+      },
+      {
+        "boot_s": 51.688,
+        "message": "[commander] Disarmed by landing"
+      }
+    ],
+    "last_ulog_sample_s": {
+      "sensor_baro": 51.96,
+      "sensor_mag": 52.072,
+      "battery_status": 52.592,
+      "vehicle_gps_position": 52.636,
+      "vehicle_imu": 52.612
+    }
+  },
+  {
+    "run": "practice/results/fresh-program-d",
+    "scenario": "review",
+    "program_sha256": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe",
+    "allocator_sha256": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+    "simulator_sha256": "cb636cffc8aca8f2723d153e7ab1821555b5b0675f76202db315001c5bbe1030",
+    "commit": "511bc93d0741b0e6bc52344540983858978812c7",
+    "code_sha256": "48439e7937521a936c53a455b210c5b5561b32954ff417e341f4729215c5a513",
+    "source": "replay",
+    "flight": "sitl",
+    "seed": 42,
+    "tasks": {
+      "G08": "completed",
+      "L01": "completed",
+      "one_view": "completed"
+    },
+    "failure_reason": [],
+    "verified_flights": [
+      {
+        "task": "one_view",
+        "profile": "sitl",
+        "site": "N08",
+        "planned_m": 16.700367808317072,
+        "duration_s": 43.510135292000086,
+        "estimated_error_m": 0.3005580511903141
+      }
+    ],
+    "ulog_path": "flight/sih/log/2026-12-19/17_26_29.ulg",
+    "ulog_sha256": "1d5a7c992c805d054e0e0ef91a4d17bbfaad09fe03dcac93449cf5b7c2dc39ba",
+    "selected_ulog_messages": [
+      {
+        "boot_s": 14.204,
+        "message": "[commander] Armed by external command"
+      },
+      {
+        "boot_s": 15.98,
+        "message": "[commander] Takeoff detected"
+      },
+      {
+        "boot_s": 50.632,
+        "message": "[commander] Disarmed by landing"
+      }
+    ],
+    "last_ulog_sample_s": {
+      "sensor_baro": 51.012,
+      "sensor_mag": 51.08,
+      "battery_status": 51.6,
+      "vehicle_gps_position": 51.516,
+      "vehicle_imu": 51.136
+    }
+  },
+  {
+    "run": "practice/results/fresh-program-e",
+    "scenario": "review",
+    "program_sha256": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe",
+    "allocator_sha256": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+    "simulator_sha256": "cb636cffc8aca8f2723d153e7ab1821555b5b0675f76202db315001c5bbe1030",
+    "commit": "d4b36f8cf2f09334d935c72c0ae1df549fbcc719",
+    "code_sha256": "48439e7937521a936c53a455b210c5b5561b32954ff417e341f4729215c5a513",
+    "source": "replay",
+    "flight": "sitl",
+    "seed": 42,
+    "tasks": {
+      "G08": "completed",
+      "L01": "completed",
+      "one_view": "completed"
+    },
+    "failure_reason": [],
+    "verified_flights": [
+      {
+        "task": "one_view",
+        "profile": "sitl",
+        "site": "N08",
+        "planned_m": 16.700367808317072,
+        "duration_s": 44.16115091300071,
+        "estimated_error_m": 0.4204468738353153
+      }
+    ],
+    "ulog_path": "flight/sih/log/2026-12-19/17_27_34.ulg",
+    "ulog_sha256": "d59aeb0f7ead7142d644a979e8c5bb05917c959c902a3c35cfc0044ef13749c3",
+    "selected_ulog_messages": [
+      {
+        "boot_s": 14.224,
+        "message": "[commander] Armed by external command"
+      },
+      {
+        "boot_s": 15.94,
+        "message": "[commander] Takeoff detected"
+      },
+      {
+        "boot_s": 51.48,
+        "message": "[commander] Disarmed by landing"
+      }
+    ],
+    "last_ulog_sample_s": {
+      "sensor_baro": 52.012,
+      "sensor_mag": 52.076,
+      "battery_status": 52.396,
+      "vehicle_gps_position": 52.388,
+      "vehicle_imu": 52.128
+    }
+  },
+  {
+    "run": "practice/results/fresh-regression-a/sitl",
+    "scenario": "review",
+    "program_sha256": "3ac7c987fd267bd0759961c56aab9c76e659986b04fa8ccf8c333bd9788a373d",
+    "allocator_sha256": null,
+    "simulator_sha256": "cb636cffc8aca8f2723d153e7ab1821555b5b0675f76202db315001c5bbe1030",
+    "commit": "511bc93d0741b0e6bc52344540983858978812c7",
+    "code_sha256": "2ad702c7e0f1a2993e63bd65d7b18f986ddabb8b0305f4760e357fc6cf2b2ce7",
+    "source": "replay",
+    "flight": "sitl",
+    "seed": 42,
+    "tasks": {
+      "G08": "completed",
+      "L01": "completed",
+      "A08": "completed",
+      "R08": "completed"
+    },
+    "failure_reason": [],
+    "verified_flights": [
+      {
+        "task": "A08",
+        "profile": "sitl",
+        "site": "N08",
+        "planned_m": 16.700367808317072,
+        "duration_s": 44.043955579000794,
+        "estimated_error_m": 0.321730509573418
+      }
+    ],
+    "ulog_path": "flight/sih/log/2026-12-19/17_18_40.ulg",
+    "ulog_sha256": "ec7b2c2b6ad205fee1c43438bfceb168b3ba53b02ce64f5cac24dfdbec174e11",
+    "selected_ulog_messages": [
+      {
+        "boot_s": 23.204,
+        "message": "[commander] Armed by external command"
+      },
+      {
+        "boot_s": 25.112,
+        "message": "[commander] Takeoff detected"
+      },
+      {
+        "boot_s": 61.608,
+        "message": "[commander] Disarmed by landing"
+      }
+    ],
+    "last_ulog_sample_s": {
+      "sensor_baro": 62.008,
+      "sensor_mag": 62.096,
+      "battery_status": 62.596,
+      "vehicle_gps_position": 62.512,
+      "vehicle_imu": 62.14
+    }
+  }
+]

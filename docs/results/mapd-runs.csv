@@ -1,0 +1,4 @@
+scenario,mode,tasks,completed,rounds,plans,roadmap_distance,peak_load,virtual_makespan,commit
+official,upstream,25,25,22,25,385.3469,1,98.4007,e92537df9adab63200cdb9e55116c73e2df90c23
+official,paper,25,25,16,16,325.1975,3,110.9027,e92537df9adab63200cdb9e55116c73e2df90c23
+two,paper,12,12,8,8,194.8911,1,115.7705,e92537df9adab63200cdb9e55116c73e2df90c23

@@ -1,0 +1,2 @@
+publishing #1: geometry_msgs.msg.PointStamped(header=std_msgs.msg.Header(stamp=builtin_interfaces.msg.Time(sec=0, nanosec=0), frame_id='robot_map'), point=geometry_msgs.msg.Point(x=0.0, y=-4.0, z=0.0))
+publishing #1: geometry_msgs.msg.PointStamped(header=std_msgs.msg.Header(stamp=builtin_interfaces.msg.Time(sec=0, nanosec=0), frame_id='robot_map'), point=geometry_msgs.msg.Point(x=-3.2, y=-3.342, z=0.0))

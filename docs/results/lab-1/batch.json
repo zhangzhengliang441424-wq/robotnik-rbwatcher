@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "backend": "model",
+  "localization": null,
+  "arrival": null,
+  "seeds": [
+    42,
+    43
+  ],
+  "program_sha256": null,
+  "cases": [
+    {
+      "name": "choice",
+      "max_batch": 1,
+      "target": null
+    },
+    {
+      "name": "multi",
+      "max_batch": 1,
+      "target": null
+    }
+  ],
+  "methods": [
+    {
+      "name": "dijkstra_nearest",
+      "id": "dijkstra_nearest"
+    },
+    {
+      "name": "oath",
+      "id": "oath"
+    },
+    {
+      "name": "oath_scarcity",
+      "id": "oath_scarcity"
+    },
+    {
+      "name": "air_first",
+      "id": "3866fa547a442f297b7f7f959964bb980cc998903b7956f5122a9053d3e52e0f"
+    }
+  ],
+  "trials": 16
+}

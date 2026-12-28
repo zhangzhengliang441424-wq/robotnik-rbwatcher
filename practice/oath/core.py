@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from math import dist, inf, isfinite
 
-import gurobipy as gp
 import numpy as np
 from scipy.spatial import Delaunay
 from shapely.geometry import LineString, Point
@@ -75,8 +74,16 @@ class Roadmap:
                     self.graph[a].append((b, length))
                     self.graph[b].append((a, length))
                     self.edges.append(pair)
-        self.shortest = upstream_defs(source / 'multi_source_dijkstra.py',
-                                      'dijkstra_sparse_with_prev')[0]
+        if source is None:
+            from portable_graph import shortest_paths
+            self.shortest = shortest_paths
+        else:
+            self.shortest = upstream_defs(source / 'multi_source_dijkstra.py',
+                                          'dijkstra_sparse_with_prev')[0]
+        self.distances_from = lru_cache(maxsize=2048)(self._distances_from)
+        self.connectors = lru_cache(maxsize=1024)(self._connectors)
+        self.recovery_start = lru_cache(maxsize=1024)(self._recovery_start)
+        self.distance = lru_cache(maxsize=8192)(self._distance)
 
     def _clear_caches(self):
         self.distances_from.cache_clear()
@@ -126,12 +133,10 @@ class Roadmap:
     def point_allowed(self, xy):
         return not self.blocked.covers(Point(xy))
 
-    @lru_cache(maxsize=2048)
-    def distances_from(self, vertex):
+    def _distances_from(self, vertex):
         return self.shortest(self.graph, vertex)[0]
 
-    @lru_cache(maxsize=1024)
-    def connectors(self, xy):
+    def _connectors(self, xy):
         if not self.point_allowed(xy):
             return []
         if xy in self.index:
@@ -150,8 +155,7 @@ class Roadmap:
         """Default geometry has no separate raw free space to recover through."""
         return self.visible(first, second)
 
-    @lru_cache(maxsize=1024)
-    def recovery_start(self, xy, max_radius=0.8):
+    def _recovery_start(self, xy, max_radius=0.8):
         """Find a connected vertex for a robot start, retaining the approach cost."""
         candidates = sorted((length, vertex) for vertex, edges in self.graph.items()
                             if edges and (length := dist(xy, self.points[vertex])) <= max_radius)
@@ -178,8 +182,7 @@ class Roadmap:
         return min((p for p in self.points if self.graph[self.index[p]]),
                    key=lambda p: dist(center, p))
 
-    @lru_cache(maxsize=8192)
-    def distance(self, first, second):
+    def _distance(self, first, second):
         if first == second:
             return 0.0 if self.connectors(first) else inf
         return min((cost_a + self.distances_from(a)[b] + cost_b
@@ -209,6 +212,8 @@ def solve_mapd(robot, tasks, distance, batch_size):
                 leg = 0.0 if j == end else distance(xy[i], xy[j]) / robot.speed
                 if isfinite(leg):
                     arcs[i, j] = leg
+    # ROS inspection uses SciPy/HiGHS. Only the offline pickup-delivery model needs Gurobi.
+    import gurobipy as gp
     with gp.Model('oath_mapd') as model:
         model.Params.OutputFlag = 0
         model.Params.Threads = 1

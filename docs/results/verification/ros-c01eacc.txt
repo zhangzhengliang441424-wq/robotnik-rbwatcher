@@ -1,0 +1,21 @@
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.565s
+
+OK
+{
+  "status": "PASS",
+  "source": "gazebo-dynamic",
+  "ros_serialization": true,
+  "roadmap_nodes": 2408,
+  "roadmap_edge_vertices": 12668,
+  "layer_marker_counts": {
+    "obstacles": 2,
+    "clusters": 24,
+    "tasks": 23,
+    "robots": 14,
+    "assignments": 8,
+    "hud": 1
+  },
+  "hud_sample": "OATH HUD | mode=oath round=1 paused=False rev=1\ntasks={'completed': 7, 'executing': 3, 'assigned': 1} | dist=(robot:21.8m, robot_2:26.7m) | reassg=1 fail=0 sim=124.8s"
+}

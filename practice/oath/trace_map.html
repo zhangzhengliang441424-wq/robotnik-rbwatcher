@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>变电站巡检 · 轨迹回放</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#122f3b;--muted:#546f78;--line:#d8e4e5;--accent:#006c63;--soft:#ddf3ee}
+body{margin:0;background:#f1f6f6;color:var(--ink);font:15px/1.6 system-ui,"Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,95%);margin:28px auto 48px}
+header,.control,.head,.info,.actions{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,4vw,32px);letter-spacing:.02em}h2{font-size:17px}
+header{margin:0 0 16px}header p,.head small,footer,.position{color:var(--muted)}
+header p{font-weight:600;font-size:14px}
+.tag{font-size:13px;letter-spacing:.08em;color:var(--accent);font-weight:bold;background:var(--soft);padding:6px 11px;border-radius:6px}
+.panel{background:white;border:1px solid var(--line);border-radius:15px;padding:18px 20px}
+.timebar{padding-bottom:14px}
+.control output{font-size:24px;font-weight:700;color:var(--accent)}
+button{font:inherit;font-size:14px;font-weight:600;color:var(--ink);border-radius:7px;border:1px solid #ccdcdc;padding:6px 12px;background:white;cursor:pointer}
+button:hover:not(:disabled),button.active{background:var(--soft);color:var(--accent);border-color:#5baa9e}
+button:disabled{color:#849ca3;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #0f9084;outline-offset:3px}
+.actions{gap:7px}#seek{width:100%;margin:12px 0 0;accent-color:var(--accent);cursor:pointer}
+#current{font-size:14px;margin-top:5px;overflow-wrap:anywhere}
+.layout{display:grid;gap:14px;grid-template-columns:minmax(0,1.85fr) minmax(298px,1fr);margin:14px 0}
+.map{display:flex;flex-direction:column}
+.head small{font-size:13px}canvas{display:block;width:100%}
+#plot{height:420px;margin:auto 0}
+.key{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted)}
+.key b{font-size:17px;vertical-align:middle}
+.device{padding:12px 0;border-bottom:1px solid var(--line)}
+.info{gap:6px;font-weight:700}
+.name{display:flex;align-items:center;gap:8px}
+.name i{width:11px;height:11px;border-radius:4px;background:var(--c)}
+.task{font-weight:600;overflow-wrap:anywhere}
+.position{font-size:13px;margin-top:2px}
+#height{height:85px;margin:6px 0}
+#altitude{margin-top:14px;font-size:14px;font-weight:bold}
+#explain{color:var(--muted);font-size:13px}
+#buttons{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+#buttons button{font-weight:500;font-size:13px;text-align:left;overflow-wrap:anywhere}
+#buttons b{margin-right:6px;color:var(--accent)}
+footer{font-size:13px;margin:15px 2px}
+@media(max-width:805px){
+main{margin-top:16px}.panel{padding:14px}.layout{grid-template-columns:minmax(0,1fr)}
+#plot{height:min(88vw,420px)}.actions{gap:5px}.actions button{font-size:13px;padding:6px 9px}
+.head{gap:5px}.key{gap:10px}.control{gap:7px}.control output{font-size:21px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><p id="method"></p><h1 id="title"></h1></div><span class="tag" id="source"></span></header>
+<section class="panel timebar">
+  <div class="control">
+    <div><output for="seek" id="clock"></output> <span id="total"></span></div>
+    <div class="actions">
+      <button id="home">回到开局</button><button id="prev">上个事件</button><button id="next">下个事件</button>
+    </div>
+  </div>
+  <input type="range" id="seek" aria-label="仿真进度" min="0" step="1">
+  <p id="current" aria-live="polite"></p>
+</section>
+<div class="layout">
+<section class="panel map">
+  <div class="head"><h2>场地轨迹</h2><small>robot_map　·　坐标单位为米</small></div>
+  <canvas id="plot" role="img" aria-label="任务点与设备在所选时刻前的轨迹，具体坐标见设备状态"></canvas>
+  <div class="key"><span><b>○</b> 待执行</span><span><b>◉</b> 执行中</span><span><b>✓</b> 已完成</span><span id="walls">灰色为地图占据区</span></div>
+</section>
+<section class="panel">
+  <div class="head"><h2>设备状态</h2><small id="done"></small></div>
+  <div id="devices"></div>
+  <p id="altitude"></p>
+  <canvas id="height" role="img" aria-label="无人机在 Gazebo 的高度记录"></canvas>
+  <p id="explain"></p>
+</section>
+</div>
+<section class="panel">
+  <div class="head"><h2>关键事件</h2><small>选择任一时间点，查看当时的任务与位置</small></div>
+  <div id="buttons"></div>
+</section>
+<footer>仿真数据只读回放。位置取当前时刻或之前最近的记录，轨迹线连接相邻采样点。计时从开始派单算起。此页面不连接机器人或飞控。</footer>
+</main>
+<script id="data" type="application/json">__TRACE_JSON__</script>
+<script>
+"use strict"
+const byId = id => document.getElementById(id)
+const data = JSON.parse(byId("data").textContent)
+const hasAir = Boolean(data.tracks.uav_1)
+const colors = {robot:"#006cc7",robot_2:"#bf4a13",uav_1:"#7532c5"}
+const phases = {prime:"接管准备",switch:"切换模式",arming:"解锁",climb:"爬升",outbound:"飞往观察点",capture:"取图",return:"返航",landing:"降落",idle:"待命"}
+const verbs = {added:"加入",executing:"接到",interrupted:"中断",succeeded:"完成",failed:"失败",online:"恢复",offline:"下线",frame:"取图",priority:"调整优先级",map:"更新地图版本"}
+const secs = ms => (ms/1000).toFixed(2)
+const seek = byId("seek")
+const labels = Object.create(null)
+function element(parent, tag, text, className) {
+  const node = document.createElement(tag)
+  if(text) node.textContent = text
+  if(className) node.className = className
+  parent.append(node)
+  return node
+}
+byId("title").textContent = data.title + " · 轨迹回放"
+byId("source").textContent = hasAir ? "Gazebo 同场仿真" : ({model:"离线运动模型",ros:"ROS 2 仿真",replay:"地面回放与 PX4 在环"})[data.source]
+byId("method").textContent = "变电站巡检　/　" + data.method + "　/　种子 " + data.seed
+byId("total").textContent = " / " + secs(data.end) + " 秒"
+byId("walls").hidden = !data.map
+if(!hasAir) byId("height").style.display = "none"
+byId("explain").textContent = hasAir ? "紫色虚线为 X500 真值的地面投影。高度取自 Gazebo 模型，竖线标出当前时刻。" :
+  "地图只画已记录的地面位置。独立飞控和离线模型没有同场飞行真值。"
+for(const [id,name] of Object.entries(data.names)) {
+  const device = element(byId("devices"),"div","","device")
+  const line = element(device,"div","","info")
+  const who = element(line,"span","","name")
+  const dot = element(who,"i")
+  dot.style.setProperty("--c",colors[id] || "#566d7e")
+  who.append(name)
+  labels[id] = [element(line,"span","","task"),element(device,"div","","position")]
+}
+const groups = new Map()
+for(const [ms,kind,id,task] of data.events) {
+  if(!groups.has(ms)) groups.set(ms,[])
+  if(ms===0 && kind==="added") continue
+  groups.get(ms).push([data.names[id],verbs[kind],task].filter(Boolean).join(" "))
+}
+const times = [...groups.keys()]
+const jumps = new Map()
+for(const [ms,notes] of groups) {
+  const button = element(byId("buttons"),"button")
+  element(button,"b",secs(ms))
+  button.append(notes.join("、") || "开局")
+  button.onclick = () => update(ms)
+  jumps.set(ms,button)
+}
+function surface(id) {
+  const canvas=byId(id), ratio=window.devicePixelRatio||1
+  const w=canvas.clientWidth, h=canvas.clientHeight
+  canvas.width=w*ratio
+  canvas.height=h*ratio
+  const ctx=canvas.getContext("2d")
+  ctx.scale(ratio,ratio)
+  ctx.lineCap="round"
+  ctx.lineJoin="round"
+  return {ctx,w,h}
+}
+function line(c,color,x,y,a,b,width=1) {
+  c.beginPath()
+  c.moveTo(x,y)
+  c.lineTo(a,b)
+  c.strokeStyle=color
+  c.lineWidth=width
+  c.stroke()
+}
+function dot(c,x,y,r,fill,stroke) {
+  c.beginPath()
+  c.arc(x,y,r,0,2*Math.PI)
+  c.fillStyle=fill
+  c.fill()
+  c.strokeStyle=stroke
+  c.lineWidth=2
+  c.stroke()
+}
+function terrain(ms,states,positions) {
+  const {ctx:c,w,h}=surface("plot")
+  const [l,b,r,t]=data.bounds
+  const scale=Math.min((w-40)/(r-l),(h-40)/(t-b))
+  const X=x=>(w-(r-l)*scale)/2+(x-l)*scale
+  const Y=y=>(h-(t-b)*scale)/2+(t-y)*scale
+  c.fillStyle="#f5f9fa"
+  c.fillRect(X(l),Y(t),(r-l)*scale,(t-b)*scale)
+  if(data.map) {
+    const [x,y,d,spans]=data.map
+    c.fillStyle="#d2dfe3"
+    for(const [row,col,count] of spans) c.fillRect(X(x+d*col),Y(y+d*(row+1)),count*d*scale+.1,d*scale+.3)
+  }
+  c.font="11px system-ui"
+  c.fillStyle="#5c737c"
+  const step=Math.max(2,Math.ceil(35/scale))
+  for(let x=Math.ceil(l/step)*step;x<=r;x+=step) {
+    line(c,"#dfebed",X(x),Y(b),X(x),Y(t))
+    c.fillText(x,X(x)-5,Y(b)+15)
+  }
+  for(let y=Math.ceil(b/step)*step;y<=t;y+=step) {
+    line(c,"#dfebed",X(l),Y(y),X(r),Y(y))
+    c.fillText(y,X(l)-18,Y(y)+4)
+  }
+  for (const [id,rows] of Object.entries(data.tracks)) {
+    c.beginPath()
+    let last=-Infinity
+    for(const [stamp,x,y] of rows) {
+      if(stamp>ms) break
+      if(stamp-last>1200) c.moveTo(X(x),Y(y))
+      else c.lineTo(X(x),Y(y))
+      last=stamp
+    }
+    c.setLineDash(id==="uav_1"?[5,5]:[])
+    c.lineWidth=3
+    c.strokeStyle=colors[id]||"#566d7e"
+    c.stroke()
+  }
+  c.setLineDash([])
+  for (const [key,stage] of states) {
+    const [x,y]=data.tasks[key], px=X(x), py=Y(y)
+    const color=stage==="succeeded"?"#008372":stage==="executing"?"#143b4d":"#76949f"
+    dot(c,px,py,6,stage==="added"?"white":color,color)
+    c.fillStyle="white"
+    c.font="bold 10px system-ui"
+    if(stage==="succeeded") c.fillText("✓",px-4,py+4)
+    if(stage==="executing") dot(c,px,py,1.5,"white","white")
+    c.font="bold 12px system-ui"
+    c.strokeStyle="white"
+    c.lineWidth=4
+    const dx=px+c.measureText(key).width+14>w ? -c.measureText(key).width-10 : 10
+    c.strokeText(key,px+dx,py+4)
+    c.fillStyle="#193747"
+    c.fillText(key,px+dx,py+4)
+  }
+  for (const [id,p] of Object.entries(positions)) {
+    if(p) dot(c,X(p[1]),Y(p[2]),8,colors[id]||"#566d7e","white")
+  }
+}
+function altitude(ms,current) {
+  if(!hasAir) return
+  const {ctx:c,w,h}=surface("height")
+  const points=data.tracks.uav_1
+  const top=Math.ceil(points.reduce((a,r)=>Math.max(a,r[3]),1))
+  const X=t=>Math.max(0,t)*w/data.end, Y=z=>h-9-Math.max(0,z)*(h-19)/top
+  line(c,"#d8e4e5",0,Y(0),w,Y(0))
+  let last=-Infinity
+  c.beginPath()
+  for(const [stamp,,,z] of points) {
+    if(stamp-last>1200) c.moveTo(X(stamp),Y(z))
+    else c.lineTo(X(stamp),Y(z))
+    last=stamp
+  }
+  c.lineWidth=2.5
+  c.strokeStyle=colors.uav_1
+  c.stroke()
+  line(c,"#53657c",X(ms),3,X(ms),h-4)
+  if(current) dot(c,X(ms),Y(current[3]),5,colors.uav_1,"white")
+  byId("altitude").textContent="无人机高度　"+(current?current[3].toFixed(2)+" m":"暂无采样")
+}
+function update(ms) {
+  seek.value = ms
+  byId("clock").textContent=secs(ms)
+  const states=new Map(), active=new Map(), offline=new Set()
+  let recent=null
+  for(const [t,kind,id,task] of data.events) {
+    if(t>ms) break
+    recent=t
+    if(kind==="offline") offline.add(id)
+    if(kind==="online") offline.delete(id)
+    if(kind==="added") states.set(task,"added")
+    if(kind==="executing") {
+      active.set(id,task)
+      states.set(task,kind)
+    }
+    if(["succeeded","failed","interrupted"].includes(kind)) {
+      active.delete(id)
+      states.set(task,kind==="interrupted"?"added":kind)
+    }
+  }
+  const done=[...states.values()].filter(k=>k==="succeeded").length
+  byId("done").textContent="已完成 "+done+" / 已发布 "+states.size
+  byId("current").textContent=recent===null?"尚未派单":"最近事件　"+secs(recent)+" 秒　"+(groups.get(recent).join("，")||"开局")
+  for(const [t,button] of jumps) button.classList.toggle("active",t===recent)
+  byId("prev").disabled=ms<=0
+  byId("next").disabled=ms>=data.end
+  const positions=Object.create(null)
+  for(const [id,[task,position]] of Object.entries(labels)) {
+    task.textContent=offline.has(id)?"离线":active.get(id)||"空闲"
+    let point
+    for(const row of data.tracks[id]||[]) {
+      if(row[0]>ms) break
+      point=row
+    }
+    if(!point || ms-point[0]>1200) {
+      position.textContent=data.tracks[id]?"该时刻缺少新采样":"没有同场位置记录"
+      continue
+    }
+    positions[id]=point
+    const coords="x "+point[1].toFixed(2)+"　y "+point[2].toFixed(2)
+    position.textContent=id==="uav_1"?(phases[point[4]]||point[4])+"　"+coords:coords
+  }
+  terrain(ms,states,positions)
+  altitude(ms,positions.uav_1)
+}
+seek.max=data.end
+seek.oninput=()=>update(Number(seek.value))
+byId("home").onclick=()=>update(0)
+byId("prev").onclick=()=>update([...times].reverse().find(t=>t<Number(seek.value))??0)
+byId("next").onclick=()=>update(times.find(t=>t>Number(seek.value))??data.end)
+window.addEventListener("resize",()=>update(Number(seek.value)))
+update(data.events.find(e=>e[1]==="frame")?.[0] ?? 0)
+</script>
+</body>
+</html>

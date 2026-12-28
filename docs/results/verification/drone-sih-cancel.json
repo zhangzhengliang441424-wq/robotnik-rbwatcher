@@ -1,0 +1,44 @@
+{
+  "profile": "sitl",
+  "token": "c4f1006bc0ac4cf894181c1579381f34",
+  "phases": [
+    "idle",
+    "prime",
+    "switch",
+    "arming",
+    "climb",
+    "outbound",
+    "return",
+    "landing",
+    "locked"
+  ],
+  "wrong_token": "编号与当前飞行任务不匹配",
+  "second_assignment": "飞控忙或尚未就绪，先执行 drone status",
+  "busy_stop": "飞控尚未空闲，请查询状态。有任务时先按编号取消并等待回执",
+  "cancel_at_xyz_m": [
+    -3.1669020652770996,
+    0.1849987804889679,
+    3.832763671875
+  ],
+  "ack": "已请求取消，等待飞控回执",
+  "result": {
+    "token": "c4f1006bc0ac4cf894181c1579381f34",
+    "task": "view_c4f1006bc0ac4cf894181c1579381f34",
+    "site": "N08",
+    "outcome": "failed",
+    "reason": "operator cancellation"
+  },
+  "completed": 0,
+  "armed": false,
+  "grounded": true,
+  "ready": false,
+  "phase": "locked",
+  "reason": "operator cancellation",
+  "after_cancel": "operator cancellation",
+  "events": [
+    "submitted",
+    "cancel",
+    "finished"
+  ],
+  "audit_rejection": "包含已请求取消的飞行"
+}

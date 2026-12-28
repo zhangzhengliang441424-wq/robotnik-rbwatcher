@@ -1,0 +1,279 @@
+{
+  "source": "Synthetic MAVLink over Linux PTYs, no physical aircraft",
+  "requested_duration_s": 2,
+  "cases": {
+    "good": {
+      "exit_code": 0,
+      "bytes_written_by_monitor": 0,
+      "report": {
+        "version": 1,
+        "check": "passive_serial",
+        "observed_s": 2.0127,
+        "streams": {
+          "HEARTBEAT": {
+            "updates_seen": 37,
+            "limit_s": 2.2,
+            "first_s": 0.0501,
+            "max_silence_s": 0.0829,
+            "exceeded_limit": false,
+            "final_age_s": 0.0547,
+            "fresh_at_end": true
+          },
+          "LOCAL_POSITION_NED": {
+            "updates_seen": 37,
+            "limit_s": 0.45,
+            "first_s": 0.0501,
+            "max_silence_s": 0.0829,
+            "exceeded_limit": false,
+            "final_age_s": 0.0547,
+            "fresh_at_end": true
+          },
+          "SYS_STATUS": {
+            "updates_seen": 37,
+            "limit_s": 2.0,
+            "first_s": 0.0501,
+            "max_silence_s": 0.0829,
+            "exceeded_limit": false,
+            "final_age_s": 0.0547,
+            "fresh_at_end": true
+          },
+          "EXTENDED_SYS_STATE": {
+            "updates_seen": 37,
+            "limit_s": 1.5,
+            "first_s": 0.0501,
+            "max_silence_s": 0.0829,
+            "exceeded_limit": false,
+            "final_age_s": 0.0547,
+            "fresh_at_end": true
+          },
+          "GPS_RAW_INT": {
+            "updates_seen": 37,
+            "limit_s": 1.5,
+            "first_s": 0.0501,
+            "max_silence_s": 0.0829,
+            "exceeded_limit": false,
+            "final_age_s": 0.0547,
+            "fresh_at_end": true
+          },
+          "ESTIMATOR_STATUS": {
+            "updates_seen": 37,
+            "limit_s": 2.2,
+            "first_s": 0.0501,
+            "max_silence_s": 0.0829,
+            "exceeded_limit": false,
+            "final_age_s": 0.0547,
+            "fresh_at_end": true
+          },
+          "HOME_POSITION": {
+            "updates_seen": 37,
+            "limit_s": 5.0,
+            "first_s": 0.0501,
+            "max_silence_s": 0.0829,
+            "exceeded_limit": false,
+            "final_age_s": 0.0547,
+            "fresh_at_end": true
+          },
+          "GLOBAL_POSITION_INT": {
+            "updates_seen": 37,
+            "limit_s": 1.0,
+            "first_s": 0.0501,
+            "max_silence_s": 0.0829,
+            "exceeded_limit": false,
+            "final_age_s": 0.0547,
+            "fresh_at_end": true
+          }
+        },
+        "missing": [],
+        "complete_at_end": true,
+        "telemetry_problem": "",
+        "plan_sha256": null,
+        "handoff_blocker": null
+      }
+    },
+    "pause": {
+      "exit_code": 0,
+      "bytes_written_by_monitor": 0,
+      "report": {
+        "version": 1,
+        "check": "passive_serial",
+        "observed_s": 2.0222,
+        "streams": {
+          "HEARTBEAT": {
+            "updates_seen": 21,
+            "limit_s": 2.2,
+            "first_s": 0.052,
+            "max_silence_s": 0.6796,
+            "exceeded_limit": false,
+            "final_age_s": 0.3048,
+            "fresh_at_end": true
+          },
+          "LOCAL_POSITION_NED": {
+            "updates_seen": 21,
+            "limit_s": 0.45,
+            "first_s": 0.052,
+            "max_silence_s": 0.6796,
+            "exceeded_limit": true,
+            "final_age_s": 0.3048,
+            "fresh_at_end": true
+          },
+          "SYS_STATUS": {
+            "updates_seen": 21,
+            "limit_s": 2.0,
+            "first_s": 0.052,
+            "max_silence_s": 0.6796,
+            "exceeded_limit": false,
+            "final_age_s": 0.3048,
+            "fresh_at_end": true
+          },
+          "EXTENDED_SYS_STATE": {
+            "updates_seen": 21,
+            "limit_s": 1.5,
+            "first_s": 0.052,
+            "max_silence_s": 0.6796,
+            "exceeded_limit": false,
+            "final_age_s": 0.3048,
+            "fresh_at_end": true
+          },
+          "GPS_RAW_INT": {
+            "updates_seen": 21,
+            "limit_s": 1.5,
+            "first_s": 0.052,
+            "max_silence_s": 0.6796,
+            "exceeded_limit": false,
+            "final_age_s": 0.3048,
+            "fresh_at_end": true
+          },
+          "ESTIMATOR_STATUS": {
+            "updates_seen": 21,
+            "limit_s": 2.2,
+            "first_s": 0.052,
+            "max_silence_s": 0.6796,
+            "exceeded_limit": false,
+            "final_age_s": 0.3048,
+            "fresh_at_end": true
+          },
+          "HOME_POSITION": {
+            "updates_seen": 21,
+            "limit_s": 5.0,
+            "first_s": 0.052,
+            "max_silence_s": 0.6796,
+            "exceeded_limit": false,
+            "final_age_s": 0.3048,
+            "fresh_at_end": true
+          },
+          "GLOBAL_POSITION_INT": {
+            "updates_seen": 21,
+            "limit_s": 1.0,
+            "first_s": 0.052,
+            "max_silence_s": 0.6796,
+            "exceeded_limit": false,
+            "final_age_s": 0.3048,
+            "fresh_at_end": true
+          }
+        },
+        "missing": [],
+        "complete_at_end": true,
+        "telemetry_problem": "",
+        "plan_sha256": null,
+        "handoff_blocker": null
+      }
+    },
+    "absent": {
+      "exit_code": 2,
+      "bytes_written_by_monitor": 0,
+      "report": {
+        "version": 1,
+        "check": "passive_serial",
+        "observed_s": 2.0275,
+        "streams": {
+          "HEARTBEAT": {
+            "updates_seen": 0,
+            "limit_s": 2.2,
+            "first_s": null,
+            "max_silence_s": 2.0275,
+            "exceeded_limit": false,
+            "final_age_s": null,
+            "fresh_at_end": false
+          },
+          "LOCAL_POSITION_NED": {
+            "updates_seen": 0,
+            "limit_s": 0.45,
+            "first_s": null,
+            "max_silence_s": 2.0275,
+            "exceeded_limit": true,
+            "final_age_s": null,
+            "fresh_at_end": false
+          },
+          "SYS_STATUS": {
+            "updates_seen": 0,
+            "limit_s": 2.0,
+            "first_s": null,
+            "max_silence_s": 2.0275,
+            "exceeded_limit": true,
+            "final_age_s": null,
+            "fresh_at_end": false
+          },
+          "EXTENDED_SYS_STATE": {
+            "updates_seen": 0,
+            "limit_s": 1.5,
+            "first_s": null,
+            "max_silence_s": 2.0275,
+            "exceeded_limit": true,
+            "final_age_s": null,
+            "fresh_at_end": false
+          },
+          "GPS_RAW_INT": {
+            "updates_seen": 0,
+            "limit_s": 1.5,
+            "first_s": null,
+            "max_silence_s": 2.0275,
+            "exceeded_limit": true,
+            "final_age_s": null,
+            "fresh_at_end": false
+          },
+          "ESTIMATOR_STATUS": {
+            "updates_seen": 0,
+            "limit_s": 2.2,
+            "first_s": null,
+            "max_silence_s": 2.0275,
+            "exceeded_limit": false,
+            "final_age_s": null,
+            "fresh_at_end": false
+          },
+          "HOME_POSITION": {
+            "updates_seen": 0,
+            "limit_s": 5.0,
+            "first_s": null,
+            "max_silence_s": 2.0275,
+            "exceeded_limit": false,
+            "final_age_s": null,
+            "fresh_at_end": false
+          },
+          "GLOBAL_POSITION_INT": {
+            "updates_seen": 0,
+            "limit_s": 1.0,
+            "first_s": null,
+            "max_silence_s": 2.0275,
+            "exceeded_limit": true,
+            "final_age_s": null,
+            "fresh_at_end": false
+          }
+        },
+        "missing": [
+          "HEARTBEAT",
+          "LOCAL_POSITION_NED",
+          "SYS_STATUS",
+          "EXTENDED_SYS_STATE",
+          "GPS_RAW_INT",
+          "ESTIMATOR_STATUS",
+          "HOME_POSITION",
+          "GLOBAL_POSITION_INT"
+        ],
+        "complete_at_end": false,
+        "telemetry_problem": "incomplete telemetry",
+        "plan_sha256": null,
+        "handoff_blocker": null
+      }
+    }
+  }
+}

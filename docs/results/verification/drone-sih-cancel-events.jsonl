@@ -1,0 +1,3 @@
+{"event": "submitted", "token": "c4f1006bc0ac4cf894181c1579381f34", "site": "N08", "task": "view_c4f1006bc0ac4cf894181c1579381f34"}
+{"event": "cancel", "token": "c4f1006bc0ac4cf894181c1579381f34", "site": "N08"}
+{"event": "finished", "token": "c4f1006bc0ac4cf894181c1579381f34", "task": "view_c4f1006bc0ac4cf894181c1579381f34", "site": "N08", "outcome": "failed", "reason": "operator cancellation"}

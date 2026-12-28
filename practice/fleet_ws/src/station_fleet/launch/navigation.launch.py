@@ -15,8 +15,11 @@ from launch.events.process import SignalProcess
 from launch.substitutions import LaunchConfiguration
 
 
-def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=False, truth_map_tf=False):
+def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=False,
+                 truth_map_tf=False, arrival_check="auto"):
     """Make a private ament prefix. Both vehicles use the same map frame."""
+    # Auto keeps the original workshop/demo settings. Experiments can hold the checker fixed.
+    position_only = truth_map_tf if arrival_check == "auto" else arrival_check == "position"
     simulated_pose = os.environ.get("RB_SIM_ODOM") == "1"
     for part in ("bringup", "localization", "navigation"):
         package = "robotnik_simulation_" + part
@@ -68,7 +71,7 @@ def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=
                     planner = config["/**"]["planner_server"]["ros__parameters"]
                     planner["GridBased"] = {
                         "plugin": "nav2_smac_planner::SmacPlanner2D",
-                        "tolerance": 0.15 if truth_map_tf else 0.0, "cost_travel_multiplier": 4.0,
+                        "tolerance": 0.15 if position_only else 0.0, "cost_travel_multiplier": 4.0,
                     }
                     if long_routes:
                         planner["GridBased"]["allow_unknown"] = False
@@ -98,15 +101,14 @@ def make_profile(root, robot, settings, share, live_obstacles=True, long_routes=
                         "required_movement_radius": 0.15, "required_movement_angle": 0.15,
                         "movement_time_allowance": 25.0,
                     }
-                    params["general_goal_checker"].update(
-                        xy_goal_tolerance=0.30 if truth_map_tf else 0.20,
-                        yaw_goal_tolerance=0.28 if truth_map_tf else 0.18)
-                    if truth_map_tf:
+                    if position_only:
                         # OATH survey checkpoints specify positions, with no required heading.
                         params["general_goal_checker"].update(
                             plugin="nav2_controller::PositionGoalChecker",
                             xy_goal_tolerance=0.30)
                         params["general_goal_checker"].pop("yaw_goal_tolerance", None)
+                    else:
+                        params["general_goal_checker"].update(xy_goal_tolerance=0.20, yaw_goal_tolerance=0.18)
                     params["FollowPath"] = {
                         "plugin": "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController",
                         "desired_linear_vel": settings.get("speed", 0.45), "lookahead_dist": 0.45,
@@ -158,7 +160,8 @@ def start(context):
         make_profile(root, robot, settings, get_package_share_directory,
                      LaunchConfiguration("live_obstacles").perform(context) == "true",
                      LaunchConfiguration("long_routes").perform(context) == "true",
-                     LaunchConfiguration("truth_map_tf").perform(context) == "true")
+                     LaunchConfiguration("truth_map_tf").perform(context) == "true",
+                     LaunchConfiguration("arrival_check").perform(context))
     except Exception:
         shutil.rmtree(root)
         raise
@@ -190,6 +193,7 @@ def generate_launch_description():
         DeclareLaunchArgument("robot_id", choices=["robot", "robot_2"]),
         DeclareLaunchArgument("workshop_speeds", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("truth_map_tf", default_value="false", choices=["true", "false"]),
+        DeclareLaunchArgument("arrival_check", default_value="auto", choices=["auto", "position", "pose"]),
         DeclareLaunchArgument("long_routes", default_value="false", choices=["true", "false"]),
         DeclareLaunchArgument("live_obstacles", default_value="true", choices=["true", "false"]),
         DeclareLaunchArgument("component", default_value="all",

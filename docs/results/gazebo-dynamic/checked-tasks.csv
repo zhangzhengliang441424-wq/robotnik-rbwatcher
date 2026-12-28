@@ -1,0 +1,12 @@
+task,type,state,robot,completion_sim_s,evidence
+P01,1,completed,robot_2,70.6,samples/oath_6968f2d06e7e4e3fa996e787e8dd9ff6/photo-70400000000.png
+P02,1,completed,robot,70.6,samples/oath_bec7972680494346bac554541d3f7917/photo-70400000000.png
+P03,2,completed,robot_2,137.772,samples/oath_4bc1bd8d08ef4323897bd72016dfa332/scan-137400000000.pcd
+P04,1,completed,robot,27.4,samples/oath_d6082043bf9e4aca939bd7459c4f7236/photo-27200000000.png
+P05,1,completed,robot_2,57.0,samples/oath_469540cabf56485893eb766cfc3fe0e5/photo-56800000000.png
+P06,2,completed,robot_2,94.068,samples/oath_d71b3a76dc6d4e92b536eb09d0a2baa4/scan-93800000000.pcd
+P07,1,completed,robot,62.4,samples/oath_f40fc3ddddbc4772876748cbd5b97773/photo-62200000000.png
+P08,1,completed,robot,44.0,samples/oath_47dfb2398ade4ffe8d9c205044b6d20f/photo-43800000000.png
+A08,3,completed,uav_1,56.2,flight/01f4c2870cef4f458b3dafa5dc78efb0/observation.json
+D01,1,completed,robot_2,36.068,samples/oath_1bcf7418b6454ab684ad150b92e9f9ee/photo-35800000000.png
+A01,3,completed,uav_1,102.2,flight/6748f4ec078e421ea8500441def3b166/observation.json

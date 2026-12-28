@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "profile": "sitl",
+  "robot": "uav_1",
+  "task": "one_view",
+  "token": "17dccb0d4fce4f19a5bb257cb36ea3b3",
+  "site": "N08",
+  "equipment": "station_electrical_stuff_part_1",
+  "review_of": null,
+  "plan_sha256": "cf2311e28c868c5740013eaa4dd6df82bf10f0b087ef50b33061cdc9208193ae",
+  "goal_xyz": [
+    -4.71,
+    -3.0,
+    4.0
+  ],
+  "observation": {
+    "xyz": [
+      -5.014924239367247,
+      -3.024339497089386,
+      4.01385498046875
+    ],
+    "ned": [
+      -4.2187299728393555,
+      -1.9604392051696777,
+      -4.3284912109375
+    ],
+    "speed_m_s": 0.27275413783736885,
+    "battery_pct": 75,
+    "boot_ms": 30400,
+    "error_m": 0.306207712763816,
+    "elapsed_s": 18.917099012000108
+  },
+  "home_xy": [
+    -3.0,
+    1.0
+  ],
+  "landed_xyz": [
+    -3.512964081019163,
+    1.014617383480072,
+    -0.18743896484375
+  ],
+  "landed": true,
+  "armed": false,
+  "land_mode_seen": true,
+  "duration_s": 48.90699366700028,
+  "end_boot_ms": 59136,
+  "frame_sha256": null
+}

@@ -1,0 +1,132 @@
+{
+  "source": "Gazebo ROS 2 passive subscriptions",
+  "samples": {
+    "/uav_1/ground_truth/pose": {
+      "frame": "robot_map",
+      "xyz": [
+        -3.00000000009274,
+        0.9999999999728058,
+        -0.013112106652455324
+      ]
+    },
+    "/uav_1/camera/camera_info": {
+      "width": 640,
+      "height": 480,
+      "k": [
+        269.96816635131836,
+        0.0,
+        320.0,
+        0.0,
+        269.9681854248047,
+        240.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "d": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "r": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "p": [
+        269.96816635131836,
+        0.0,
+        320.0,
+        0.0,
+        0.0,
+        269.9681854248047,
+        240.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    "/uav_1/camera/image_raw": {
+      "width": 640,
+      "height": 480,
+      "encoding": "rgb8"
+    },
+    "/robot/robotnik_base_control/odom": {
+      "frame": "robot_odom"
+    },
+    "/robot_2/robotnik_base_control/odom": {
+      "frame": "robot_2_odom"
+    }
+  },
+  "received": {
+    "/uav_1/ground_truth/pose": 98,
+    "/uav_1/camera/camera_info": 29,
+    "/uav_1/camera/image_raw": 28,
+    "/robot/robotnik_base_control/odom": 172,
+    "/robot_2/robotnik_base_control/odom": 3
+  },
+  "last_sim_s": {
+    "/uav_1/ground_truth/pose": 5.624,
+    "/uav_1/camera/camera_info": 5.6,
+    "/uav_1/camera/image_raw": 5.4,
+    "/robot/robotnik_base_control/odom": 5.62,
+    "/robot_2/robotnik_base_control/odom": 5.624
+  },
+  "synchronized": [
+    {
+      "sim_s": 5.0,
+      "camera_xyz": [
+        -2.999999998399807,
+        1.0000000004455918,
+        0.08648247132834215
+      ],
+      "optical_axis_z": -0.9999999953623622,
+      "rotation_xyzw": [
+        0.7071067803668085,
+        -0.7071067803666339,
+        3.4051919462191805e-05,
+        -3.40482841747383e-05
+      ]
+    },
+    {
+      "sim_s": 5.2,
+      "camera_xyz": [
+        -2.9999999986053907,
+        1.000000000405227,
+        0.08667434581006207
+      ],
+      "optical_axis_z": -0.9999999953621275,
+      "rotation_xyzw": [
+        0.7071067803667588,
+        -0.7071067803666007,
+        3.405260896838849e-05,
+        -3.4049318611314834e-05
+      ]
+    },
+    {
+      "sim_s": 5.4,
+      "camera_xyz": [
+        -2.9999999991448174,
+        1.0000000002634044,
+        0.08680312450838748
+      ],
+      "optical_axis_z": -0.9999999953615353,
+      "rotation_xyzw": [
+        0.7071067803666266,
+        -0.7071067803665235,
+        3.405421145538133e-05,
+        -3.405206424568734e-05
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+scenario,cohort,algorithm,n,seeds,requested_seeds,sim_s_mean,sim_s_sd,ground_m_mean,ground_m_sd,flight_s_mean,flight_s_sd
+ground,20d8c9c4af1eab58,4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573,2,42 43,2,90.25,1.7678,49.0179,0.3723,0,0.0
+ground,20d8c9c4af1eab58,dijkstra_nearest,2,42 43,2,90.25,1.7678,49.0179,0.3723,0,0.0
+ground,20d8c9c4af1eab58,euclid_nearest,2,42 43,2,84.0,2.1213,49.537,0.2506,0,0.0
+ground,20d8c9c4af1eab58,oath,2,42 43,2,103.0,13.435,48.7446,3.1135,0,0.0
+ground,20d8c9c4af1eab58,oath_scarcity,2,42 43,2,91.75,0.3536,50.992,0.5733,0,0.0
+air-ground,2aa8c8e274adf0c4,4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573,2,42 43,2,99.5,0.0,45.6362,0.257,34.7039,0.0
+air-ground,2aa8c8e274adf0c4,dijkstra_nearest,2,42 43,2,99.5,0.0,45.6362,0.257,34.7039,0.0
+air-ground,2aa8c8e274adf0c4,euclid_nearest,2,42 43,2,99.5,0.0,45.6362,0.257,34.7039,0.0
+air-ground,2aa8c8e274adf0c4,oath,2,42 43,2,89.5,4.9497,50.7622,3.6891,34.7039,0.0
+air-ground,2aa8c8e274adf0c4,oath_scarcity,2,42 43,2,86.5,0.7071,54.9027,0.8055,34.7039,0.0

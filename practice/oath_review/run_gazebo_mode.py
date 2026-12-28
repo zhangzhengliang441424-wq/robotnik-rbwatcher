@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import os
 import signal
+import shutil
 import subprocess
 import sys
 import time
@@ -13,10 +15,16 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "practice" / "oath"))
+from gazebo.lifecycle import FleetWorld
+
 RESULTS_DIR = REPO_ROOT / "practice" / "results"
-DEFAULT_ENV_PY = Path("/home/liang/文档/ChatGPT/作业：找项目/references/oath-env/bin/python3")
+DEFAULT_ENV_PY = Path(os.environ.get("OATH_PYTHON", sys.executable))
 DEFAULT_SITES = REPO_ROOT / "practice" / "oath" / "fixtures" / "station-eight.csv"
 DEFAULT_MAP = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-aligned" / "occupancy.npz"
+if not DEFAULT_MAP.exists():
+    DEFAULT_MAP = REPO_ROOT / ".run/oath/occupancy.npz"
+ENGINE = "podman" if shutil.which("podman") else "docker"
 DEFAULT_CHECK_LIVE = REPO_ROOT / "practice" / "oath" / "check_live.py"
 DEFAULT_AUDIT = REPO_ROOT / "practice" / "oath_review" / "analyze_live_run.py"
 
@@ -56,27 +64,11 @@ def run_cmd(cmd: list[str], env: dict[str, str] | None = None, timeout: int = 30
     return subprocess.run(cmd, cwd=str(REPO_ROOT), env=env, text=True, capture_output=True, timeout=timeout)
 
 
-def stop_fleet() -> None:
-    run_cmd(["bash", "robotnik.sh", "stop", "fleet"], timeout=60)
-
-
-def start_fleet_and_wait(profile_args: list[str], ready_timeout: int = 120) -> tuple[str, int]:
-    """Start fleet platform with controlled profile; retry once on cold-start failure."""
-    for attempt in (1, 2):
-        stop_fleet()
-        res = run_cmd(["bash", "robotnik.sh", "start", "fleet", *profile_args], timeout=120)
-        if res.returncode != 0:
-            if attempt == 2:
-                raise RuntimeError(f"start fleet failed: {res.stdout}\n{res.stderr}")
-            continue
-        deadline = time.monotonic() + ready_timeout
-        while time.monotonic() < deadline:
-            st = run_cmd(["bash", "robotnik.sh", "status", "fleet"], timeout=20)
-            out = st.stdout + st.stderr
-            if out.count("nav=True") == 2 and "rb-fleet 运行中" in out:
-                return out, attempt
-            time.sleep(2.0)
-    raise RuntimeError("Gazebo fleet did not reach 2x nav=True after cold-start retry")
+# Retain the original Python entry points and CLI arguments for the existing runners.
+world = FleetWorld(ENGINE)
+start_fleet_and_wait = world.start_and_wait
+stop_fleet = world.close
+atexit.register(stop_fleet)
 
 
 def terminate_process_group(proc: subprocess.Popen[str]) -> None:
@@ -118,7 +110,7 @@ def main() -> None:
     oath_env["OATH_MAP"] = str(map_path)
 
     bridge_proc = subprocess.Popen(
-        ["bash", "robotnik.sh", "oath", "--mode", args.mode, "--max-batch", str(args.max_batch)],
+        ["bash", "robotnik.sh", "sim", "--mode", args.mode, "--max-batch", str(args.max_batch)],
         cwd=str(REPO_ROOT),
         env=oath_env,
         stdout=subprocess.PIPE,
@@ -137,12 +129,12 @@ def main() -> None:
         while time.monotonic() < lease_deadline:
             if bridge_proc.poll() is not None:
                 out = bridge_proc.stdout.read() if bridge_proc.stdout else ""
-                raise RuntimeError(f"robotnik.sh oath exited early ({bridge_proc.returncode}):\n{out}")
+                raise RuntimeError(f"robotnik.sh sim exited early ({bridge_proc.returncode}):\n{out}")
             candidates = [p for p in RESULTS_DIR.glob("oath-live-*") if p.name not in before_dirs]
             if candidates:
                 cand = max(candidates, key=lambda p: p.stat().st_mtime)
                 if (cand / "status.json").exists():
-                    st_ctl = run_cmd(["bash", "robotnik.sh", "oathctl", "status"], timeout=15)
+                    st_ctl = run_cmd(["bash", "robotnik.sh", "sim-ctl", "status"], timeout=15)
                     if st_ctl.returncode == 0 and "success=True" in st_ctl.stdout:
                         run_dir = cand
                         break
@@ -156,7 +148,7 @@ def main() -> None:
         if args.enable_viz:
             run_cmd(
                 [
-                    "podman",
+                    ENGINE,
                     "exec",
                     "-d",
                     "rb-fleet",
@@ -168,10 +160,10 @@ def main() -> None:
             )
 
         # 3. Start OATH execution
-        start_res = run_cmd(["bash", "robotnik.sh", "oathctl", "start"], timeout=25)
+        start_res = run_cmd(["bash", "robotnik.sh", "sim-ctl", "start"], timeout=25)
         (run_dir / "operator-start.txt").write_text(start_res.stdout + start_res.stderr, encoding="utf-8")
         if start_res.returncode != 0 or "success=True" not in start_res.stdout:
-            raise RuntimeError(f"oathctl start failed:\n{start_res.stdout}\n{start_res.stderr}")
+            raise RuntimeError(f"sim-ctl start failed:\n{start_res.stdout}\n{start_res.stderr}")
         print(f"[{args.mode}] Started mission in {run_dir.relative_to(REPO_ROOT)}", flush=True)
 
         # 4. Monitor terminal completion
@@ -192,7 +184,7 @@ def main() -> None:
             if args.enable_viz and not viz_checked and state.get("round", 0) >= 1:
                 probe = run_cmd(
                     [
-                        "podman",
+                        ENGINE,
                         "exec",
                         "rb-fleet",
                         "bash",
@@ -231,14 +223,14 @@ def main() -> None:
             raise TimeoutError(f"[{args.mode}] Mission timed out after {args.timeout}s (last counts={final_state.get('metrics', {}).get('task_counts')})")
 
         time.sleep(1.5)
-        pause_res = run_cmd(["bash", "robotnik.sh", "oathctl", "pause"], timeout=20)
-        rel_res = run_cmd(["bash", "robotnik.sh", "oathctl", "release"], timeout=20)
+        pause_res = run_cmd(["bash", "robotnik.sh", "sim-ctl", "pause"], timeout=20)
+        rel_res = run_cmd(["bash", "robotnik.sh", "sim-ctl", "release"], timeout=20)
         (run_dir / "operator-stop.txt").write_text(
             pause_res.stdout + pause_res.stderr + "\n" + rel_res.stdout + rel_res.stderr, encoding="utf-8"
         )
     finally:
         if args.enable_viz:
-            run_cmd(["podman", "exec", "rb-fleet", "pkill", "-f", "oath_rviz_viz.py"], timeout=10)
+            run_cmd([ENGINE, "exec", "rb-fleet", "pkill", "-f", "oath_rviz_viz.py"], timeout=10)
         terminate_process_group(bridge_proc)
         stop_fleet()
 

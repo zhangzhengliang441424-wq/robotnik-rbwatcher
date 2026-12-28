@@ -1,0 +1,16 @@
+# Host inspection environment at 45295d7, CPython 3.12.14 on Linux x86-64.
+# Optional constraints only for requirements-live.txt, excluding ROS and PX4 build environments.
+cloudpickle==3.1.3
+fastcrc==0.5.0
+joblib==1.6.0
+lxml==6.2.1
+narwhals==2.31.0
+numpy==2.5.5
+pillow==13.0.0
+pymavlink==2.4.50
+pyserial==3.5
+PyYAML==6.0.5
+scikit-learn==1.10.0
+scipy==1.18.1
+shapely==2.2.0
+threadpoolctl==3.8.0

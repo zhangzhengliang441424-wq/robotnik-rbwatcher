@@ -1,0 +1,12 @@
+# Control for air-ground.yaml. Keep all sensors, work and release times, omit only the outage.
+version: 1
+name: always-online
+scene: scenes/substation.yaml
+tasks: ../oath/fixtures/station-eight.csv
+events:
+  - {at: 0, operation: add_task, data: {id: A08, type: aerial, site: N08}}
+  - {at: 4, operation: add_task, data: {id: D01, type: normal, xy: [2.0, 1.0], priority: high}}
+  - {at: 10, operation: add_task, data: {id: A01, type: aerial, site: N01}}
+max_batch: 1
+tick_s: 0.5
+horizon_s: 400

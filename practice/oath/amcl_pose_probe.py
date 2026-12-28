@@ -21,6 +21,7 @@ WORLD_MAP_ORIGIN = (-19., 6.)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--stop-file', type=Path, help='Exit after the lab requests a clean shutdown')
     args = parser.parse_args()
     rclpy.init()
     node = rclpy.create_node('oath_amcl_pose_observer')
@@ -50,11 +51,11 @@ def main():
 
     try:
         with args.output.open('x', newline='', buffering=1) as stream:
-            writer = csv.writer(stream)
+            writer = csv.writer(stream, lineterminator='\n')
             writer.writerow(('sim_s', 'robot', 'truth_x', 'truth_y', 'tf_sim_s',
                              'tf_x', 'tf_y', 'error_m', 'amcl_sim_s', 'amcl_x', 'amcl_y',
                              'amcl_var_x', 'amcl_var_y'))
-            while rclpy.ok():
+            while rclpy.ok() and not (args.stop_file and args.stop_file.exists()):
                 rclpy.spin_once(node, timeout_sec=.05)
                 with lock:
                     samples = truth.copy()

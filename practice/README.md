@@ -1,5 +1,7 @@
 # 变电站巡检 · 双车任务分配实验
 
+> 这一页保留原双车课堂实验。研究新算法时可以从 [分步实验](../docs/EXPERIMENT_GUIDE.md)、[空地同场仿真](../docs/PX4.md) 或 [仓库首页](../README.md) 进入。
+
 **研究问题**　同一项变电站通道巡查，执行车辆临时下线时，继续等它恢复，还是把任务交给另一台车？在相同出生点、任务点和下线时间下，比较完成情况和总耗时。
 
 ## 在本机启动和管理
@@ -119,4 +121,4 @@ bash robotnik.sh mission
 
 ## 想改算法时看哪里
 
-`fleet_ws/src/station_fleet/config/station.yaml` 定义车速、巡检能力及目标点。`fleet_ws/src/station_fleet/scripts/dispatcher` 的 `dispatch()` 按能力筛选，然后调用同目录 `allocation.py` 的 `choose_robot(task, candidates)`。在这里写你的选车算法。输入含任务编号、技能、目标点和各候选车的位置、速度与能力，输出一个候选车编号。默认按直线距离除以速度选择；`finish()` 和 `retry_pending()` 处理事件后的等待与改派。要单独学习生成机器人、定位和传感器，可打开同目录的 Step2.md，或者 [Robotnik 官方 Workshop](https://github.com/RobotnikAutomation/roscon2025_rbwatcher_workshop)。
+`fleet_ws/src/station_fleet/config/station.yaml` 定义车速、巡检能力及目标点。`fleet_ws/src/station_fleet/scripts/dispatcher` 的 `dispatch()` 按能力筛选，然后调用同目录 `allocation.py` 的 `choose_robot(task, candidates)`。在这里写你的选车算法。输入含任务编号、技能、目标点和各候选车的位置、速度与能力，输出一个候选车编号。默认按直线距离除以速度选择；`finish()` 和 `retry_pending()` 处理事件后的等待与改派。要系统了解实验流程，可打开 [实验指南](../docs/EXPERIMENT_GUIDE.md)，或者 [Robotnik 官方 Workshop](https://github.com/RobotnikAutomation/roscon2025_rbwatcher_workshop)。

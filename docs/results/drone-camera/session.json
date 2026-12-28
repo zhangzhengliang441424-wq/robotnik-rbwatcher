@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "profile": "gazebo",
+  "robot": "uav_1",
+  "plan_sha256": "cfabc14b8ddfe57323c33b2a35a7ec6a28a82e64be0c8f9972fd1367bc66baf4",
+  "fleet_image_sha256": "78bacad950af29149ec75ada202d466e57fc7bcbd5c2e4c066af789b27cba150",
+  "commit": "4750a7632063e3884f09ddb745dae41f31b6bce4",
+  "drone_code_sha256": "fea07feaff83c572f1578cb8fcf8969cd51dcb9d3c1cde2242f9a6c4338cf6f1"
+}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "source_run": "sitl-install-d",
+  "sha256": {
+    "algorithm.py": "2ac35b28ee433e7448e0b82870ebd0faf8e8df12607a8a62c3c5dfee6291aebe",
+    "allocator.py": "4324a96cfd2b74fb77f826ad5b2ff98df82870adb87579fb61087a81bb1d9573",
+    "events.jsonl": "5e426ee8fd5f9c2abfd97231ccf11542e78e565984b6ae5314c42f295c370d13",
+    "flight/17dccb0d4fce4f19a5bb257cb36ea3b3/observation.json": "18d807ec21f4c54d1d861fe744c08f74d8a5aa8fee48db45020ce40abd157faa",
+    "flight/simulator.json": "ef63a9e8a4eae85815421d8732bbb02535065d8715346be03e69b84e41ee5a27",
+    "flight-plan.json": "cf2311e28c868c5740013eaa4dd6df82bf10f0b087ef50b33061cdc9208193ae",
+    "occupancy.npz": "336547b578f05a90f77d10b27b24ae744dd5a28fa7c784869e9159f1c8f94b86",
+    "replay/8ec833dcc7da4959928b2ffe31a34410.json": "4797787b3d0e1c5f3fd85b44af1996e791c7626e72baeb6cf04940166c9b2455",
+    "replay/f00289ce91e34888ae9e10a1843a3930.json": "b3b9e7db8087bdc663d0ca14623e096aed661bf8e18408012e2075d338146c4a",
+    "run.json": "f6aca8f280be58fc416dc4dc6682cd39b5cb7e7d105642974cf193ea299893b8",
+    "scenario.yaml": "0520fc0325fdaf475d7db43cfe6993439baa9a96a4ddf027e310f52a4e8e9bc1",
+    "scene.yaml": "4b6b7a26569b78aa4389e7608ba5d98cb46f54124c8e54652abb67fe091ed160",
+    "station.yaml": "495fd5a0c268a2c97e1317d56104b7772365be9af83edbaf5d4e507fcff77373",
+    "status.json": "7852f2abf570998ae1892571b2bd1c7eaf3eaa4b9d54e7b33e1805740c4becab",
+    "targets.csv": "c19ac612afa711dc31154084d97261fca369066869ea59d2a5d8f2bdfcb19055"
+  }
+}
