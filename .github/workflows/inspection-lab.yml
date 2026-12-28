@@ -21,13 +21,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: bash robotnik.sh oath-setup
+      - run: bash robotnik.sh setup
       - name: Test external policies including standalone OATH plugin without upstream checkout
         run: |
           bash robotnik.sh lab batch choice multi \
             --allocator practice/algorithms/oath.py \
             --allocator practice/algorithms/air_first.py --seeds 42
-      - run: bash robotnik.sh oath-test
+      - run: bash robotnik.sh test
       - name: Check drone mounts, camera formats and flight interfaces
         run: |
           bash robotnik.sh drone setup --host

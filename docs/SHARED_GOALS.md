@@ -78,26 +78,26 @@ bash robotnik.sh start fleet px4:=true truth_map_tf:=true rviz:=false
 2. **终端 A** 接入调度器，保持它运行。等待 `OATH lease acquired`。
 
 ```bash
-bash robotnik.sh oath-gz --scenario paired --mode oath
+bash robotnik.sh sim-gz --scenario paired --mode oath
 ```
 
 3. **终端 B** 打开巡检地图。点击工具栏的 **Publish Point**，再点蓝色方块 L01 附近。绿圈表示选中，顶部显示 `PAUSED` 和 `L01 + N01`。同一时刻只能选一个目标。点位必须位于 `robot_map`，且在 0.75 米内只有一个候选。未命中时保持上次选择。
 
 ```bash
-bash robotnik.sh oath-map
+bash robotnik.sh sim-map
 ```
 
 4. **终端 C** 也能用编号选择，适用于没有桌面的机器。无桌面时第一步同时加 `gui:=false` 并跳过第三步。只需用一种方式选择。
 
 ```bash
-bash robotnik.sh oathctl select_target '{"task":"L01"}'
-bash robotnik.sh oathctl status
+bash robotnik.sh sim-ctl select_target '{"task":"L01"}'
+bash robotnik.sh sim-ctl status
 ```
 
 5. 确认状态中 `shared_goal` 是目标组合，三台设备均已就绪。在 **终端 C** 明确开始。首次开始或恢复后目标锁定，暂停也不能修改。每次选择记为 `target_selected`，实际采用的组合记为 `shared_goal`。两者可在 `events.jsonl` 中查阅。
 
 ```bash
-bash robotnik.sh oathctl start
+bash robotnik.sh sim-ctl start
 ```
 
 6. 完成后按 [暂停与释放步骤](PX4.md#自己控制实验的开始与结束) 退出。重复做实验时也可以直接指定 `bash robotnik.sh lab run paired --backend gazebo --target L01`，平台会独立冷启动，在任务结束后关闭本轮仿真。

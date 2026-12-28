@@ -3,7 +3,7 @@
 # Never update an existing full author or PX4 checkout.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
-case "${1:-}" in ""|--sitl|--map-only|--with-oath-upstream) ;; *) echo "Usage: bash robotnik.sh oath-setup [--map-only|--with-oath-upstream|--sitl]" >&2; exit 2 ;; esac
+case "${1:-}" in ""|--sitl|--map-only|--with-oath-upstream) ;; *) echo "Usage: bash robotnik.sh setup [--map-only|--with-oath-upstream|--sitl]" >&2; exit 2 ;; esac
 mkdir -p .run
 env_dir=.run/oath-env
 [[ -x "$env_dir/bin/python" ]] || python3 -m venv "$env_dir"

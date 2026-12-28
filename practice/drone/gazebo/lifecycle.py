@@ -46,7 +46,12 @@ def owner(engine, token):
 class FleetWorld:
     """Use the same ownership rules for the original three modes and lab run/batch."""
     def __init__(self, engine=None):
-        self.engine = engine or shutil.which('podman') or shutil.which('docker')
+        if engine is None:
+            self.engine = 'podman' if shutil.which('podman') else 'docker' if shutil.which('docker') else None
+        elif engine not in ('podman', 'docker') and Path(engine).name in ('podman', 'docker'):
+            self.engine = Path(engine).name
+        else:
+            self.engine = engine
         self.token = None
 
     def start(self, flags, *, env=None, log=None):

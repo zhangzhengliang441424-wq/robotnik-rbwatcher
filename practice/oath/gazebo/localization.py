@@ -1,8 +1,10 @@
 """Time-aligned, read-only ground pose diagnostics shared by the workshop and the lab."""
 import csv
 import json
+import os
+import signal
 import subprocess
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from math import fsum, hypot
 from pathlib import Path
 from statistics import median, quantiles
@@ -120,9 +122,15 @@ def pose_probe(world, raw, log, localization):
         try:
             proc.wait(timeout=12)
         except subprocess.TimeoutExpired:
-            proc.terminate()
-            proc.wait(timeout=5)
-            raise
+            with suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                with suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=5)
         stop.unlink(missing_ok=True)
     if proc.returncode:
         raise RuntimeError(f'定位观测进程异常退出，见 {log.name}')

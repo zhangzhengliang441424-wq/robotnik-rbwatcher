@@ -1,6 +1,8 @@
 """Gazebo Harmonic sensors. Ground truth audits observations, never drives the aircraft."""
 from collections import deque
+from contextlib import nullcontext
 from math import dist
+import threading
 from time import monotonic
 
 from .plan import AIRCRAFT
@@ -26,6 +28,7 @@ class World:
         from gz.msgs10.pose_v_pb2 import Pose_V
         from gz.transport13 import Node
 
+        self._lock = threading.Lock()
         self.node = Node()
         self.clock = 0.
         self.last_tick = monotonic()
@@ -38,32 +41,52 @@ class World:
                 raise RuntimeError('Cannot subscribe to ' + WORLD + name)
             self.topics.append(WORLD + name)
 
+    def _guard(self):
+        lock = getattr(self, '_lock', None)
+        return lock if lock is not None else nullcontext()
+
     def _time(self, message):
         stamp = seconds(message.sim)
-        if stamp > self.clock:
-            self.clock = stamp
-            self.last_tick = monotonic()
+        with self._guard():
+            if stamp > self.clock:
+                self.clock = stamp
+                self.last_tick = monotonic()
 
     def _pose(self, message):
         for model in message.pose:
             if model.name == AIRCRAFT:
-                self.poses.append((seconds(message.header.stamp), map_xyz(model.position)))
+                sample = (seconds(message.header.stamp), map_xyz(model.position))
+                with self._guard():
+                    self.poses.append(sample)
                 break
 
     def _frame(self, message):
-        self.frame = (seconds(message.header.stamp), message)
+        sample = (seconds(message.header.stamp), message)
+        with self._guard():
+            self.frame = sample
 
-    def position(self, stamp):
+    def snapshot_clock(self):
+        with self._guard():
+            return self.clock, self.last_tick
+
+    def _position_locked(self, stamp):
         sample = min(self.poses.copy(), key=lambda pair: abs(stamp - pair[0]), default=None)
         if sample and abs(stamp - sample[0]) <= .1:
             return sample[1]
         return None
 
+    def position(self, stamp):
+        with self._guard():
+            return self._position_locked(stamp)
+
     def ready(self, plan):
-        point = self.position(self.clock)
+        with self._guard():
+            clock = self.clock
+            point = self._position_locked(clock)
+            frame = self.frame
         if point is None or dist(point, (*plan.home, 0.)) > 1.5:
             return 'waiting for Gazebo aircraft at the workshop pad'
-        if not self.frame or not -.1 <= self.clock - self.frame[0] <= .6:
+        if not frame or not -.1 <= clock - frame[0] <= .6:
             return 'waiting for the Gazebo downward camera'
         return ''
 
@@ -78,12 +101,14 @@ class Camera:
         self.file = folder / 'frame.png'
         self.sample = None
 
-    def poll(self):
-        frame = self.world.frame
-        if not frame or frame[0] <= self.start or not 0 <= self.world.clock - frame[0] <= .5:
-            return None
-        stamp, msg = frame
-        point = self.world.position(stamp)
+    def poll(self, now=None):
+        with self.world._guard():
+            frame = self.world.frame
+            clock = self.world.clock if now is None else now
+            if not frame or frame[0] <= self.start or not 0 <= clock - frame[0] <= .5:
+                return None
+            stamp, msg = frame
+            point = self.world._position_locked(stamp)
         if point is None:
             return None
         # gz.msgs.PixelFormatType.RGB_INT8, tightly packed.

@@ -40,6 +40,7 @@ class Job:
     interrupted: bool = False
     accepted_ns: int = 0
     switch_to: str = ""
+    cancel_requested: bool = False
 
 
 class Patrol:
@@ -201,7 +202,12 @@ class Dispatcher(Node):
                     elif token not in self.oath_results:
                         self.oath_results[token] = dict(robot=robot, outcome="canceled before dispatch",
                                                         evidence="")
-                elif task_id not in self.tasks and token not in self.oath_results:
+                elif task_id in self.tasks:
+                    job = self.jobs.get(robot)
+                    if job and job.task == task_id and job.state == "unknown":
+                        res.message = "Action status unknown"
+                        return res
+                elif token not in self.oath_results:
                     skill = request["skill"]
                     x, y = request["xy"]
                     modes = {"rgb": "normal", "lidar": "special"}
@@ -217,6 +223,7 @@ class Dispatcher(Node):
                     if not reply[0]:
                         # An uncertain send stays owned and is never acknowledged as failed.
                         res.message = reply[1]
+                        return res
             else:
                 raise ValueError("Unknown execution operation")
             res.success = True
@@ -614,6 +621,7 @@ class Dispatcher(Node):
         return res
 
     def stop_job(self, job):
+        job.cancel_requested = True
         if job.state == "sampling":
             self.finish(job, "canceled")
         elif job.state != "canceling":
@@ -627,7 +635,6 @@ class Dispatcher(Node):
                 return
             try:
                 if not future.result().goals_canceling and job.state == "canceling":
-                    job.state = "moving"
                     self.get_logger().warning(f"{job.task}: cancel not accepted; waiting for Nav2 result")
             except Exception as exc:
                 self.uncertain(job, exc)
@@ -652,11 +659,13 @@ class Dispatcher(Node):
             self.uncertain(job, f"status {status}")
         else:
             task = self.tasks[job.task]
+            if job.state == "canceling" or job.cancel_requested:
+                detail = ("canceled (already arrived)" if task["skill"] == "visit"
+                          else "canceled (already arrived; sampling skipped)")
+                self.finish(job, detail)
+                return
             if task["skill"] == "visit":
                 self.finish(job, "succeeded")
-                return
-            if job.state == "canceling":
-                self.finish(job, "canceled (already arrived; sampling skipped)")
                 return
             job.state = "sampling"
             job.arrived_ns = self.get_clock().now().nanoseconds

@@ -16,7 +16,7 @@ if [[ -z "${OATH_PYTHON:-}" && ! -x "$v" ]]; then
     v=../references/oath-env/bin/python
 fi
 if [[ ! -x "$v" ]]; then
-    echo "未找到 Python 环境，请先运行 bash robotnik.sh oath-setup。" >&2
+    echo "未找到 Python 环境，请先运行 bash robotnik.sh setup。" >&2
     exit 1
 fi
 out="practice/results/老师演示-$(date +%Y%m%d-%H%M%S)"

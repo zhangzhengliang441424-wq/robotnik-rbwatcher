@@ -76,7 +76,7 @@ class WorkshopTests(unittest.TestCase):
             self.assertEqual(runner.call_args.args[0], ['docker', 'stop', 'a' * 64])
 
     def test_scenario_selects_world_and_keeps_overrides(self):
-        for name, expected in [('ground', 'oath'), ('air-ground', 'oath-gz')]:
+        for name, expected in [('ground', 'sim'), ('air-ground', 'sim-gz')]:
             args = parser_for_lab().parse_args(['run', name, '--backend', 'gazebo', '--seed', '57',
                                                 '--max-batch', '2', '--mode', 'oath_scarcity'])
             _, plan = setup(args)
@@ -91,6 +91,239 @@ class WorkshopTests(unittest.TestCase):
         _, plan = setup(args)
         command = bridge_command(args, 'trial', plan)
         self.assertEqual(command[command.index('--mode') + 1], 'dijkstra_nearest')
+
+    def test_fleet_world_normalizes_engine_name(self):
+        with patch('gazebo.lifecycle.shutil.which', side_effect=lambda name: '/usr/bin/docker' if name == 'docker' else None):
+            self.assertEqual(FleetWorld().engine, 'docker')
+        self.assertEqual(FleetWorld('/usr/bin/podman').engine, 'podman')
+        self.assertEqual(FleetWorld('docker').engine, 'docker')
+
+    def test_dispatcher_cancel_result_race_and_uncertain_send(self):
+        import importlib.machinery
+        import importlib.util
+        import sys
+        from types import ModuleType
+        from unittest.mock import Mock
+
+        goal_status = SimpleNamespace(STATUS_CANCELED=5, STATUS_ABORTED=6, STATUS_SUCCEEDED=4)
+        fake_rclpy = ModuleType('rclpy')
+        fake_rclpy_action = ModuleType('rclpy.action')
+        fake_rclpy_action.ActionClient = object
+        fake_rclpy_node = ModuleType('rclpy.node')
+        fake_rclpy_node.Node = object
+        fake_rclpy_qos = ModuleType('rclpy.qos')
+        fake_rclpy_qos.qos_profile_sensor_data = object()
+        fake_rclpy_time = ModuleType('rclpy.time')
+        fake_rclpy_time.Time = object
+        fake_action_msgs = ModuleType('action_msgs')
+        fake_action_msgs_msg = ModuleType('action_msgs.msg')
+        fake_action_msgs_msg.GoalStatus = goal_status
+        fake_ament = ModuleType('ament_index_python')
+        fake_pkgs = ModuleType('ament_index_python.packages')
+        fake_pkgs.get_package_share_directory = lambda _: ''
+        fake_nav2 = ModuleType('nav2_msgs')
+        fake_nav2_action = ModuleType('nav2_msgs.action')
+        fake_nav2_action.NavigateToPose = object
+        fake_sensor = ModuleType('sensor_msgs')
+        fake_sensor_msg = ModuleType('sensor_msgs.msg')
+        fake_sensor_msg.Image = object
+        fake_sensor_msg.PointCloud2 = object
+        fake_sf = ModuleType('station_fleet')
+        fake_sf_srv = ModuleType('station_fleet.srv')
+        fake_sf_srv.ManageTask = object
+        fake_sf_srv.OathCommand = object
+        fake_std = ModuleType('std_srvs')
+        fake_std_srv = ModuleType('std_srvs.srv')
+        fake_std_srv.SetBool = object
+        fake_std_srv.Trigger = object
+        fake_lc = ModuleType('lifecycle_msgs')
+        fake_lc_srv = ModuleType('lifecycle_msgs.srv')
+        fake_lc_srv.GetState = object
+        fake_tf2 = ModuleType('tf2_ros')
+        fake_tf2.Buffer = object
+        fake_tf2.TransformException = Exception
+        fake_tf2.TransformListener = object
+        fake_alloc = ModuleType('allocation')
+        fake_alloc.choose_robot = lambda *a: None
+        fake_ev = ModuleType('evidence')
+        fake_ev.save_sample = lambda *a: None
+        stubs = {
+            'allocation': fake_alloc, 'evidence': fake_ev,
+            'rclpy': fake_rclpy, 'rclpy.action': fake_rclpy_action, 'rclpy.node': fake_rclpy_node,
+            'rclpy.qos': fake_rclpy_qos, 'rclpy.time': fake_rclpy_time,
+            'action_msgs': fake_action_msgs, 'action_msgs.msg': fake_action_msgs_msg,
+            'ament_index_python': fake_ament, 'ament_index_python.packages': fake_pkgs,
+            'nav2_msgs': fake_nav2, 'nav2_msgs.action': fake_nav2_action,
+            'sensor_msgs': fake_sensor, 'sensor_msgs.msg': fake_sensor_msg,
+            'station_fleet': fake_sf, 'station_fleet.srv': fake_sf_srv,
+            'std_srvs': fake_std, 'std_srvs.srv': fake_std_srv,
+            'lifecycle_msgs': fake_lc, 'lifecycle_msgs.srv': fake_lc_srv,
+            'tf2_ros': fake_tf2,
+        }
+        path = HERE.parent / 'fleet_ws/src/station_fleet/scripts/dispatcher'
+        with patch.dict(sys.modules, stubs):
+            loader = importlib.machinery.SourceFileLoader('dispatcher_test', str(path))
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            mod = importlib.util.module_from_spec(spec)
+            loader.exec_module(mod)
+
+        node = mod.Dispatcher.__new__(mod.Dispatcher)
+        node.jobs = {}
+        node.tasks = {'v1': {'skill': 'visit'}, 'c1': {'skill': 'rgb'}}
+        node.oath_lease = 'a' * 32
+        node.oath_results = {}
+        node.robots = {'robot': {'oath_skills': ['normal']}}
+        node.get_logger = lambda: Mock()
+        finished = []
+        node.finish = lambda job, outcome: finished.append((job.task, outcome))
+        node.uncertain = Mock()
+
+        callbacks = []
+        handle = Mock()
+        cancel_future = Mock()
+        cancel_future.add_done_callback.side_effect = callbacks.append
+        handle.cancel_goal_async.return_value = cancel_future
+        job = mod.Job(robot='robot', task='v1', state='moving', handle=handle)
+        node.jobs['robot'] = job
+        node.stop_job(job)
+        self.assertTrue(job.cancel_requested)
+        self.assertEqual(job.state, 'canceling')
+        callbacks[0](SimpleNamespace(result=lambda: SimpleNamespace(goals_canceling=[])))
+        self.assertEqual(job.state, 'canceling')
+        node.on_result(job, SimpleNamespace(result=lambda: SimpleNamespace(status=goal_status.STATUS_SUCCEEDED)))
+        self.assertEqual(finished, [('v1', 'canceled (already arrived)')])
+
+        # Verify oath_execution does not report uncertain send as success=True.
+        node.dispatch = lambda task_id, robot, external=True: (False, 'send failed')
+        req = SimpleNamespace(operation='execute', payload_json=json.dumps({
+            'lease': 'a' * 32, 'robot': 'robot', 'token': 'b' * 32, 'skill': 'rgb', 'xy': [1.0, 2.0]
+        }))
+        res = SimpleNamespace(success=False, message='')
+        node.oath_execution(req, res)
+        self.assertFalse(res.success)
+        self.assertEqual(res.message, 'send failed')
+        # Duplicate execute while job is unknown must also return success=False.
+        node.jobs['robot'] = mod.Job(robot='robot', task='oath_' + 'b' * 32, state='unknown')
+        res2 = SimpleNamespace(success=False, message='')
+        node.oath_execution(req, res2)
+        self.assertFalse(res2.success)
+        self.assertIn('unknown', res2.message)
+
+    def test_oath_station_timeouts_cancel_dedup_and_obstacle_rollback(self):
+        import importlib.machinery
+        import importlib.util
+        import sys
+        from types import ModuleType
+        from unittest.mock import Mock
+
+        fake_rclpy = ModuleType('rclpy')
+        fake_rclpy_clock = ModuleType('rclpy.clock')
+        fake_rclpy_clock.Clock = object
+        fake_rclpy_clock.ClockType = SimpleNamespace(STEADY_TIME=0)
+        fake_rclpy_node = ModuleType('rclpy.node')
+        fake_rclpy_node.Node = object
+        fake_rclpy_qos = ModuleType('rclpy.qos')
+        fake_rclpy_qos.DurabilityPolicy = SimpleNamespace(TRANSIENT_LOCAL=0)
+        fake_rclpy_qos.QoSProfile = object
+        fake_geom = ModuleType('geometry_msgs')
+        fake_geom_msg = ModuleType('geometry_msgs.msg')
+        fake_geom_msg.PointStamped = object
+        fake_nav = ModuleType('nav_msgs')
+        fake_nav_msg = ModuleType('nav_msgs.msg')
+        fake_nav_msg.Path = object
+        fake_sf = ModuleType('station_fleet')
+        fake_sf_srv = ModuleType('station_fleet.srv')
+        fake_sf_srv.OathCommand = SimpleNamespace(Request=lambda **kw: SimpleNamespace(**kw))
+        fake_std = ModuleType('std_msgs')
+        fake_std_msg = ModuleType('std_msgs.msg')
+        fake_std_msg.String = lambda data='': SimpleNamespace(data=data)
+        stubs = {
+            'rclpy': fake_rclpy, 'rclpy.clock': fake_rclpy_clock, 'rclpy.node': fake_rclpy_node,
+            'rclpy.qos': fake_rclpy_qos, 'geometry_msgs': fake_geom, 'geometry_msgs.msg': fake_geom_msg,
+            'nav_msgs': fake_nav, 'nav_msgs.msg': fake_nav_msg,
+            'station_fleet': fake_sf, 'station_fleet.srv': fake_sf_srv,
+            'std_msgs': fake_std, 'std_msgs.msg': fake_std_msg,
+        }
+        path = HERE.parent / 'fleet_ws/src/oath_fleet_planner/scripts/oath_station'
+        with patch.dict(sys.modules, stubs):
+            loader = importlib.machinery.SourceFileLoader('oath_station_test', str(path))
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            mod = importlib.util.module_from_spec(spec)
+            loader.exec_module(mod)
+
+        node = mod.Station.__new__(mod.Station)
+        node.lease = 'lease1'
+        node.held = True
+        node.simulation = True
+        node.releasing = False
+        node.release_future = None
+        node.pending = None
+        node.inflight = {}
+        node.sent = set()
+        node.canceled = set()
+        node.paths = {}
+        node.revision = 1
+        node.last = {'revision': 1, 'robots': {'robot': {'xy': [0, 0], 'active': False}}, 'paused': True}
+        node.state_pub = Mock()
+        node.graph_pub = Mock()
+        node.get_logger = lambda: Mock()
+        node.execution_client = Mock()
+        node.execution_client.service_is_ready.return_value = True
+
+        # 1. Pending timeout clears self.pending and removes pending request.
+        stuck = Mock()
+        stuck.done.return_value = False
+        node.pending = mod.FutureOperation('snapshot', stuck, deadline=1.0)
+        with patch.object(mod, 'monotonic', return_value=2.0):
+            with self.assertRaisesRegex(RuntimeError, 'Timed out'):
+                node.step()
+        self.assertIsNone(node.pending)
+        node.execution_client.remove_pending_request.assert_called_once_with(stuck)
+
+        # 2. Exception in inflight future.result() cleans up self.inflight.
+        done_resp = SimpleNamespace(success=True, message='{}')
+        node.pending = mod.FutureOperation('snapshot', SimpleNamespace(done=lambda: True, result=lambda: done_resp), 10.0)
+        bad_future = Mock()
+        bad_future.done.return_value = True
+        bad_future.result.side_effect = RuntimeError('dds failure')
+        node.inflight['tok1'] = mod.FutureOperation('cancel', bad_future, 10.0)
+        cancel_done = SimpleNamespace(done=lambda: True, result=lambda: SimpleNamespace(success=True, message=''))
+        node.inflight['tok2'] = mod.FutureOperation('cancel', cancel_done, 10.0)
+        node.call_host = Mock(return_value={
+            'snapshot': node.last,
+            'commands': [{'operation': 'cancel', 'token': 'tok2'}],
+        })
+        with patch.object(mod, 'monotonic', return_value=2.0):
+            node.step()
+        self.assertNotIn('tok1', node.inflight)
+        self.assertNotIn('tok2', node.inflight)
+        self.assertIn('tok2', node.canceled)
+        node.execution_client.call_async.assert_not_called()
+
+        # 3. Obstacle host rejection triggers remove_obstacle rollback.
+        node.spawn_obstacle = Mock(return_value='oath_barrier_test')
+        node.remove_obstacle = Mock()
+        node.call_host = Mock(side_effect=ValueError('blocked'))
+        req = SimpleNamespace(operation='inject_obstacle', payload_json=json.dumps({'xy': [5, 5], 'size': [1, 1]}))
+        res = SimpleNamespace(success=False, message='')
+        node.command(req, res)
+        self.assertFalse(res.success)
+        node.remove_obstacle.assert_called_once_with('oath_barrier_test')
+
+        # 4. Released callback exception resets self.releasing = False.
+        node.releasing = True
+        node.release_future = mod.FutureOperation('release', Mock(), 10.0)
+        err_future = Mock()
+        err_future.result.side_effect = RuntimeError('lost')
+        node.released(err_future)
+        self.assertFalse(node.releasing)
+        self.assertIsNone(node.release_future)
+
+        # 5. Half-diagonal clearance rejects corner encroachment.
+        node.last = {'robots': {'robot': {'xy': [2.2, 2.2]}}}
+        with self.assertRaisesRegex(ValueError, 'too close'):
+            node.spawn_obstacle = mod.Station.spawn_obstacle.__get__(node)
+            node.spawn_obstacle({'xy': [0, 0], 'size': [4, 4]})
 
     def test_ground_localization_requires_matching_simulation_before_start(self):
         args = parser_for_lab().parse_args(['run', 'ground', '--localization', 'amcl'])

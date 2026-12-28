@@ -7,7 +7,7 @@
 ## 0. 准备一次
 
 ```bash
-bash robotnik.sh oath-setup
+bash robotnik.sh setup
 ```
 
 这一步创建 `.run/oath-env`，下载并核验固定版本的作者代码和工作坊地图，生成对齐到 `robot_map` 的占据栅格。需要 Git、Python 3.12、`python3-venv` 和联网。下面的离线练习不启动容器。
@@ -246,9 +246,9 @@ bash robotnik.sh lab batch air-ground my-shift --modes dijkstra_nearest oath --s
 
 ## 原来的命令还在哪里
 
-- 原双车交互入口继续支持 `bash robotnik.sh oath --mode oath --max-batch 1`。另开终端用 `bash robotnik.sh oathctl start`。替换 `--mode` 即可分别运行两个最近邻。先确认车辆和导航就绪。
+- 原双车交互入口已更名为 `bash robotnik.sh sim --mode oath --max-batch 1`（旧别名 `oath` 仍兼容）。另开终端用 `bash robotnik.sh sim-ctl start`（旧别名 `oathctl` 仍兼容）。替换 `--mode` 即可分别运行两个最近邻。先确认车辆和导航就绪。
 - 原三模式 Gazebo 动态批跑会冷启动车队并在每轮结束时关闭。先结束已有实验，再执行以下命令。它使用原 [事件 JSON](../practice/oath/fixtures/dynamic-events.json)，含真实的仿真障碍物和代价地图检查。与本指南十秒内的空地时间表是两组实验。
-- 原 12 点离线对照、稀缺能力消融、AMCL 和跨障场景说明见 [OATH 入口](../practice/oath/README.md)。`oath-test` 会准备八点与十二点的对齐夹具。
+- 原 12 点离线对照、稀缺能力消融、AMCL 和跨障场景说明见 [OATH 入口](../practice/oath/README.md)。`test`（旧别名 `oath-test`）会准备八点与十二点的对齐夹具。
 
 ```bash
 .run/oath-env/bin/python practice/oath/run_gazebo_dynamic.py --headless \

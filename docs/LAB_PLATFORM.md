@@ -9,7 +9,7 @@
 在 Ubuntu 24.04、Python 3.12 的仓库根目录执行。第一次安装需要联网。下面几步使用离线运动模型，不启动 ROS、飞控或容器。
 
 ```bash
-bash robotnik.sh oath-setup --map-only
+bash robotnik.sh setup --map-only
 bash robotnik.sh lab inspect choice
 bash robotnik.sh lab plan choice --allocator practice/algorithms/air_first.py
 bash robotnik.sh lab batch choice multi --modes dijkstra_nearest \
@@ -21,10 +21,10 @@ bash robotnik.sh lab batch choice multi --modes dijkstra_nearest \
 要加入 OATH 和稀缺能力保护基线，先准备经过摘要校验的参考实现，再用[平台批次](../practice/experiments/batches/platform.yaml)运行 16 轮。小样本仅用于检验接口和实验流程。
 
 ```bash
-bash robotnik.sh oath-setup
+bash robotnik.sh setup
 bash robotnik.sh lab batch --config practice/experiments/batches/platform.yaml \
   --allocator practice/algorithms/air_first.py
-bash robotnik.sh oath-test
+bash robotnik.sh test
 ```
 
 ## 给一篇论文换场景和分配器

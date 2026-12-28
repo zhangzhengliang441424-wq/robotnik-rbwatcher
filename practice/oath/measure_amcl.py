@@ -70,7 +70,7 @@ done
                 stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         env = os.environ | {'OATH_SITES': str(args.sites.resolve()), 'OATH_MAP': str(args.map.resolve())}
         with (output / 'bridge.log').open('w') as log:
-            bridge = subprocess.Popen(['bash', 'robotnik.sh', 'oath', '--mode', args.mode,
+            bridge = subprocess.Popen(['bash', 'robotnik.sh', 'sim', '--mode', args.mode,
                                        '--max-batch', '1', '--nav-timeout', str(args.nav_timeout)],
                                       cwd=REPO, env=env, stdout=log, stderr=subprocess.STDOUT,
                                       start_new_session=True)
@@ -109,7 +109,7 @@ done
             # Allow the RViz marker observer to receive Round-1 clusters before mission start.
             sleep(1.5)
             print('地图窗口「OATH 双车巡检」显示任务点和两台车的路线。', flush=True)
-        raw = checked(['bash', 'robotnik.sh', 'oathctl', 'start'], output / 'operator-start.txt')
+        raw = checked(['bash', 'robotnik.sh', 'sim-ctl', 'start'], output / 'operator-start.txt')
         if 'success=True' not in raw:
             raise RuntimeError('OATH start request was rejected')
         started = monotonic()
@@ -140,7 +140,7 @@ done
         try:
             commands = [('gazebo-nav2.log', [ENGINE, 'logs', 'rb-fleet'])]
             if bridge and bridge.poll() is None and started is not None:
-                commands[:0] = [(f'operator-{op}.txt', ['bash', 'robotnik.sh', 'oathctl', op])
+                commands[:0] = [(f'operator-{op}.txt', ['bash', 'robotnik.sh', 'sim-ctl', op])
                                 for op in ('pause', 'release')]
             for filename, command in commands:
                 try:
@@ -206,7 +206,7 @@ def main():
     parser.add_argument('--nav-timeout', type=float, default=420)
     args = parser.parse_args()
     if not args.sites.is_file() or not args.map.is_file():
-        parser.error(f'找不到点位 {args.sites} 或地图 {args.map}。请先运行 bash robotnik.sh oath-setup')
+        parser.error(f'找不到点位 {args.sites} 或地图 {args.map}。请先运行 bash robotnik.sh setup')
     if not args.out.resolve().is_relative_to(PRACTICE):
         parser.error('结果目录需在共享的 practice/ 内，如 practice/results/amcl-01')
     if args.timeout <= 0 or args.nav_timeout <= 0:

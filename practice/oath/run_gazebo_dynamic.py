@@ -51,7 +51,7 @@ rclpy.shutdown()
 
 
 def ctl(log, op, payload=None):
-    command = ['bash', 'robotnik.sh', 'oathctl', op]
+    command = ['bash', 'robotnik.sh', 'sim-ctl', op]
     if payload is not None:
         command.append(json.dumps(payload))
     result = run_cmd(command, timeout=25)
@@ -99,7 +99,7 @@ def run_mode(mode, timeline, options):
     env = dict(os.environ, OATH_SITES=str(options.sites.resolve()), OATH_MAP=str(options.map.resolve()))
     with trace.open('w') as stream:
         bridge = subprocess.Popen(
-            ['bash', 'robotnik.sh', 'oath', '--mode', mode, '--max-batch', '1'],
+            ['bash', 'robotnik.sh', 'sim', '--mode', mode, '--max-batch', '1'],
             cwd=REPO_ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         deadline = monotonic() + 70

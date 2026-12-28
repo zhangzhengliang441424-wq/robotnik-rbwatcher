@@ -154,7 +154,7 @@ class Controller:
         if now > self.expires and flight.phase in ('prime', 'switch'):
             self.cancel = 'field handoff window expired'
         try:
-            answer = self.capture.poll() if self.capture else None
+            answer = (self.capture.poll(now) if self.world else self.capture.poll()) if self.capture else None
         except (OSError, ValueError):
             answer = False  # A camera error must not interrupt the return and landing loop.
         action = flight.tick(state, now, cancel=self.cancel, rejected=self.link.rejection,
@@ -236,13 +236,16 @@ def run(channel, plan: FlightPlan, connection, directory):
         with session as link, trace.open('x', buffering=1) as log:
             pilot = Controller(plan, connection, directory, link, world)
             last_contact = -math.inf
-            last_status, previous = 0., None
+            last_status, last_sim_status, previous = 0., -math.inf, None
             while True:
                 # A busy scene may run far below real time. Keep IPC/watchdog on wall time.
                 wall = monotonic()
-                if world and wall - world.last_tick > 30.:
-                    raise RuntimeError('No Gazebo clock for 30 s. Check fleet px4:=true')
-                now = world.clock if world else wall
+                if world:
+                    now, last_tick = world.snapshot_clock()
+                    if wall - last_tick > 30.:
+                        raise RuntimeError('No Gazebo clock for 30 s. Check fleet px4:=true')
+                else:
+                    now = wall
                 state = link.read(now)
                 if not stopping:
                     try:
@@ -267,14 +270,14 @@ def run(channel, plan: FlightPlan, connection, directory):
                 if world:
                     info.update(time=wall, sim_s=now, truth_xyz=world.position(now))
                 key = info['phase'], info['token'], info.get('armed'), info.get('landed_state')
-                if wall - last_status >= .19 or key != previous:
+                if wall - last_status >= .19 or (world and now - last_sim_status >= .2) or key != previous:
                     log.write(json.dumps(info, allow_nan=False) + '\n')
                     if not stopping:
                         try:
                             transmit(channel, info)
                         except OSError:
                             stopping = True
-                    last_status, previous = wall, key
+                    last_status, last_sim_status, previous = wall, now, key
                 if stopping and pilot.flight and now > pilot.flight.deadline + 25.:
                     break  # PX4 / the pilot retains control. No terminal receipt is fabricated.
                 sleep(max(0., .05 - (monotonic() - wall)))

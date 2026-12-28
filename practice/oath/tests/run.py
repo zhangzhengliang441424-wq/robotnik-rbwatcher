@@ -28,7 +28,7 @@ def main():
     if not grid_file.is_file():
         grid_file = CACHE / 'occupancy.npz'
     if not grid_file.is_file():
-        raise FileNotFoundError(f'Missing occupancy.npz in {upstream} or {CACHE}. Run bash robotnik.sh oath-setup.')
+        raise FileNotFoundError(f'Missing occupancy.npz in {upstream} or {CACHE}. Run bash robotnik.sh setup.')
     out.mkdir(parents=True, exist_ok=False)
     os.environ['OATH_UPSTREAM'] = str(upstream)
     sys.path.insert(0, str(HERE.parent / 'oath_review'))
