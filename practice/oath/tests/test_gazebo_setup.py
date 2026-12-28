@@ -79,10 +79,10 @@ esac
         executable.write_text('#!/bin/bash\nset -e\n' + body)
         executable.chmod(0o700)
 
-    def setup_command(self, fail=False, bundle=''):
+    def setup_command(self, fail=False, bundle='', command='setup'):
         env = dict(os.environ, PATH=f'{self.root}:{os.environ["PATH"]}', FAIL='yes' if fail else 'no',
                    RB_BUILD_CA=str(bundle))
-        process = subprocess.run(['bash', 'robotnik.sh', 'oath-setup', '--gazebo'], cwd=self.root,
+        process = subprocess.run(['bash', 'robotnik.sh', command, '--gazebo'], cwd=self.root,
                                  env=env, capture_output=True, text=True, timeout=10)
         self.assertEqual(process.returncode, 37 if fail else 0, process.stdout + process.stderr)
 
@@ -97,7 +97,7 @@ esac
         self.setup_command()
         self.assertTrue(package.is_file())
         self.assertEqual(self.log.read_text().splitlines(), ['build localhost/liang-rbwatcher:jazzy-cyclone'])
-        self.setup_command()
+        self.setup_command(command='oath-setup')
         self.assertEqual(len(self.log.read_text().splitlines()), 1)
 
     def test_setup_downloads_actor_once_and_scopes_the_ca_to_build_steps(self):
@@ -128,6 +128,7 @@ case "$1" in
   image)
     if [[ "$3" == --format ]]; then echo 1; else test -e "${3##*:}"; fi ;;
   build)
+    [[ "$DOCKER_BUILDKIT" == 1 ]]
     [[ "$*" == *"-t localhost/liang-rbwatcher:jazzy -t localhost/liang-rbwatcher:jazzy-cyclone"* ]]
     [[ "${@: -2:1}" == */containers/WorkshopVfs.Containerfile ]]
     test -s "${@: -2:1}"
@@ -155,7 +156,7 @@ esac
         for driver, ca in (('vfs', ''), ('vfs', str(bundle)), ('overlay2', str(bundle))):
             env = dict(os.environ, PATH=str(self.root), RB_BUILD_CA=ca, TEST_DRIVER=driver)
             for _ in range(2):
-                subprocess.run(['bash', 'robotnik.sh', 'oath-setup', '--gazebo'], cwd=self.root,
+                subprocess.run(['bash', 'robotnik.sh', 'setup', '--gazebo'], cwd=self.root,
                                env=env, capture_output=True, text=True, timeout=10, check=True)
                 (self.root / 'jazzy-cyclone').unlink()
             (self.root / 'jazzy').unlink()
@@ -173,3 +174,35 @@ esac
         self.setup_command()
         verify(self.target)
         self.assertEqual(self.log.read_text().splitlines().count('run'), 3)
+
+    def test_help_lists_neutral_commands_and_compat_aliases(self):
+        process = subprocess.run(['bash', 'robotnik.sh', '--help'], cwd=self.root,
+                                 capture_output=True, text=True, timeout=10, check=True)
+        for token in ('setup ', 'test ', 'sim ', 'sim-air', 'sim-gz', 'sim-ctl', 'sim-map', '兼容别名'):
+            self.assertIn(token, process.stdout)
+
+    def test_verify_and_headless_run_without_display_and_skip_missing_detector_mount(self):
+        (self.root / 'jazzy').touch()
+        (self.root / 'jazzy-cyclone').touch()
+        self.script('podman', """
+case "$1" in
+  image) exit 0 ;;
+  run)
+    [[ "$*" == *"-e RB_HEADLESS=1"* ]]
+    [[ "$*" != *"detector_node.py:ro"* ]]
+    [[ "$*" != *"rb-behaviors:ro"* ]]
+    echo "run $*" >> actions
+    exit 0 ;;
+  *) exit 2 ;;
+esac
+""")
+        env = {k: v for k, v in os.environ.items() if k != 'DISPLAY'}
+        env['PATH'] = f'{self.root}:{env["PATH"]}'
+        for args in (['verify', 'fleet'], ['headless']):
+            process = subprocess.run(['bash', 'robotnik.sh', *args], cwd=self.root,
+                                     env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        lines = self.log.read_text().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn('_verify fleet', lines[0])
+        self.assertIn('_bringup false 0', lines[1])

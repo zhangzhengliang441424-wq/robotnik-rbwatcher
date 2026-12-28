@@ -65,7 +65,7 @@ bash robotnik.sh drone stop
 建议用 Ubuntu 24.04、Python 3.12，在仓库根目录打开终端。首次需要能访问 GitHub 与 PyPI，并安装 Git 和 `python3-venv`。离线巡检无需 Gurobi。原论文取送货模型另有依赖。
 
 ```bash
-bash robotnik.sh oath-setup
+bash robotnik.sh setup
 bash robotnik.sh lab list
 ```
 

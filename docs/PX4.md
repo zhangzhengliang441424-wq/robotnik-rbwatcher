@@ -21,14 +21,14 @@
 推荐 Ubuntu 24.04 x86-64，Python 3.12，Git，`python3-venv`，Podman 或 Docker 二选一。用当前账号确认 `podman info` 或 `docker info` 正常。两者都有时优先 Podman。首次编译涉及 ROS 2 Jazzy、Gazebo Harmonic、Robotnik workshop 和 PX4 源码，请预留多 GB 网络流量及充足的镜像、编译和日志空间。使用图形界面还需要 Ubuntu 桌面和 X11 凭据。
 
 ```bash
-bash robotnik.sh oath-setup --gazebo
+bash robotnik.sh setup --gazebo
 ```
 
 这一步准备巡检依赖、地图及容器镜像，编译 PX4 v1.16.2，将飞控、模型和专用 Python 依赖放进 `.run/px4-gazebo`。首次获取会访问 GitHub、镜像站、Ubuntu、ROS、PyPI 及 Gazebo Fuel。若此前构建过旧镜像，确认已按 [workshop 补丁说明](../patches/workshop/README.md) 更新，并运行 `bash robotnik.sh build`。已准备好模型时无需每次编译。
 
 容器构建定义见[镜像和存储说明](../containers/)。Docker 使用 VFS 时，准备命令会自动从 Jazzy Core 构建所需环境。启动时仍需为容器文件系统预留空间。该说明也列出了可信代理下的公共证书配置。
 
-如果换了一份工作区，或容器镜像已被清理，可以重新运行 `oath-setup --gazebo`。准备命令会分别检查工作坊挂载文件、两个容器镜像、[固定版本](../practice/drone/px4-revisions.txt) 和 PX4 模型文件。镜像缺失时会恢复镜像。已通过检查的飞控包可以复用。若需重编，先在 `.run/px4-build.*/new` 构建并检查，成功后才切换。上一版保存在同目录下的 `previous`。文件检查不能代替飞控自检或实飞验收。
+如果换了一份工作区，或容器镜像已被清理，可以重新运行 `setup --gazebo`。准备命令会分别检查工作坊挂载文件、两个容器镜像、[固定版本](../practice/drone/px4-revisions.txt) 和 PX4 模型文件。镜像缺失时会恢复镜像。已通过检查的飞控包可以复用。若需重编，先在 `.run/px4-build.*/new` 构建并检查，成功后才切换。上一版保存在同目录下的 `previous`。文件检查不能代替飞控自检或实飞验收。
 
 ### 预览这套世界的任务成本
 
@@ -36,7 +36,7 @@ bash robotnik.sh oath-setup --gazebo
 bash robotnik.sh lab plan air-ground --backend gazebo --mode oath
 ```
 
-即使还没有装容器和飞控，也可以在普通 `oath-setup` 后做这一步。预览只读取共享世界的飞行计划。A08 的往返估时比 4 m 的独立仿真高 14 秒，来自爬升和下降各增加的 7 m。实际飞行还要等待模式切换、稳定悬停、拍照和上锁。
+即使还没有装容器和飞控，也可以在普通 `setup` 后做这一步。预览只读取共享世界的飞行计划。A08 的往返估时比 4 m 的独立仿真高 14 秒，来自爬升和下降各增加的 7 m。实际飞行还要等待模式切换、稳定悬停、拍照和上锁。
 
 ### 自动跑一轮，结束后慢慢看
 
@@ -85,11 +85,11 @@ bash robotnik.sh status fleet
 **第二步**，接入调度器并保持这个终端运行。选择一个实验。第一条复现动态中断，第二条用一个独立的分配器和任务程序做空地接力。
 
 ```bash
-bash robotnik.sh oath-gz --scenario air-ground --mode oath
+bash robotnik.sh sim-gz --scenario air-ground --mode oath
 ```
 
 ```bash
-bash robotnik.sh oath-gz --scenario review \
+bash robotnik.sh sim-gz --scenario review \
   --allocator practice/algorithms/matching.py \
   --program practice/oath/programs/ground_air_review.py
 ```
@@ -97,16 +97,16 @@ bash robotnik.sh oath-gz --scenario review \
 **第三步**，另开终端。看到第一终端提示 `OATH lease acquired` 后，等 `robot`、`robot_2`、`uav_1` 的 `ready` 均为真，再启动。可重复查询状态。
 
 ```bash
-bash robotnik.sh oathctl status
-bash robotnik.sh oathctl start
+bash robotnik.sh sim-ctl status
+bash robotnik.sh sim-ctl start
 ```
 
 **第四步**，实验结束后先暂停新派单。确认没有活动任务、飞机已经落地并上锁，再释放调度权。`pause` 不会在空中急停或冻结已有飞行。
 
 ```bash
-bash robotnik.sh oathctl pause
-bash robotnik.sh oathctl status
-bash robotnik.sh oathctl release
+bash robotnik.sh sim-ctl pause
+bash robotnik.sh sim-ctl status
+bash robotnik.sh sim-ctl release
 ```
 
 看到释放成功后，在调度器终端按 Ctrl+C。最后关闭仿真，用终端打印出的原始实验目录执行 `lab check`。
@@ -120,13 +120,13 @@ bash robotnik.sh stop fleet
 还需要 C/C++ 编译工具链、`make`、`python3-dev`、`libxml2-utils` 等 PX4 构建依赖。下面是另一套构建，安装在 `.run/PX4-Autopilot` 和 `.run/px4-env`。它和 Gazebo 模型互不覆盖。
 
 ```bash
-bash robotnik.sh oath-setup --sitl
+bash robotnik.sh setup --sitl
 bash robotnik.sh lab run review --backend sitl \
   --program practice/oath/programs/ground_air_review.py
-bash robotnik.sh oath-test --sitl
+bash robotnik.sh test --sitl
 ```
 
-SIH 在确认飞控就绪后开始实验计时，由 PX4 自己计算机体运动。它没有变电站碰撞场景和相机。独立飞控只连接本次派生的本机进程，使用实例 7。要让两辆真正在 Gazebo 内运动的车与独立飞控一起交换任务，先启动普通 `fleet`，将上面交互流程中的 `oath-gz` 换成 `oath-air`。这时地面和空中经过不同的仿真时钟，不能据此评估空间避碰，也不要与同场用时混算。
+SIH 在确认飞控就绪后开始实验计时，由 PX4 自己计算机体运动。它没有变电站碰撞场景和相机。独立飞控只连接本次派生的本机进程，使用实例 7。要让两辆真正在 Gazebo 内运动的车与独立飞控一起交换任务，先启动普通 `fleet`，将上面交互流程中的 `sim-gz` 换成 `sim-air`。这时地面和空中经过不同的仿真时钟，不能据此评估空间避碰，也不要与同场用时混算。
 
 ## 3. 理解坐标和完成条件
 
@@ -153,7 +153,7 @@ PX4 保留姿态、速度和位置闭环。用户算法运行在 Linux 伴随计
 
 若仅检查无人机一侧，可用 `bash robotnik.sh drone setup --host` 后执行 `bash robotnik.sh drone test --bench`。这个[独立虚拟串口测试](../practice/drone/tests/handoff_bench.py)覆盖 `drone handoff`，不启动调度算法。
 
-联合调度程序另需实验环境。做过 `oath-setup` 后，可以在 Linux 上单独试跑[合成测试](../practice/oath/tests/companion_bench.py)。不接相机或飞控，也不需要启动 ROS。请在没有高负荷仿真的时候运行，以便检查实时链路时限。
+联合调度程序另需实验环境。做过 `setup` 后，可以在 Linux 上单独试跑[合成测试](../practice/oath/tests/companion_bench.py)。不接相机或飞控，也不需要启动 ROS。请在没有高负荷仿真的时候运行，以便检查实时链路时限。
 
 ```bash
 .run/oath-env/bin/python practice/oath/tests/companion_bench.py
@@ -167,7 +167,7 @@ PX4 保留姿态、速度和位置闭环。用户算法运行在 Linux 伴随计
 .run/oath-env/bin/python practice/oath/tests/companion_bench.py --joint
 ```
 
-加到完整回归里时使用 `bash robotnik.sh oath-test --bench --out practice/results/with-bench-01`。两种测试的摘要分别放在 `companion-bench.json` 和 `joint-bench.json`。这一步也不会尝试打开实际串口。见[成功和超时样本](PLATFORM_RESULTS.md#12-伴随计算机进程与虚拟串口)。
+加到完整回归里时使用 `bash robotnik.sh test --bench --out practice/results/with-bench-01`。两种测试的摘要分别放在 `companion-bench.json` 和 `joint-bench.json`。这一步也不会尝试打开实际串口。见[成功和超时样本](PLATFORM_RESULTS.md#12-伴随计算机进程与虚拟串口)。
 
 ### 第一步，独立检查现场计划
 

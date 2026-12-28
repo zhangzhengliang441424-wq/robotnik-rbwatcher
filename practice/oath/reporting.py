@@ -3,14 +3,15 @@ import json
 from collections import defaultdict
 from html import escape
 
-VEHICLES = {'robot': '一号车', 'robot_2': '二号车', 'uav_1': '无人机'}
+VEHICLES = {'robot': '一号车', 'robot_2': '二号车', 'robot_3': '三号车', 'uav_1': '无人机', 'uav_2': '二号无人机'}
 METHODS = {'oath': 'OATH', 'oath_scarcity': 'OATH 稀缺能力保护',
            'euclid_nearest': '直线最近邻', 'dijkstra_nearest': '路网最近邻'}
 SOURCES = {'model': '离线运动模型', 'ros': 'ROS 2', 'replay': '地面回放与 PX4 软件在环',
            'field': '现场'}
 STATES = {'succeeded': '完成', 'failed': '失败', 'interrupted': '中断'}
 SCENARIOS = {'ground': '双车八点巡检', 'air-ground': '空地动态巡检', 'review': '空地接力复检',
-             'paired': '同一设备空地协同'}
+             'paired': '同一设备空地协同', 'choice': '车机互选巡检', 'multi': '多车多机巡检',
+             'always-online': '空地全在线对照'}
 
 
 def label(row):
@@ -167,7 +168,7 @@ details{border-top:1px solid #e3ebef;padding:10px 0}summary{cursor:pointer;font-
 .track{position:relative;height:30px;flex:1;background:#eaf0f4;border-radius:4px;overflow:hidden}
 .track span{position:absolute;text-align:center;white-space:nowrap;border-right:1px solid white;
 color:#fff;font:600 12px/30px system-ui;background:#13786f;overflow:hidden;min-width:2px}
-.robot_2 span{background:#355da3}.uav_1 span{background:#89511f}
+.robot_2 span{background:#355da3}.robot_3 span{background:#2d6a4f}.uav_1 span{background:#89511f}.uav_2 span{background:#a45a16}
 .track .failed,.track .interrupted{background:repeating-linear-gradient(120deg,#9e3444,#9e3444 4px,#bf4e5c 4px,#bf4e5c 7px)}
 details p,small{font-size:13px;color:#53697a;overflow-wrap:anywhere}
 .overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:16px;margin:16px 0 28px}

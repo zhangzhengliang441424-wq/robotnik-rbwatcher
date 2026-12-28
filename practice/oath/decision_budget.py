@@ -17,6 +17,9 @@ def remaining(default):
 
 
 def allocation_limit(seconds, source):
+    # Offline deterministic experiments may disable the wall-clock deadline with 0.
+    if source == 'model' and seconds == 0:
+        return None
     # The field interlock must be polled promptly, even for built-in methods.
     return min(seconds, 2.) if source == 'field' else seconds
 

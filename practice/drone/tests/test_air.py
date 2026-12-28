@@ -523,3 +523,67 @@ class WireTests(unittest.TestCase):
             link.stream = BytesIO(packet.getvalue())
             link.read(1.)
             self.assertEqual(bool(link.rejection), rejected)
+
+    def test_command_ack_in_progress_keeps_pending_until_terminal_ack(self):
+        link = Link(BytesIO(), 1)
+        link.send(None, 'offboard', 11000)
+        pending_cmd = link.pending
+        packet = BytesIO()
+        tx = mav.MAVLink(packet, srcSystem=1, srcComponent=1)
+        tx.command_ack_send(mav.MAV_CMD_DO_SET_MODE, mav.MAV_RESULT_IN_PROGRESS,
+                            0, 0, 245, mav.MAV_COMP_ID_ONBOARD_COMPUTER)
+        link.stream = BytesIO(packet.getvalue())
+        link.read(1.)
+        self.assertEqual(link.pending, pending_cmd)
+        self.assertFalse(link.rejection)
+        packet = BytesIO()
+        tx = mav.MAVLink(packet, srcSystem=1, srcComponent=1)
+        tx.command_ack_send(mav.MAV_CMD_DO_SET_MODE, mav.MAV_RESULT_TEMPORARILY_REJECTED,
+                            0, 0, 245, mav.MAV_COMP_ID_ONBOARD_COMPUTER)
+        link.stream = BytesIO(packet.getvalue())
+        link.read(1.05)
+        self.assertIsNone(link.pending)
+        self.assertIn('rejected', link.rejection)
+
+    def test_landing_phase_enforces_flight_deadline(self):
+        plan = FlightPlan.load(FIXTURE, 'sitl')
+        state = initial(False)
+        flight = Flight(plan, 'N08', state, 0.)
+        flight.phase = 'landing'
+        flight.entered = 10.
+        flight.land_seen = True
+        flight.deadline = 12.
+        flight.previous = 11.9
+        flight.last_position = (0., 0., -2.)
+        flying = replace(state, mode=LAND, armed=True, system=ACTIVE, landed=IN_AIR,
+                         ned=(0., 0., -2.), boot_ms=12100)
+        out = flight.tick(flying, 12.0)
+        self.assertIsNone(out.target)
+        self.assertIsNone(out.command)
+        self.assertEqual(flight.phase, 'handoff')
+        self.assertIn('deadline', flight.reason)
+
+    def test_gazebo_camera_rejects_frame_newer_than_worker_now(self):
+        with tempfile.TemporaryDirectory() as folder:
+            world = World.__new__(World)
+            world.clock = 5.30
+            world.poses = deque([(5.20, (-4.7, -3., 11.))])
+            frame = SimpleNamespace(pixel_format_type=3, width=16, height=16, step=48, data=bytes(768))
+            world.frame = (5.20, frame)
+            camera = Camera(world, Path(folder), 5.0)
+            self.assertIsNone(camera.poll(now=5.15))
+            self.assertTrue(camera.poll(now=5.20))
+            self.assertEqual(camera.sample['frame_sim_s'], 5.20)
+
+    def test_world_snapshot_clock_tracks_monotonic_sim_time(self):
+        import threading
+        world = World.__new__(World)
+        world._lock = threading.Lock()
+        world.clock = 1.0
+        world.last_tick = 10.0
+        world._time(SimpleNamespace(sim=SimpleNamespace(sec=2, nsec=500_000_000)))
+        clock, tick = world.snapshot_clock()
+        self.assertEqual(clock, 2.5)
+        self.assertGreaterEqual(tick, 10.0)
+        world._time(SimpleNamespace(sim=SimpleNamespace(sec=2, nsec=0)))
+        self.assertEqual(world.snapshot_clock()[0], 2.5)

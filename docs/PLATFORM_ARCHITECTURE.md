@@ -4,7 +4,7 @@
 
 想先动手，按 [实验指南](EXPERIMENT_GUIDE.md) 跑一轮，再读 [两种算法接口](ALGORITHM_GUIDE.md)。原论文取送货问题的复现和变电站巡检的建模差别，见 [结果说明](PLATFORM_RESULTS.md)。
 
-新增的[平台使用说明](LAB_PLATFORM.md)介绍了车机互选、可配置设备数量和预算。内置策略入口位于 [policies.py](../practice/oath/policies.py)，OATH 拍卖在 [oath_policy.py](../practice/oath/oath_policy.py)，独立路网实现见 [portable_graph.py](../practice/oath/portable_graph.py)。
+新增的[平台使用说明](LAB_PLATFORM.md)介绍了车机互选、可配置设备数量和预算。内置策略入口位于 [policies.py](../practice/oath/policies.py)，OATH 拍卖已剥离为外部插件 [oath.py](../practice/algorithms/oath.py) 与 [oath_scarcity.py](../practice/algorithms/oath_scarcity.py)，独立路网实现见 [portable_graph.py](../practice/oath/portable_graph.py)。
 
 ## 先决定这次实验由谁发任务
 
@@ -92,10 +92,10 @@ flowchart TD
 
 ## 改动后怎样验证
 
-先在项目根目录完成 `oath-setup`。选一个新目录，在宿主机运行。
+先在项目根目录完成 `setup`。选一个新目录，在宿主机运行。
 
 ```bash
-bash robotnik.sh oath-test --out practice/results/check-01
+bash robotnik.sh test --out practice/results/check-01
 ```
 
 核对 `rviz.json`、`dynamic.json` 和 `comparison/report.html`。其中 [RViz 测试](../practice/oath_review/test_rviz_viz.py) 使用当前地图和 [11 项记录](results/gazebo-dynamic/) 构造一张同时包含障碍、分簇、紧急任务、队列和空中航迹的测试画面。它混合了不同时间的信息，专门检查图层和几何，实际时序请看 [原始事件](results/gazebo-dynamic/events.jsonl)。这一步不需要安装 ROS。

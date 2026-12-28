@@ -12,6 +12,7 @@
   "flights": [
     {
       "task": "one_view",
+      "robot": "uav_1",
       "profile": "sitl",
       "site": "N08",
       "planned_m": 16.700367808317072,

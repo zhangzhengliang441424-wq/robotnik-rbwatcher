@@ -18,7 +18,7 @@ from .localization import pose_probe, report_positions, require_platform
 
 def control(world, operation, log):
     world.require_owner()
-    command = [*SHELL, 'oathctl', operation]
+    command = [*SHELL, 'sim-ctl', operation]
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=35)
     log.write(result.stdout + result.stderr)
     log.flush()
@@ -27,7 +27,7 @@ def control(world, operation, log):
 
 
 def bridge_command(args, raw, air):
-    command = [*SHELL, 'oath-gz' if air else 'oath', '--scenario', str(args.scenario.file),
+    command = [*SHELL, 'sim-gz' if air else 'sim', '--scenario', str(args.scenario.file),
                '--out', str(raw), '--max-batch', str(args.max_batch), '--seed', str(args.seed),
                '--decision-timeout', str(args.decision_timeout), '--nav-timeout', str(args.nav_timeout)]
     command.extend(['--allocator', args.allocator] if args.allocator else ['--mode', args.mode])
@@ -137,7 +137,18 @@ def trial(args, plan, *, quiet=False):
                 world.close()
             finally:
                 if proc:
-                    proc.wait(timeout=30)
+                    try:
+                        proc.wait(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        with suppress(ProcessLookupError):
+                            os.killpg(proc.pid, signal.SIGTERM)
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            with suppress(ProcessLookupError):
+                                os.killpg(proc.pid, signal.SIGKILL)
+                            with suppress(subprocess.TimeoutExpired):
+                                proc.wait(timeout=5)
     if args.target:
         goal = json.loads((raw / 'run.json').read_text()).get('shared_goal')
         if goal != scenario.shared_goal.describe(args.target):

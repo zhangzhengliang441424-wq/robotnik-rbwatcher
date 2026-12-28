@@ -17,9 +17,11 @@ def fingerprint(data):
     return sha256(raw).hexdigest()[:16]
 
 
-def measure(directory):
+def measure(directory, *, write=None):
     run = Path(directory).resolve()
-    report = audit(run)
+    if write is None:
+        write = not (run / 'archive.json').is_file()
+    report = audit(run, write=write)
     state = json.loads((run / 'status.json').read_text())
     config = json.loads((run / 'run.json').read_text())
     metrics = state['metrics']
@@ -29,20 +31,29 @@ def measure(directory):
                  if e['event'] in ('allocation', 'allocation_idle') and 'decision_s' in e]
     if not durations:
         raise ValueError('No allocation rounds')
+    scheduled_priority = {
+        e['data']['id'] for e in events
+        if e.get('event') == 'scheduled' and e.get('operation') == 'set_priority'
+    }
     controls = {k: config[k] for k in ('source', 'seed', 'hashes', 'max_batch', 'program_sha256', 'flight')}
     controls.update({k: config.get(k) for k in ('platform', 'nav_timeout_s', 'decision_timeout_s', 'upstream')})
     controls['roadmap'] = config.get('roadmap', 'upstream')
     if controls['roadmap'] == 'native':
-        # CWA belongs to the OATH policy here, not the shared graph.
+        # CWA belongs to the external OATH plugin, not the shared graph.
         controls.pop('upstream')
     controls['allocation_budget_s'] = config.get('allocation_budget_s')
-    controls['alternatives'] = state.get('alternatives', {})
+    controls['alternatives'] = {
+        name: {k: v for k, v in view.items() if not (name in scheduled_priority and k == 'priority')}
+        for name, view in state.get('alternatives', {}).items()
+    }
     controls['simulator_sha256'] = config.get('simulator_sha256')
     if 'shared_goal' in config:
         controls['shared_goal'] = config['shared_goal']
     controls['software'] = {k: v for k, v in config.get('software', {}).items() if k != 'commit'}
-    controls['tasks'] = {name: {k: v for k, v in t.items() if k != 'state'}
-                         for name, t in state['tasks'].items()}
+    controls['tasks'] = {
+        name: {k: v for k, v in t.items() if k != 'state' and not (name in scheduled_priority and k == 'priority')}
+        for name, t in state['tasks'].items()
+    }
     cohort = fingerprint({k: v for k, v in controls.items() if k != 'seed'})
     method = config.get('allocator_sha256') or config['mode']
     runtime = {}
@@ -123,7 +134,7 @@ def summarize_seeds(rows, folder):
 def compare(runs, folder):
     if len(runs) < 2 or len(set(p.resolve() for p in runs)) != len(runs):
         raise ValueError('至少选择两个不同的实验目录')
-    rows = [measure(run) for run in runs]
+    rows = [measure(run, write=False) for run in runs]
     if len({row.get('fleet_image_sha256') for row in rows}) != 1:
         raise ValueError('仿真容器镜像不同或只有部分实验记录了镜像 ID，请核对 run.json 中的 software.fleet_image_sha256')
     if len({row['group'] for row in rows}) != 1:
@@ -160,7 +171,7 @@ def batch(args, execute, default_output):
                 path = folder / f'{scenario.name}-{seed}-{identity[:16]}'
                 trial = Namespace(command='run', case=scenario.file, seed=seed, out=path,
                                   program=args.program, upstream=args.upstream, backend=plan.backend,
-                                  allocator=allocator, mode=mode if not allocator else 'oath',
+                                  allocator=allocator, mode=mode if not allocator else 'dijkstra_nearest',
                                   step=False, decision_timeout=args.decision_timeout, nav_timeout=420.,
                                   max_batch=plan.max_batch, localization=plan.localization,
                                   arrival=plan.arrival, target=plan.target)

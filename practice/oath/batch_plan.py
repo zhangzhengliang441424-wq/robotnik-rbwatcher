@@ -4,8 +4,9 @@ from math import isfinite
 from pathlib import Path
 
 from air.plan import FlightPlan
-from inspection import ALLOCATION_MODES, BASELINE_MODES
+from policies import BASELINE_MODES, MODE_CHOICES, PLUGIN_ALIASES
 from program import resolve
+from records import software
 from scenario import Scenario, document
 
 BACKENDS = ('model', 'sitl', 'gazebo')
@@ -36,6 +37,7 @@ class BatchPlan:
     localization: str | None
     arrival: str | None
     target: str | None
+    decision_timeout: float = 5.
 
     @classmethod
     def load(cls, args):
@@ -50,19 +52,27 @@ class BatchPlan:
             if not isinstance(cases, list) or not cases or not all(isinstance(c, str) and c for c in cases):
                 raise ValueError('cases 必须是非空场景路径列表')
             cases = [(args.config.resolve().parent / c).resolve() for c in cases]
-        modes = args.modes if args.modes is not None else config.get('modes', list(BASELINE_MODES))
+        if args.modes is not None:
+            modes = args.modes
+        elif args.config:
+            modes = config.get('modes', [])
+        elif args.allocator:
+            modes = []
+        else:
+            modes = list(BASELINE_MODES)
         seeds = args.seeds if args.seeds is not None else config.get('seeds', [42])
         backend = args.backend or config.get('backend', 'model')
         localization, arrival = gazebo_options(backend, args, config)
         limit = args.max_batch if args.max_batch is not None else config.get('max_batch')
-        if not isinstance(modes, list) or any(m not in ALLOCATION_MODES for m in modes):
-            raise ValueError(f'未知分配算法，可用 {ALLOCATION_MODES}')
+        if not isinstance(modes, list) or any(m not in MODE_CHOICES for m in modes):
+            raise ValueError(f'未知分配算法，可用 {MODE_CHOICES}')
         if not isinstance(seeds, list) or not seeds or any(type(s) is not int or not 0 <= s < 2**32 for s in seeds):
             raise ValueError('种子必须是非空列表，取值范围 0 到 4294967295')
         if backend not in BACKENDS or limit is not None and (type(limit) is not int or not 1 <= limit <= 50):
             raise ValueError('执行环境或每台车的任务上限不正确')
-        if not isfinite(args.decision_timeout) or not .1 <= args.decision_timeout <= 60.:
-            raise ValueError('程序决策时限必须为 0.1 到 60 秒')
+        unlimited = (backend == 'model' and args.decision_timeout == 0)
+        if not isfinite(args.decision_timeout) or (not unlimited and not .1 <= args.decision_timeout <= 60.):
+            raise ValueError('程序决策时限必须为 0.1 到 60 秒（离线模型可设 0 关闭）')
         if backend == 'gazebo' and args.decision_timeout > 5:
             raise ValueError('Gazebo decision budget exceeds the 5 s bridge limit')
         scenarios = tuple(Scenario.load(path) for path in cases)
@@ -82,8 +92,14 @@ class BatchPlan:
             for path in (case.grid, case.station, case.sites):
                 if not path.is_file():
                     raise ValueError(f'找不到输入 {path}')
-        # Python modules must be passed explicitly. Reading a YAML file never imports a plugin.
-        methods = [(mode, None, mode) for mode in modes]
+        # Python modules must be passed explicitly (or via legacy alias). Reading YAML never imports a plugin.
+        methods = []
+        for mode in modes:
+            if mode in PLUGIN_ALIASES:
+                plugin = str(PLUGIN_ALIASES[mode])
+                methods.append(('external', plugin, resolve(plugin, entry='allocate')[0]))
+            else:
+                methods.append((mode, None, mode))
         methods.extend(('external', p, resolve(p, entry='allocate')[0]) for p in args.allocator)
         if not methods:
             raise ValueError('请至少选择一种分配算法')
@@ -91,14 +107,17 @@ class BatchPlan:
             if len(set(values)) != len(values):
                 raise ValueError('批次中存在重复的算法、种子或场景名')
         program = resolve(args.program, entry='decide')[0] if args.program else None
-        return cls(scenarios, tuple(methods), tuple(seeds), backend, limit, program, localization, arrival, target)
+        return cls(scenarios, tuple(methods), tuple(seeds), backend, limit, program, localization, arrival, target,
+                   args.decision_timeout)
 
     def describe(self):
+        meta = software()
         return dict(version=1, backend=self.backend, localization=self.localization, arrival=self.arrival,
-                    seeds=self.seeds,
+                    seeds=self.seeds, decision_timeout_s=self.decision_timeout,
                     program_sha256=self.program_digest,
+                    software=dict(commit=meta['commit'], code_sha256=meta['code_sha256']),
                     cases=[dict(name=s.name, max_batch=self.max_batch or s.batch,
-                                target=s.selected(self.target)) for s in self.cases],
+                                roadmap=s.roadmap, target=s.selected(self.target)) for s in self.cases],
                     methods=[dict(name=Path(p).stem if p and len(str(p)) != 64 else m, id=digest)
                              for m, p, digest in self.methods],
                     trials=len(self.methods) * len(self.seeds) * len(self.cases))

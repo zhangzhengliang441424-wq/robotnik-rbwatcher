@@ -15,7 +15,7 @@ from run_gazebo_mode import (DEFAULT_ENV_PY, DEFAULT_MAP, DEFAULT_SITES, ENGINE,
                              start_fleet_and_wait, stop_fleet, terminate_process_group)
 from summarize_gazebo_bench import summarize_mode
 
-from inspection import ALLOCATION_MODES, BASELINE_MODES
+from policies import BASELINE_MODES, MODE_CHOICES
 TERMINAL = {'completed', 'failed', 'blocked', 'impossible'}
 COSTMAP_PROBE = """
 import json
@@ -51,7 +51,7 @@ rclpy.shutdown()
 
 
 def ctl(log, op, payload=None):
-    command = ['bash', 'robotnik.sh', 'oathctl', op]
+    command = ['bash', 'robotnik.sh', 'sim-ctl', op]
     if payload is not None:
         command.append(json.dumps(payload))
     result = run_cmd(command, timeout=25)
@@ -99,7 +99,7 @@ def run_mode(mode, timeline, options):
     env = dict(os.environ, OATH_SITES=str(options.sites.resolve()), OATH_MAP=str(options.map.resolve()))
     with trace.open('w') as stream:
         bridge = subprocess.Popen(
-            ['bash', 'robotnik.sh', 'oath', '--mode', mode, '--max-batch', '1'],
+            ['bash', 'robotnik.sh', 'sim', '--mode', mode, '--max-batch', '1'],
             cwd=REPO_ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         deadline = monotonic() + 70
@@ -198,13 +198,13 @@ def main():
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument('--timeline', type=Path, default=Path(__file__).parent / 'fixtures/dynamic-events.json')
     scenario.add_argument('--static', action='store_true', help='Run without timed interventions')
-    parser.add_argument('--mode', choices=ALLOCATION_MODES, action='append')
+    parser.add_argument('--mode', choices=MODE_CHOICES, action='append')
     parser.add_argument('--timeout', type=int, default=300)
     parser.add_argument('--headless', action='store_true')
     options = parser.parse_args()
     options.out = options.out.resolve()
     options.out.mkdir(parents=True, exist_ok=False)
-    modes = options.mode or BASELINE_MODES
+    modes = options.mode or MODE_CHOICES[:3]
     timeline = [] if options.static else json.loads(options.timeline.read_text())
     (options.out / 'timeline.json').write_text(json.dumps(timeline, indent=2) + '\n')
     results = []

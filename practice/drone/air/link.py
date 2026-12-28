@@ -54,9 +54,10 @@ class Link:
                 if (msg.get_type() == 'COMMAND_ACK' and msg.command == self.pending
                         and msg.target_system in (0, self.wire.srcSystem)
                         and msg.target_component in (0, self.wire.srcComponent)):
-                    if msg.result not in (mav.MAV_RESULT_ACCEPTED, mav.MAV_RESULT_IN_PROGRESS):
-                        self.rejection = f'PX4 rejected command {msg.command}, result {msg.result}'
-                    self.pending = None
+                    if msg.result != mav.MAV_RESULT_IN_PROGRESS:
+                        if msg.result != mav.MAV_RESULT_ACCEPTED:
+                            self.rejection = f'PX4 rejected command {msg.command}, result {msg.result}'
+                        self.pending = None
                 self.telemetry.accept(msg, now)
         return self.telemetry.snapshot(now)
 

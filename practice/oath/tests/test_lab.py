@@ -21,7 +21,6 @@ from core import Robot
 from inspection import ALLOCATION_MODES, InspectionFleet
 from lab import execute, parser_for_lab, plan_only, setup, trace
 from model_air import ModelAircraft
-from prepare_station import CACHE, PACKAGE
 from program import Program, install, proposal, resolve
 from routing import SortieRouting
 from scenario import Scenario
@@ -30,7 +29,8 @@ from station_config import AerialVisit, Visit, parse_visit
 
 HERE = Path(__file__).resolve().parents[1]
 PLAN = FlightPlan.load(HERE / 'fixtures/air-sitl.json', 'sitl')
-CWA = CACHE / PACKAGE / 'nodes/taskassign_cluster_node.py'
+OATH_PLUGIN = HERE.parent / 'algorithms/oath.py'
+OATH_SCARCITY_PLUGIN = HERE.parent / 'algorithms/oath_scarcity.py'
 
 
 class TestGraph:
@@ -56,13 +56,13 @@ class TestGraph:
     robot_distance = distance
 
 
-def fleet(mode='oath', batch=2):
+def fleet(mode='dijkstra_nearest', batch=2):
     robots = [Robot('r', (0., 0.), (1, 0, 0), speed=.5),
               Robot('s', (0., -1.), (1, 1, 0), speed=.25),
               Robot(AIRCRAFT, PLAN.home, (0, 0, 1), speed=PLAN.speed)]
     tasks = [Visit('n', 1, (1., 0.)), Visit('x', 2, (1., 1.)), Visit('y', 1, (4., 2.)),
              AerialVisit('a', 3, PLAN.sites['N08'].xy, site='N08', height_m=PLAN.height)]
-    result = InspectionFleet(TestGraph(), robots, tasks, CWA, batch, mode,
+    result = InspectionFleet(TestGraph(), robots, tasks, None, batch, mode,
                              routing={3: SortieRouting(PLAN)})
     result.paused = False
     return result
@@ -75,9 +75,16 @@ class LabTests(unittest.TestCase):
         self.root = Path(temp.name)
 
     def test_all_modes_separate_mobility_and_preserve_tokens(self):
-        for mode in ALLOCATION_MODES:
-            with self.subTest(mode=mode):
-                f = fleet(mode)
+        for label, plugin in [*( (m, None) for m in ALLOCATION_MODES ),
+                              ('oath', OATH_PLUGIN), ('oath_scarcity', OATH_SCARCITY_PLUGIN)]:
+            with self.subTest(mode=label):
+                f = fleet('dijkstra_nearest' if plugin else label)
+                if plugin:
+                    folder = self.root / f'plugin-{label}'
+                    folder.mkdir()
+                    alloc = ExternalAllocator(plugin, folder, 5., lambda: dict(f.snapshot(), api_version=1))
+                    self.addCleanup(alloc.close)
+                    f.allocator = alloc
                 f.allocate()
                 job = f.next_job(AIRCRAFT)
                 self.assertEqual(job['task']['id'], 'a')
@@ -117,6 +124,9 @@ class LabTests(unittest.TestCase):
         self.assertIsNone(costs['r']['first_s']['x'])
         self.assertEqual(costs['r']['first_s']['n'], 2.)
         self.assertAlmostEqual(costs['s']['next_s']['y']['x'], dist((4, 2), (1, 1)) / .25)
+        self.assertEqual(costs['r']['reach_s']['n'], 2.)
+        self.assertIsNone(costs['r']['reach_s']['a'])
+        self.assertIsNotNone(costs['r']['reach_s']['x'])
         json.dumps(costs, allow_nan=False)
 
     def allocator(self, source, duration=1.):
@@ -128,9 +138,13 @@ class LabTests(unittest.TestCase):
         self.addCleanup(allocator.close)
         return allocator
 
+    def test_large_ipc_frame_exceeds_old_128kib_limit(self):
+        alloc = self.allocator("return {'size': len(snapshot['blob'])}")
+        big = {'blob': 'x' * (256 * 1024)}
+        self.assertEqual(alloc.request(big), {'size': 256 * 1024})
+
     def test_external_controls_order_without_calling_cwa(self):
         f = fleet()
-        f.upstream_node = self.root / 'does-not-exist.py'
         f.allocator = self.allocator("return {'r': ['y', 'n'], 'uav_1': ['a']}")
         f.allocate()
         self.assertEqual(f.queues['r'], ['y', 'n'])

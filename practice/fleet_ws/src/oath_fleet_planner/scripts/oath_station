@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Bridge host OATH allocation, ROS execution lease and operator controls."""
 import json
-from math import dist, isfinite
+from math import dist, hypot, isfinite
 import socket
 import subprocess
+from time import monotonic
 from uuid import uuid4
 
 import rclpy
@@ -14,6 +15,8 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from station_fleet.srv import OathCommand
 from std_msgs.msg import String
+
+SERVICE_TIMEOUT_S = 10.0
 
 
 class Station(Node):
@@ -29,6 +32,8 @@ class Station(Node):
         self.pending = None
         self.inflight = {}
         self.sent = set()
+        self.canceled = set()
+        self.release_future = None
         self.releasing = False
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.state_pub = self.create_publisher(String, '/oath/status', qos)
@@ -90,15 +95,29 @@ class Station(Node):
             self.get_logger().error(str(exc), throttle_duration_sec=5.)
 
     def step(self):
+        if self.release_future is not None:
+            if not self.release_future.done() and monotonic() >= self.release_future.deadline:
+                self.execution_client.remove_pending_request(self.release_future.future)
+                self.release_future = None
+                self.releasing = False
+                self.get_logger().error('Timed out waiting for release response')
+            return
         if not self.execution_client.service_is_ready() or self.releasing:
             return
         if self.pending is None:
-            self.pending = self.execute('snapshot' if self.held else 'reserve')
+            op = 'snapshot' if self.held else 'reserve'
+            self.pending = FutureOperation(op, self.execute(op), monotonic() + SERVICE_TIMEOUT_S)
             return
         if not self.pending.done():
+            if monotonic() >= self.pending.deadline:
+                op = self.pending.op
+                self.execution_client.remove_pending_request(self.pending.future)
+                self.pending = None
+                raise RuntimeError(f'Timed out waiting for /fleet/oath/execution {op}')
             return
-        response = self.pending.result()
+        pending = self.pending
         self.pending = None
+        _, response = pending.result()
         if not response.success:
             self.held = False
             raise ValueError(response.message)
@@ -111,19 +130,35 @@ class Station(Node):
         self.last = frame['snapshot']
         tokens = {command['token'] for command in frame['commands']}
         self.sent.intersection_update(tokens)
-        for token, future in list(self.inflight.items()):
-            if future.done():
-                op, response = future.result()
-                if response.success and op == 'execute':
-                    self.sent.add(token)
+        self.canceled.intersection_update(tokens)
+        now = monotonic()
+        for token, operation in list(self.inflight.items()):
+            if operation.done():
                 del self.inflight[token]
+                try:
+                    op, response = operation.result()
+                except Exception as exc:
+                    self.get_logger().warning(f'{token}: execution service error: {exc}')
+                    continue
+                if response.success:
+                    if op == 'execute':
+                        self.sent.add(token)
+                    elif op == 'cancel':
+                        self.canceled.add(token)
+                else:
+                    self.get_logger().warning(f'{token}: {op} rejected: {response.message}')
+            elif now >= operation.deadline:
+                self.execution_client.remove_pending_request(operation.future)
+                del self.inflight[token]
+                self.get_logger().warning(f'{token}: {operation.op} timed out waiting for execution service')
         for command in frame['commands']:
             op = command.pop('operation')
             token = command['token']
-            if token in self.inflight or (op == 'execute' and token in self.sent):
+            if (token in self.inflight or (op == 'execute' and token in self.sent)
+                    or (op == 'cancel' and token in self.canceled)):
                 continue
             future = self.execute(op, **command)
-            self.inflight[token] = FutureOperation(op, future)
+            self.inflight[token] = FutureOperation(op, future, monotonic() + SERVICE_TIMEOUT_S)
         if self.last['revision'] != self.revision:
             graph = self.call_host('roadmap')
             self.graph_pub.publish(String(data=json.dumps(graph)))
@@ -141,11 +176,6 @@ class Station(Node):
                 raise ValueError('Expected a public operation and an object payload')
             if req.operation not in ('status', 'roadmap') and (not self.held or self.releasing):
                 raise ValueError('Execution lease is not ready')
-            if req.operation == 'inject_obstacle':
-                if not self.simulation:
-                    raise ValueError('Obstacle injection disabled outside simulation')
-                data['name'] = self.spawn_obstacle(data)
-                data['paths'] = self.paths
             if req.operation == 'release':
                 self.last = self.call_host('status')
                 if not self.last['paused'] or any(
@@ -153,8 +183,20 @@ class Station(Node):
                     raise ValueError('Pause and wait for current goals before release')
                 self.releasing = True
                 future = self.execute('release')
+                self.release_future = FutureOperation('release', future, monotonic() + SERVICE_TIMEOUT_S)
                 future.add_done_callback(self.released)
                 res.message = 'Release requested'
+            elif req.operation == 'inject_obstacle':
+                if not self.simulation:
+                    raise ValueError('Obstacle injection disabled outside simulation')
+                data['name'] = self.spawn_obstacle(data)
+                data['paths'] = self.paths
+                try:
+                    state = self.call_host(req.operation, data)
+                except Exception:
+                    self.remove_obstacle(data['name'])
+                    raise
+                res.message = json.dumps(state)
             else:
                 state = self.call_host(req.operation, data)
                 if req.operation == 'reset':
@@ -166,7 +208,13 @@ class Station(Node):
         return res
 
     def released(self, future):
-        response = future.result()
+        self.release_future = None
+        try:
+            response = future.result()
+        except Exception as exc:
+            self.releasing = False
+            self.get_logger().error(f'Release failed: {exc}')
+            return
         self.releasing = response.success
         if response.success:
             self.held = False
@@ -193,7 +241,7 @@ class Station(Node):
             hx, hy = flight['home_xy']
             if dist((0, 0), (max(0, abs(hx - x) - width/2), max(0, abs(hy - y) - length/2))) <= 2:
                 raise ValueError('Keep the launch and landing area clear')
-        if any(dist((x, y), robot['xy']) < max(width, length) / 2 + 1
+        if any(dist((x, y), robot['xy']) < hypot(width, length) / 2 + 1
                for robot in self.last['robots'].values()):
             raise ValueError('Obstacle footprint is too close to a robot')
         name = 'oath_barrier_' + uuid4().hex[:10]
@@ -213,10 +261,19 @@ class Station(Node):
             raise ValueError(f'Gazebo declined obstacle: {response.stdout.strip()}')
         return name
 
+    def remove_obstacle(self, name):
+        try:
+            subprocess.run(['gz', 'service', '-s', '/world/default/remove',
+                            '--reqtype', 'gz.msgs.Entity', '--reptype', 'gz.msgs.Boolean',
+                            '--timeout', '3000', '--req', f'name: {json.dumps(name)} type: MODEL'],
+                           text=True, capture_output=True, timeout=6)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.get_logger().warning(f'Failed to remove rolled-back obstacle {name}: {exc}')
+
 
 class FutureOperation:
-    def __init__(self, op, future):
-        self.op, self.future = op, future
+    def __init__(self, op, future, deadline=float('inf')):
+        self.op, self.future, self.deadline = op, future, deadline
 
     def done(self):
         return self.future.done()

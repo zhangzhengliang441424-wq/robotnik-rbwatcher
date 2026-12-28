@@ -8,8 +8,10 @@ import heapq
 import json
 import os
 import sys
+from contextlib import contextmanager
 from math import dist, inf, isfinite
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
@@ -17,16 +19,34 @@ from shapely.geometry import box
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OATH_DIR = REPO_ROOT / "practice" / "oath"
+OATH_PLUGIN = REPO_ROOT / "practice" / "algorithms" / "oath.py"
 if str(OATH_DIR) not in sys.path:
     sys.path.insert(0, str(OATH_DIR))
 
+from allocation_api import ExternalAllocator  # noqa: E402
 from core import Robot, Task  # noqa: E402
 from inspection import InspectionFleet, PRIORITY, compatible  # noqa: E402
 from station_roadmap import StationRoadmap  # noqa: E402
 
-DEFAULT_UPSTREAM = Path(os.environ.get("OATH_UPSTREAM", REPO_ROOT.parent / "references/OATH_Planner"))
 DEFAULT_ROADMAP_DIR = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-20261128"
 DEFAULT_OUT = REPO_ROOT / "practice" / "results" / "oath-review-stage2" / "dynamic_cases.json"
+
+
+@contextmanager
+def oath_fleet(graph: StationRoadmap, robots: list[Robot], tasks: list[Task], batch_size: int = 1):
+    fleet = InspectionFleet(graph, robots, tasks, batch_size=batch_size, mode="dijkstra_nearest")
+    with TemporaryDirectory() as tmp:
+        allocator = ExternalAllocator(
+            OATH_PLUGIN,
+            Path(tmp),
+            10.0,
+            lambda: dict(fleet.snapshot(), api_version=1),
+        )
+        fleet.allocator = allocator
+        try:
+            yield fleet
+        finally:
+            allocator.close()
 
 
 def load_station_inputs(roadmap_dir: Path) -> tuple[list[Task], dict[str, Any]]:
@@ -45,9 +65,9 @@ def load_station_inputs(roadmap_dir: Path) -> tuple[list[Task], dict[str, Any]]:
     return tasks, grid
 
 
-def build_station_graph(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> StationRoadmap:
+def build_station_graph(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) -> StationRoadmap:
     """Construct a real StationRoadmap matching live.py parameters."""
-    source = upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner"
+    source = (upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner") if upstream else None
     return StationRoadmap(
         source,
         grid["occupancy"],
@@ -175,25 +195,18 @@ def simulate_fleet(
     }
 
 
-def run_case1(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
+def run_case1(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
     """Case 1: Normal heterogeneous 12-site substation allocation."""
     graph = build_station_graph(upstream, grid, tasks)
     robots = make_station_robots()
-    fleet = InspectionFleet(
-        graph,
-        robots,
-        tasks,
-        upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner/nodes/taskassign_cluster_node.py",
-        batch_size=3,
-        mode="oath",
-    )
-    fleet.paused = False
-    sim = simulate_fleet(fleet)
-    special_by_robot = {
-        item["task"]: item["robot"]
-        for item in sim["completed_order"]
-        if fleet.tasks[item["task"]].kind == 2
-    }
+    with oath_fleet(graph, robots, tasks, batch_size=3) as fleet:
+        fleet.paused = False
+        sim = simulate_fleet(fleet)
+        special_by_robot = {
+            item["task"]: item["robot"]
+            for item in sim["completed_order"]
+            if fleet.tasks[item["task"]].kind == 2
+        }
     passed = (
         sim["completed_count"] == 12
         and not sim["duplicate_completions"]
@@ -207,41 +220,34 @@ def run_case1(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
     }
 
 
-def run_case2(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
+def run_case2(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
     """Case 2: Dynamic task injection mid-execution & off-vertex anchor connection."""
     graph = build_station_graph(upstream, grid, tasks)
     robots = make_station_robots()
-    fleet = InspectionFleet(
-        graph,
-        robots,
-        tasks,
-        upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner/nodes/taskassign_cluster_node.py",
-        batch_size=1,
-        mode="oath",
-    )
-    fleet.paused = False
-    fleet.allocate()
-    r1_job = fleet.next_job("robot")
-    r2_job = fleet.next_job("robot_2")
-    assert r1_job is not None and r2_job is not None
-    rev_before = graph.revision
-    new_xy = find_unused_allowed_point(graph, [t.pickup for t in tasks])
-    fleet.add_task(Task("DynNew1", 1, new_xy, priority="normal"))
-    assert fleet.finish("robot", r1_job["token"], "succeeded", evidence="sim://first.png")
-    fleet.robots["robot"] = Robot("robot", fleet.tasks[r1_job["task"]["id"]].pickup, (1, 0), 3, 0.50)
-    fleet.allocate()
-    assert new_xy in graph.index, "allocate() failed to anchor dynamically added task"
-    rev_after = graph.revision
+    with oath_fleet(graph, robots, tasks, batch_size=1) as fleet:
+        fleet.paused = False
+        fleet.allocate()
+        r1_job = fleet.next_job("robot")
+        r2_job = fleet.next_job("robot_2")
+        assert r1_job is not None and r2_job is not None
+        rev_before = graph.revision
+        new_xy = find_unused_allowed_point(graph, [t.pickup for t in tasks])
+        fleet.add_task(Task("DynNew1", 1, new_xy, priority="normal"))
+        assert fleet.finish("robot", r1_job["token"], "succeeded", evidence="sim://first.png")
+        fleet.robots["robot"] = Robot("robot", fleet.tasks[r1_job["task"]["id"]].pickup, (1, 0), 3, 0.50)
+        fleet.allocate()
+        assert new_xy in graph.index, "allocate() failed to anchor dynamically added task"
+        rev_after = graph.revision
 
-    # Complete robot_2's first job, then finish everything cleanly via discrete simulation
-    fleet.robots["robot_2"] = Robot("robot_2", fleet.tasks[r2_job["task"]["id"]].pickup, (1, 1), 3, 0.25)
-    assert fleet.finish("robot_2", r2_job["token"], "succeeded", evidence="sim://r2_first.png")
-    # Clear any active job assigned to robot in that allocate() call before loop
-    r1_second = fleet.next_job("robot")
-    if r1_second is not None:
-        fleet.robots["robot"] = Robot("robot", fleet.tasks[r1_second["task"]["id"]].pickup, (1, 0), 3, 0.50)
-        assert fleet.finish("robot", r1_second["token"], "succeeded", evidence="sim://r1_second.png")
-    rest = simulate_fleet(fleet)
+        # Complete robot_2's first job, then finish everything cleanly via discrete simulation
+        fleet.robots["robot_2"] = Robot("robot_2", fleet.tasks[r2_job["task"]["id"]].pickup, (1, 1), 3, 0.25)
+        assert fleet.finish("robot_2", r2_job["token"], "succeeded", evidence="sim://r2_first.png")
+        # Clear any active job assigned to robot in that allocate() call before loop
+        r1_second = fleet.next_job("robot")
+        if r1_second is not None:
+            fleet.robots["robot"] = Robot("robot", fleet.tasks[r1_second["task"]["id"]].pickup, (1, 0), 3, 0.50)
+            assert fleet.finish("robot", r1_second["token"], "succeeded", evidence="sim://r1_second.png")
+        rest = simulate_fleet(fleet)
     passed = (
         rest["status"].get("DynNew1") == "completed"
         and all(v == "completed" for v in rest["status"].values())
@@ -258,30 +264,23 @@ def run_case2(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
     }
 
 
-def run_case3(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
+def run_case3(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
     """Case 3: Dynamic obstacle blocking a task & corridor obstacle cache invalidation."""
     # 3a: Direct task-blocking obstacle
     graph = build_station_graph(upstream, grid, tasks)
     robots = make_station_robots()
-    fleet = InspectionFleet(
-        graph,
-        robots,
-        tasks,
-        upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner/nodes/taskassign_cluster_node.py",
-        batch_size=2,
-        mode="oath",
-    )
-    fleet.paused = False
     target = tasks[7]  # P08
-    dist_before_block = graph.distance(robots[0].xy, target.pickup)
-    rev0 = graph.revision
-    ox, oy = target.pickup
-    graph.add_obstacle(box(ox - 0.3, oy - 0.3, ox + 0.3, oy + 0.3))
-    fleet.geometry_changed()
-    rev1 = graph.revision
-    dist_after_block = graph.distance(robots[0].xy, target.pickup)
-    sim = simulate_fleet(fleet)
-    all_edges_visible = all(graph.visible(graph.points[a], graph.points[b]) for a, b in graph.edges)
+    with oath_fleet(graph, robots, tasks, batch_size=2) as fleet:
+        fleet.paused = False
+        dist_before_block = graph.distance(robots[0].xy, target.pickup)
+        rev0 = graph.revision
+        ox, oy = target.pickup
+        graph.add_obstacle(box(ox - 0.3, oy - 0.3, ox + 0.3, oy + 0.3))
+        fleet.geometry_changed()
+        rev1 = graph.revision
+        dist_after_block = graph.distance(robots[0].xy, target.pickup)
+        sim = simulate_fleet(fleet)
+        all_edges_visible = all(graph.visible(graph.points[a], graph.points[b]) for a, b in graph.edges)
 
     # 3b: Corridor obstacle invalidation between two reachable tasks without covering endpoints
     graph_b = build_station_graph(upstream, grid, tasks)
@@ -336,37 +335,30 @@ def run_case3(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
     }
 
 
-def run_case4(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
+def run_case4(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
     """Case 4: Dynamic priority escalation (4a single free robot, 4b dual-idle starvation probe)."""
-    source_node = upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner/nodes/taskassign_cluster_node.py"
-
     # 4a: Single free robot picks newly escalated high-priority task immediately
     graph_a = build_station_graph(upstream, grid, tasks)
     robots_a = make_station_robots()
-    fleet_a = InspectionFleet(graph_a, robots_a, tasks, source_node, batch_size=2, mode="oath")
-    fleet_a.paused = False
-    fleet_a.set_online("robot", False)  # only robot_2 active
     target_high = "P01"  # Far from both depots.
-    fleet_a.set_priority(target_high, "high")
-    fleet_a.allocate()
-    batches_4a = fleet_a.latest.get("batches", [])
-    chosen_4a = [t for b in batches_4a for t in b["tasks"]]
-    single_ok = target_high in chosen_4a
+    with oath_fleet(graph_a, robots_a, tasks, batch_size=2) as fleet_a:
+        fleet_a.paused = False
+        fleet_a.set_online("robot", False)  # only robot_2 active
+        fleet_a.set_priority(target_high, "high")
+        fleet_a.allocate()
+        batches_4a = fleet_a.latest.get("batches", [])
+        chosen_4a = [t for b in batches_4a for t in b["tasks"]]
+        single_ok = target_high in chosen_4a
 
     # 4b: Both heterogeneous robots idle, 1 kind=1 task escalated to 'high'
     graph_b = build_station_graph(upstream, grid, tasks)
     robots_b = make_station_robots()
-    fleet_b = InspectionFleet(graph_b, robots_b, tasks, source_node, batch_size=2, mode="oath")
-    fleet_b.paused = False
-    fleet_b.set_priority("P01", "high")
-    fleet_b.allocate()
-    bids_4b = fleet_b.latest.get("bids", [])
-    batches_4b = fleet_b.latest.get("batches", [])
-    nonzero_bids_per_robot = {
-        rid: sum(1 for b in bids_4b if b["robot"] == rid and b["score"] > 0.0)
-        for rid in ("robot", "robot_2")
-    }
-    dual_assigned = len(batches_4b) == 2
+    with oath_fleet(graph_b, robots_b, tasks, batch_size=2) as fleet_b:
+        fleet_b.paused = False
+        fleet_b.set_priority("P01", "high")
+        fleet_b.allocate()
+        batches_4b = fleet_b.latest.get("batches", [])
+        dual_assigned = len(batches_4b) == 2
 
     return {
         "status": "DEFECT_REPRODUCED" if (single_ok and not dual_assigned) else ("PASS" if single_ok else "FAIL"),
@@ -379,47 +371,39 @@ def run_case4(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
             "escalated_kind1_task": "P01",
             "batches_assigned_count": len(batches_4b),
             "assigned_batches": batches_4b,
-            "nonzero_bid_clusters_per_robot": nonzero_bids_per_robot,
             "starvation_observed": not dual_assigned,
-            "cause_ref": "practice/oath/inspection.py: InspectionFleet.cluster_and_bid",
+            "cause_ref": "practice/algorithms/oath.py: allocate",
         },
     }
 
 
-def run_case5(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
+def run_case5(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
     """Case 5: Asynchronous completion triggers reclustering while peer stays busy."""
     graph = build_station_graph(upstream, grid, tasks)
     robots = make_station_robots()
-    fleet = InspectionFleet(
-        graph,
-        robots,
-        tasks,
-        upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner/nodes/taskassign_cluster_node.py",
-        batch_size=2,
-        mode="oath",
-    )
-    fleet.paused = False
-    fleet.allocate()
-    r1_job = fleet.next_job("robot")
-    r2_job = fleet.next_job("robot_2")
-    assert r1_job is not None and r2_job is not None
-    r2_active_before = fleet.active["robot_2"]
-    r2_queue_before = list(fleet.queues["robot_2"])
+    with oath_fleet(graph, robots, tasks, batch_size=2) as fleet:
+        fleet.paused = False
+        fleet.allocate()
+        r1_job = fleet.next_job("robot")
+        r2_job = fleet.next_job("robot_2")
+        assert r1_job is not None and r2_job is not None
+        r2_active_before = fleet.active["robot_2"]
+        r2_queue_before = list(fleet.queues["robot_2"])
 
-    # Drain robot's remaining queue asynchronously while robot_2 stays busy on r2_job
-    r1_cur = r1_job
-    while r1_cur is not None:
-        tid = r1_cur["task"]["id"]
-        fleet.robots["robot"] = Robot("robot", fleet.tasks[tid].pickup, (1, 0), 3, 0.50)
-        assert fleet.finish("robot", r1_cur["token"], "succeeded", evidence=f"sim://{tid}.png")
-        r1_cur = fleet.next_job("robot")
+        # Drain robot's remaining queue asynchronously while robot_2 stays busy on r2_job
+        r1_cur = r1_job
+        while r1_cur is not None:
+            tid = r1_cur["task"]["id"]
+            fleet.robots["robot"] = Robot("robot", fleet.tasks[tid].pickup, (1, 0), 3, 0.50)
+            assert fleet.finish("robot", r1_cur["token"], "succeeded", evidence=f"sim://{tid}.png")
+            r1_cur = fleet.next_job("robot")
 
-    round_before = fleet.round
-    fleet.allocate()
-    round_after = fleet.round
-    r2_active_after = fleet.active.get("robot_2")
-    r2_queue_after = list(fleet.queues["robot_2"])
-    r1_new_batch = [b for b in fleet.latest.get("batches", []) if b["robot"] == "robot"]
+        round_before = fleet.round
+        fleet.allocate()
+        round_after = fleet.round
+        r2_active_after = fleet.active.get("robot_2")
+        r2_queue_after = list(fleet.queues["robot_2"])
+        r1_new_batch = [b for b in fleet.latest.get("batches", []) if b["robot"] == "robot"]
 
     passed = (
         round_after == round_before + 1
@@ -438,9 +422,8 @@ def run_case5(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
     }
 
 
-def run_case6(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
+def run_case6(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) -> dict[str, Any]:
     """Case 6: Capability incompatibility (6a), navigation failure/retry cap (6b), and extended offline takeover (6c)."""
-    source_node = upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner/nodes/taskassign_cluster_node.py"
     graph = build_station_graph(upstream, grid, tasks)
     robots = make_station_robots()
     sub_tasks = [
@@ -449,75 +432,73 @@ def run_case6(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
         Task("Spec1", 2, tasks[8].pickup),    # P09
         Task("Unk3", 3, tasks[6].pickup),     # kind=3 incompatible with both
     ]
-    fleet = InspectionFleet(graph, robots, sub_tasks, source_node, batch_size=1, mode="oath")
-    fleet.paused = False
+    with oath_fleet(graph, robots, sub_tasks, batch_size=1) as fleet:
+        fleet.paused = False
 
-    # 6a: impossible task marked immediately; offline robot_2 leaves Spec1 un-given to robot
-    imp_state_at_add = fleet.status["Unk3"]
-    fleet.set_online("robot_2", False)
-    fleet.allocate()
-    bids_6a = fleet.latest.get("batches", [])
-    r1_job = fleet.next_job("robot")
-    assert r1_job is not None and r1_job["task"]["kind"] == 1
-    case6a_ok = (imp_state_at_add == "impossible" and all(b["tasks"][0] != "Spec1" for b in bids_6a))
-
-    # 6b: robot fails its kind=1 task -> failed_robots excludes robot and robot_2 takes over & succeeds
-    failed_tid = r1_job["task"]["id"]
-    fleet.finish("robot", r1_job["token"], "failed")
-    assert "robot" in fleet.failed_robots[failed_tid]
-    fleet.set_online("robot_2", True)
-    fleet.allocate()
-    # Task order depends on the map. Drain both jobs even when the three
-    # Spec1 attempts precede Norm takeover on the aligned map.
-    reassigned_to_r2 = False
-    for _ in range(6):
-        j_r1 = fleet.next_job("robot")
-        j_r2 = fleet.next_job("robot_2")
-        if j_r1 is not None:
-            assert j_r1["task"]["id"] != failed_tid, "Failed task bounced back to robot despite healthy robot_2!"
-            fleet.finish("robot", j_r1["token"], "succeeded", evidence="sim://r1_ok.png")
-        if j_r2 is not None:
-            tid2 = j_r2["task"]["id"]
-            if tid2 == failed_tid:
-                reassigned_to_r2 = True
-                fleet.finish("robot_2", j_r2["token"], "succeeded", evidence="sim://r2_takeover.png")
-            elif tid2 == "Spec1":
-                fleet.finish("robot_2", j_r2["token"], "failed")
-            else:
-                fleet.finish("robot_2", j_r2["token"], "succeeded", evidence="sim://r2_other.png")
+        # 6a: impossible task marked immediately; offline robot_2 leaves Spec1 un-given to robot
+        imp_state_at_add = fleet.status["Unk3"]
+        fleet.set_online("robot_2", False)
         fleet.allocate()
+        bids_6a = fleet.latest.get("batches", [])
+        r1_job = fleet.next_job("robot")
+        assert r1_job is not None and r1_job["task"]["kind"] == 1
+        case6a_ok = (imp_state_at_add == "impossible" and all(b["tasks"][0] != "Spec1" for b in bids_6a))
 
-    spec_final = fleet.status["Spec1"]
-    spec_attempts = fleet.attempts["Spec1"]
+        # 6b: robot fails its kind=1 task -> failed_robots excludes robot and robot_2 takes over & succeeds
+        failed_tid = r1_job["task"]["id"]
+        fleet.finish("robot", r1_job["token"], "failed")
+        assert "robot" in fleet.failed_robots[failed_tid]
+        fleet.set_online("robot_2", True)
+        fleet.allocate()
+        # Task order depends on the map. Drain both jobs even when the three
+        # Spec1 attempts precede Norm takeover on the aligned map.
+        reassigned_to_r2 = False
+        for _ in range(6):
+            j_r1 = fleet.next_job("robot")
+            j_r2 = fleet.next_job("robot_2")
+            if j_r1 is not None:
+                assert j_r1["task"]["id"] != failed_tid, "Failed task bounced back to robot despite healthy robot_2!"
+                fleet.finish("robot", j_r1["token"], "succeeded", evidence="sim://r1_ok.png")
+            if j_r2 is not None:
+                tid2 = j_r2["task"]["id"]
+                if tid2 == failed_tid:
+                    reassigned_to_r2 = True
+                    fleet.finish("robot_2", j_r2["token"], "succeeded", evidence="sim://r2_takeover.png")
+                elif tid2 == "Spec1":
+                    fleet.finish("robot_2", j_r2["token"], "failed")
+                else:
+                    fleet.finish("robot_2", j_r2["token"], "succeeded", evidence="sim://r2_other.png")
+            fleet.allocate()
+
+        spec_final = fleet.status["Spec1"]
+        spec_attempts = fleet.attempts["Spec1"]
+        all_norm_done = all(fleet.status[k] == "completed" for k in ("Norm1", "Norm2"))
 
     # 6c (extension: true): robot goes offline during execution (interrupted) -> robot_2 takes over, then robot recovers
     graph_c = build_station_graph(upstream, grid, tasks)
-    fleet_c = InspectionFleet(
+    with oath_fleet(
         graph_c,
         make_station_robots(),
         [Task("ExtA", 1, tasks[10].pickup), Task("ExtB", 1, tasks[1].pickup)],
-        source_node,
         batch_size=1,
-        mode="oath",
-    )
-    fleet_c.paused = False
-    fleet_c.allocate()
-    ja = fleet_c.next_job("robot")
-    jb = fleet_c.next_job("robot_2")
-    assert ja is not None and jb is not None
-    interrupted_tid = ja["task"]["id"]
-    fleet_c.set_online("robot", False)
-    assert fleet_c.finish("robot", ja["token"], "interrupted")
-    assert fleet_c.finish("robot_2", jb["token"], "succeeded", evidence="sim://jb.png")
-    fleet_c.allocate()
-    takeover = fleet_c.next_job("robot_2")
-    assert takeover is not None and takeover["task"]["id"] == interrupted_tid
-    assert fleet_c.finish("robot_2", takeover["token"], "succeeded", evidence="sim://takeover.png")
-    fleet_c.set_online("robot", True)
-    sim_c = simulate_fleet(fleet_c)
+    ) as fleet_c:
+        fleet_c.paused = False
+        fleet_c.allocate()
+        ja = fleet_c.next_job("robot")
+        jb = fleet_c.next_job("robot_2")
+        assert ja is not None and jb is not None
+        interrupted_tid = ja["task"]["id"]
+        fleet_c.set_online("robot", False)
+        assert fleet_c.finish("robot", ja["token"], "interrupted")
+        assert fleet_c.finish("robot_2", jb["token"], "succeeded", evidence="sim://jb.png")
+        fleet_c.allocate()
+        takeover = fleet_c.next_job("robot_2")
+        assert takeover is not None and takeover["task"]["id"] == interrupted_tid
+        assert fleet_c.finish("robot_2", takeover["token"], "succeeded", evidence="sim://takeover.png")
+        fleet_c.set_online("robot", True)
+        sim_c = simulate_fleet(fleet_c)
 
-    case6b_ok = (reassigned_to_r2 and spec_final == "failed" and spec_attempts == 3
-                 and all(fleet.status[k] == "completed" for k in ("Norm1", "Norm2")))
+    case6b_ok = (reassigned_to_r2 and spec_final == "failed" and spec_attempts == 3 and all_norm_done)
     case6c_ok = all(sim_c["status"][k] == "completed" for k in ("ExtA", "ExtB"))
     passed = case6a_ok and case6b_ok and case6c_ok
 
@@ -547,7 +528,7 @@ def run_case6(upstream: Path, grid: dict[str, Any], tasks: list[Task]) -> dict[s
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--upstream", type=Path, default=DEFAULT_UPSTREAM)
+    parser.add_argument("--upstream", type=Path, default=None)
     parser.add_argument("--roadmap-dir", type=Path, default=DEFAULT_ROADMAP_DIR)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()

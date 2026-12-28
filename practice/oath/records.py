@@ -30,6 +30,8 @@ def software():
     digest = sha256()
     for pattern in ('practice/oath/*.py', 'practice/oath/air/*.py', 'practice/oath/gazebo/*.py',
                     'practice/oath/gazebo/build.sh', 'practice/oath/px4-revisions.txt',
+                    'practice/drone/ros_sensors.py', 'practice/drone/gazebo/x500_cameras.sdf',
+                    'patches/workshop/*.patch', 'containers/*.Containerfile',
                     'practice/fleet_ws/src/*/scripts/*', 'practice/fleet_ws/src/*/launch/*.py', 'robotnik.sh'):
         for source in sorted(ROOT.glob(pattern)):
             if source.is_file() and source.suffix != '.pyc':
@@ -128,9 +130,8 @@ class RunRecord:
                            program_sha256=program.digest if program else None,
                            flight=('model' if self.source == 'model' else plan.profile) if plan else None)
         self.config['allocation_budget_s'] = allocation_limit(args.decision_timeout, self.source)
-        self.config['roadmap'] = scenario.roadmap if scenario else 'upstream'
-        if self.config['roadmap'] == 'native' and (allocator or args.mode not in ('oath', 'oath_scarcity')):
-            self.config['upstream'] = None
+        self.config['roadmap'] = scenario.roadmap if scenario else 'native'
+        self.config['upstream'] = UPSTREAM_COMMIT if self.config['roadmap'] == 'upstream' else None
         if image_id := getattr(args, 'fleet_image_sha256', None):
             self.config['software']['fleet_image_sha256'] = image_id
         self.write_manifest()

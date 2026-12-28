@@ -151,3 +151,78 @@ class PlatformTests(unittest.TestCase):
         row = measure(run)
         self.assertEqual(row['allocation_budget_s'], 5.)
         self.assertGreater(row['max_decision_ms'], 2000.)
+
+    def test_oath_plugins_run_without_upstream_checkout(self):
+        alg_dir = Path(__file__).resolve().parents[2] / 'algorithms'
+        for case in ('choice', 'multi'):
+            for name in ('oath', 'oath_scarcity'):
+                with self.subTest(case=case, plugin=name):
+                    run = execute(self.args(case, f'{case}-{name}', '--allocator', alg_dir / f'{name}.py',
+                                            '--decision-timeout', '0'), quiet=True)
+                    config = json.loads((run / 'run.json').read_text())
+                    self.assertIsNone(config['upstream'])
+                    self.assertIsNone(config['allocation_budget_s'])
+                    self.assertEqual(audit(run, write=False)['completed'], 2 if case == 'choice' else 10)
+
+    def test_alternative_task_falls_back_to_ground_after_single_air_failure(self):
+        args = self.args('choice', 'air-fail-fallback', '--allocator', AIR_FIRST)
+        _, plan = setup(args)
+        with Experiment(args, plan=plan, source='model', executor=ModelAircraft) as run:
+            fleet = run.fleet
+            fleet.paused = False
+            fleet.allocate()
+            air_job = fleet.next_job('uav_1')
+            self.assertIsNotNone(air_job)
+            self.assertEqual(air_job['task']['id'], 'G08')
+            car_job = fleet.next_job('robot_2')
+            fleet.finish('robot_2', car_job['token'], 'succeeded', 'car-lidar')
+            fleet.finish('uav_1', air_job['token'], 'failed')
+            self.assertEqual(fleet.status['G08'], 'pending')
+            fleet.allocate()
+            self.assertIsNone(fleet.next_job('uav_1'))
+            retry = fleet.next_job('robot')
+            self.assertIsNotNone(retry)
+            self.assertEqual(retry['task']['id'], 'G08')
+            fleet.finish('robot', retry['token'], 'succeeded', 'car-rgb')
+            self.assertEqual(fleet.status['G08'], 'completed')
+
+    def test_scheduled_set_priority_does_not_break_comparison(self):
+        from comparison import compare
+        scene = Scenario.load('choice')
+        config = self.root / 'priority-race.yaml'
+        config.write_text(scene.file.read_text().replace('scenes/portable.yaml', str(scene.scene))
+                          .replace('../oath/fixtures/station-coop.csv', str(scene.sites))
+                          .replace('events: []',
+                                   'events: [{at: 12, operation: set_priority, data: {id: G08, priority: high}}]'))
+        fast = execute(self.args(str(config), 'fast', '--mode', 'dijkstra_nearest'), quiet=True)
+        slow = execute(self.args(str(config), 'slow', '--allocator', AIR_FIRST), quiet=True)
+        fast_ev = [json.loads(line) for line in (fast / 'events.jsonl').read_text().splitlines()]
+        slow_ev = [json.loads(line) for line in (slow / 'events.jsonl').read_text().splitlines()]
+        self.assertEqual([e['result'] for e in fast_ev if e['event'] == 'scheduled'], ['skipped_non_pending'])
+        self.assertEqual([e['result'] for e in slow_ev if e['event'] == 'scheduled'], ['skipped_non_pending'])
+        fast_m, slow_m = measure(fast), measure(slow)
+        self.assertEqual(fast_m['group'], slow_m['group'])
+        # Verify differing final priority on a scheduled set_priority target still yields identical group.
+        slow_state = json.loads((slow / 'status.json').read_text())
+        slow_state['tasks']['G08']['priority'] = 'high'
+        slow_state['alternatives']['G08']['priority'] = 'high'
+        (slow / 'status.json').write_text(json.dumps(slow_state))
+        self.assertEqual(measure(fast)['group'], measure(slow)['group'])
+        compare([fast, slow], self.root / 'compared')
+        self.assertTrue((self.root / 'compared/summary.csv').is_file())
+
+    def test_lab_check_is_read_only_by_default(self):
+        from lab import main as lab_main
+        from unittest.mock import patch
+        import sys
+        run = execute(self.args('choice', 'readonly', '--mode', 'dijkstra_nearest'), quiet=True)
+        self.assertFalse((run / 'audit.json').exists())
+        self.assertFalse((run / 'checked-tasks.csv').exists())
+        with patch.object(sys, 'argv', ['lab.py', 'check', str(run)]):
+            lab_main()
+        self.assertFalse((run / 'audit.json').exists())
+        self.assertFalse((run / 'checked-tasks.csv').exists())
+        with patch.object(sys, 'argv', ['lab.py', 'check', str(run), '--write']):
+            lab_main()
+        self.assertTrue((run / 'audit.json').is_file())
+        self.assertTrue((run / 'checked-tasks.csv').is_file())

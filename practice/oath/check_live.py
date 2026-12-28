@@ -92,7 +92,8 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
             station = yaml.safe_load((run / 'station.yaml').read_text())
             require(set(state['robots']) - aircraft == set(station['robots']),
                     'Ground roster differs from configuration')
-        require(manifest['roadmap'] == scene.get('roadmap', 'upstream'), 'Unexpected roadmap')
+        expected_roadmap = scene.get('roadmap', 'upstream' if manifest.get('upstream') else 'native')
+        require(manifest['roadmap'] == expected_roadmap, 'Unexpected roadmap')
         require({k: v['site'] for k, v in variants.items()} == scenario.get('alternatives', {}),
                 'Alternative observation catalog changed')
         for key, view in variants.items():
@@ -106,8 +107,12 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
                 'Allocation budget mismatch')
         for event in events:
             if event['event'] in ('allocation', 'allocation_idle'):
-                require(event['budget_s'] == budget and 0 <= event['decision_s'] <= budget,
-                        'Invalid decision time or budget')
+                if budget is None:
+                    require(event['budget_s'] is None and event['decision_s'] >= 0,
+                            'Invalid decision time or budget')
+                else:
+                    require(event['budget_s'] == budget and 0 <= event['decision_s'] <= budget,
+                            'Invalid decision time or budget')
     require(bool(tasks), 'No tasks in this run')
     if expected is not None:
         labels = set(expected)

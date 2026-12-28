@@ -108,6 +108,8 @@ class Flight:
             if now - self.entered > 3 and state.mode != LAND and state.armed:
                 return self.yield_control('LAND mode not confirmed', now)
             self._terminal(state, now)
+            if not self.outcome and now >= self.deadline:
+                return self.yield_control(self.reason or 'landing deadline exceeded', now)
             return Output()
         if now >= self.deadline:
             return self.yield_control('flight deadline exceeded', now)

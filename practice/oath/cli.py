@@ -20,6 +20,7 @@ def main():
         'air-demo': ('demo.py', [*session, '--px4-sitl', build]),
         'air-field': ('companion.py', ['field', *session]),
         'air-status': ('companion.py', ['status']),
+        'test': ('tests/run.py', session),
         'oath-test': ('tests/run.py', session),
     }
     script, defaults = commands[action]

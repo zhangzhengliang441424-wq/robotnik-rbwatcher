@@ -9,7 +9,7 @@ from math import isfinite
 from pathlib import Path
 
 from air.plan import FlightPlan
-from inspection import ALLOCATION_MODES
+from policies import MODE_CHOICES, resolve_allocator_mode
 from session import Experiment
 from station_config import CONFIG
 
@@ -23,7 +23,7 @@ def session_args(parser, *, required=True):
     parser.add_argument('--max-batch', type=int, default=1 if required else None,
                         help='每台设备每轮最多分得几项任务，场景模式默认读取 YAML')
     method = parser.add_mutually_exclusive_group()
-    method.add_argument('--mode', choices=ALLOCATION_MODES, default='oath')
+    method.add_argument('--mode', choices=MODE_CHOICES, default='dijkstra_nearest')
     method.add_argument('--allocator', help='Python allocate(snapshot) module or installed SHA-256')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--nav-timeout', type=float, default=420.)
@@ -34,11 +34,12 @@ def session_args(parser, *, required=True):
 def validate(args):
     if not 0 <= args.seed < 2**32:
         raise ValueError('Seed must be an unsigned 32-bit integer')
+    live_engine = bool(getattr(args, 'fleet_engine', None) or getattr(args, 'gazebo_engine', None))
+    unlimited = (args.decision_timeout == 0 and getattr(args, 'backend', 'model') == 'model' and not live_engine)
     if (not 1 <= args.max_batch <= 50 or not isfinite(args.nav_timeout) or args.nav_timeout <= 0
-            or not .1 <= args.decision_timeout <= 60.):
+            or (not unlimited and not .1 <= args.decision_timeout <= 60.)):
         raise ValueError('Invalid batch size, navigation or decision timeout')
-    if (getattr(args, 'backend', None) == 'gazebo' or getattr(args, 'fleet_engine', None)
-            or getattr(args, 'gazebo_engine', None)) and args.decision_timeout > 5:
+    if (getattr(args, 'backend', None) == 'gazebo' or live_engine) and args.decision_timeout > 5:
         raise ValueError('Gazebo decision budget exceeds the 5 s bridge limit')
     # The launcher may change directories to keep the Unix socket below sun_path limits.
     base = Path(os.environ.get('OATH_CALLER_DIR', '.')).resolve()
@@ -131,6 +132,7 @@ def main():
     if engine := args.fleet_engine or args.gazebo_engine:
         from gazebo.lifecycle import fleet_image_id
         args.fleet_image_sha256 = fleet_image_id(engine)
+    args.mode, args.allocator = resolve_allocator_mode(args.mode, args.allocator)
     with Experiment(args, **sitl_options(args)) as experiment:
         serve(experiment, args.socket)
 
