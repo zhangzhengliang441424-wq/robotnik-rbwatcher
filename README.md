@@ -2,7 +2,7 @@
 
 在同一座变电站里，给两辆 RB-Watcher 和一架 PX4 多旋翼分配拍照、激光扫描与空中复核任务。仓库保留 OATH 论文复现，也提供替换分配算法、编写任务程序和批量比较的接口。
 
-**要复现论文或接入自己的算法，可以先看[算法实验平台入门](docs/LAB_PLATFORM.md)。** 从 `choice` 比较同一目标由车或无人机完成，再用 `multi` 跑三车两机离线调度。原有双车一机 Gazebo 入口继续保留。
+**要复现论文或接入自己的算法，先看 [论文复现标准步骤](docs/PAPER_REPRODUCTION_STEPS.md) 和 [智能体工作规范](AGENTS.md)，再看 [算法实验平台入门](docs/LAB_PLATFORM.md)。** 从 `choice` 比较同一目标由车或无人机完成，再用 `multi` 跑三车两机离线调度。原有双车一机 Gazebo 入口继续保留。
 
 ## 先在变电站里飞无人机
 
@@ -59,6 +59,7 @@ bash robotnik.sh drone stop
 | 查某一次实验的照片、曲线或失败记录 | [独立飞行、7 份调度归档与批量对照索引](docs/results/) |
 | 看论文复现、控制变量和验证边界 | [复核结果](docs/PLATFORM_RESULTS.md) · [原 OATH 说明](practice/oath/README.md) |
 | 理解代码如何分层、下一步怎么扩展 | [架构与改进建议](docs/PLATFORM_ARCHITECTURE.md) |
+| 给自己或智能体复现一篇新论文 | [论文复现标准步骤](docs/PAPER_REPRODUCTION_STEPS.md) · [智能体规范](AGENTS.md) |
 
 ## 任务分配实验，从第一轮学起
 
@@ -113,4 +114,4 @@ bash robotnik.sh lab batch ground air-ground --seeds 42 43
 
 `lab` 默认使用离线模型。独立 PX4 软件在环和共用 Gazebo 世界需要分别准备。三个后端都不会连接现场无人机。现场接口面向 Linux 伴随计算机，串口监测只读，飞行需要飞手起飞并单独授权接管。**当前验证覆盖仿真与虚拟串口，尚未完成真实飞控、相机、现场飞行或带电变电站验收。**
 
-原有 [课堂演示与三模式动态对照](practice/oath/README.md)、[历史实验记录](docs/TEST_RESULTS.md) 和 [协作交接](docs/AI_HANDOFF.md) 继续保留。历史文档里写作“Gazebo 实机”的数据属于仿真。
+原有 [课堂演示与三模式动态对照](practice/oath/README.md) 和 [复核结果与边界](docs/PLATFORM_RESULTS.md) 继续保留。历史文档里写作“Gazebo 实机”的数据属于仿真。

@@ -121,4 +121,4 @@ bash robotnik.sh mission
 
 ## 想改算法时看哪里
 
-`fleet_ws/src/station_fleet/config/station.yaml` 定义车速、巡检能力及目标点。`fleet_ws/src/station_fleet/scripts/dispatcher` 的 `dispatch()` 按能力筛选，然后调用同目录 `allocation.py` 的 `choose_robot(task, candidates)`。在这里写你的选车算法。输入含任务编号、技能、目标点和各候选车的位置、速度与能力，输出一个候选车编号。默认按直线距离除以速度选择；`finish()` 和 `retry_pending()` 处理事件后的等待与改派。要单独学习生成机器人、定位和传感器，可打开同目录的 Step2.md，或者 [Robotnik 官方 Workshop](https://github.com/RobotnikAutomation/roscon2025_rbwatcher_workshop)。
+`fleet_ws/src/station_fleet/config/station.yaml` 定义车速、巡检能力及目标点。`fleet_ws/src/station_fleet/scripts/dispatcher` 的 `dispatch()` 按能力筛选，然后调用同目录 `allocation.py` 的 `choose_robot(task, candidates)`。在这里写你的选车算法。输入含任务编号、技能、目标点和各候选车的位置、速度与能力，输出一个候选车编号。默认按直线距离除以速度选择；`finish()` 和 `retry_pending()` 处理事件后的等待与改派。要系统了解实验流程，可打开 [实验指南](../docs/EXPERIMENT_GUIDE.md)，或者 [Robotnik 官方 Workshop](https://github.com/RobotnikAutomation/roscon2025_rbwatcher_workshop)。
