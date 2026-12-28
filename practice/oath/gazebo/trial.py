@@ -115,8 +115,9 @@ def trial(args, plan, *, quiet=False):
     out.parent.mkdir(parents=True, exist_ok=True)
     raw = ROOT / 'practice/results' / ('oath-live-' + uuid4().hex)
     truth = 'true' if args.localization == 'truth' else 'false'
+    gui = 'true' if getattr(args, 'gui', False) else 'false'
     flags = [f'truth_map_tf:={truth}', f'arrival_check:={args.arrival}',
-             'long_routes:=true', 'gui:=false', 'rviz:=false']
+             'long_routes:=true', f'gui:={gui}', f'rviz:={gui}']
     if plan:
         flags.append('px4:=true')
     env = dict(os.environ, OATH_UPSTREAM=str(args.upstream), OATH_PYTHON=os.path.abspath(sys.executable),

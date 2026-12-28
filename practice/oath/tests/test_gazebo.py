@@ -98,6 +98,18 @@ class WorkshopTests(unittest.TestCase):
         self.assertEqual(FleetWorld('/usr/bin/podman').engine, 'podman')
         self.assertEqual(FleetWorld('docker').engine, 'docker')
 
+    def test_gui_flag_only_allowed_on_gazebo_backend(self):
+        for backend in ('model', 'sitl'):
+            args = parser_for_lab().parse_args(['run', 'choice', '--backend', backend, '--gui'])
+            with self.assertRaisesRegex(ValueError, '--gui'):
+                setup(args)
+        default_gz = parser_for_lab().parse_args(['run', 'choice', '--backend', 'gazebo'])
+        self.assertFalse(default_gz.gui)
+        setup(default_gz)
+        gui_gz = parser_for_lab().parse_args(['run', 'choice', '--backend', 'gazebo', '--gui'])
+        self.assertTrue(gui_gz.gui)
+        setup(gui_gz)
+
     def test_dispatcher_cancel_result_race_and_uncertain_send(self):
         import importlib.machinery
         import importlib.util

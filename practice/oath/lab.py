@@ -38,6 +38,8 @@ def setup(args):
     validate(args)
     backend = getattr(args, 'backend', None)
     args.localization, args.arrival = gazebo_options(backend, args)
+    if getattr(args, 'gui', False) and backend != 'gazebo':
+        raise ValueError('--gui 仅用于 --backend gazebo')
     scenario.check_backend(backend or 'model')
     gazebo = backend == 'gazebo'
     if gazebo:
@@ -266,6 +268,7 @@ def parser_for_lab():
                            help='选择执行环境。plan 只读取对应配置，不启动仿真')
         if cmd == 'run':
             p.add_argument('--step', action='store_true', help='每次任务变化后暂停，仅离线模型')
+            p.add_argument('--gui', action='store_true', help='本地桌面运行 Gazebo 后端时打开 Gazebo 与 RViz 窗口')
             p.add_argument('--localization', choices=LOCALIZATIONS, help=localization_help)
             p.add_argument('--arrival', choices=ARRIVALS, help=arrival_help)
     batch = sub.add_parser('batch', help='批量对照，可组合多个场景、算法和种子')

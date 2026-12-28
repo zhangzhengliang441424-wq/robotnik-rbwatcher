@@ -2,11 +2,11 @@
 
 > 想从零搭建巡检实验，先读 [分步指南](../../docs/EXPERIMENT_GUIDE.md)。要把新的论文方法接到同一套车队，读 [算法接口](../../docs/ALGORITHM_GUIDE.md)。无人机和共用场景见 [PX4 指南](../../docs/PX4.md)。本页保留取送货原型、原三模式命令与课堂演示。
 
-第一阶段复现任务分配。入口为 `run.py`。它基于同级参考仓库执行作者的 Halton、Dijkstra、聚类、CWA 和 MILP，并提供带实际载荷约束的论文模型实现。两种模式均以离散事件推进虚拟车辆。实验运行、接口和源码差异详见 [架构](../../docs/ARCHITECTURE.md) 和 [实验记录](../../docs/PROGRESS.md)。
+第一阶段复现任务分配。入口为 `run.py`。它基于同级参考仓库执行作者的 Halton、Dijkstra、聚类、CWA 和 MILP，并提供带实际载荷约束的论文模型实现。两种模式均以离散事件推进虚拟车辆。实验运行、接口和源码差异详见 [平台架构](../../docs/PLATFORM_ARCHITECTURE.md) 和 [复核结果](../../docs/PLATFORM_RESULTS.md)。
 
 ## 给老师现场演示
 
-先按[分步指南](../../docs/EXPERIMENT_GUIDE.md)准备 Python 环境和仿真镜像（`bash robotnik.sh oath-setup`、`bash robotnik.sh build`）。在有图形桌面的机器上打开仓库根目录，选择“终端 → 新建终端”，运行以下命令。
+先按[分步指南](../../docs/EXPERIMENT_GUIDE.md)准备 Python 环境和仿真镜像（`bash robotnik.sh setup`、`bash robotnik.sh build`）。在有图形桌面的机器上打开仓库根目录，选择“终端 → 新建终端”，运行以下命令。
 
 ```bash
 bash 演示.sh
