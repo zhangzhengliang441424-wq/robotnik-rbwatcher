@@ -7,7 +7,8 @@
 | 固定时刻到达的新任务、任务量或可用车辆 | [实验 YAML](../practice/experiments/air-ground.yaml) 和 [点位表](../practice/oath/fixtures/station-eight.csv) | 分配算法和飞控 |
 | 如何用传感器结果决定是否补检 | [任务程序](../practice/oath/programs/ground_air_review.py) 的 `decide` | 车辆导航 |
 | 拍卖、匹配、拍卖权重、多车任务排序 | [独立分配器](../practice/algorithms/matching.py) 的 `allocate` | ROS 通信和飞控 |
-| 代价地图、路径代价、空中航程模型 | [routing.py](../practice/oath/routing.py) | 任务回执与批跑入口 |
+| 地图预处理、路网采样（Halton / PRM / 栅格最短路） | [独立预处理插件](../practice/estimators/halton_oath.py) 的 `estimate`（默认 `--estimator euclidean`，内置 `grid`） | 执行真值与飞控 |
+| 代价地图、空中航程模型 | [routing.py](../practice/oath/routing.py) | 任务回执与批跑入口 |
 | 新的飞行控制、连续轨迹、在线视觉伺服 | 单独开发执行器，先在模拟器验证 | 不能仅靠这两个决策函数完成 |
 
 ## 练习一，替换分配器
@@ -18,7 +19,7 @@
 bash robotnik.sh lab plan air-ground --allocator practice/algorithms/first_fit.py
 ```
 
-同一个种子 42，首轮一号车接 P01、二号车接 P02、无人机接 A08。换回 `--mode oath`，前两项变成 P04 和 P06。打开各自的 `decision.json` 对照输入和输出。
+同一场景与种子 42 下，平台默认使用 `--estimator euclidean`（零预处理欧氏距离），也可以加 `--estimator grid`（确定性栅格最短路）或 `--estimator halton_oath`（OATH 自适应 Halton 路网）进行正交消融对比。打开各自的 `decision.json` 对照输入和输出。
 
 ```bash
 bash robotnik.sh lab run air-ground --allocator practice/algorithms/first_fit.py --step
@@ -47,20 +48,23 @@ def allocate(snapshot):
 
 | 字段 | 含义 |
 |---|---|
-| `api_version`、`seed`、`elapsed_s` | 接口版本 1、路网种子、场景已运行秒数。自写算法如果使用随机数，也应显式使用种子。 |
+| `api_version`、`seed`、`elapsed_s` | 接口版本 1、实验种子、场景已运行秒数。自写算法如果使用随机数，也应显式使用种子。 |
+| `world`、`estimator` | 地面执行真值类型（`grid`）与当前地图预处理/距离估计器信息（名称、摘要、预处理耗时 ms）。 |
+| `map`、`obstacles` | 透传的原始占据栅格元信息（`path` 指向本轮只读 `occupancy.npz`、`resolution`、`origin`、`robot_radius_m`、`sha256`）与动态障碍列表；需要直接读栅格做区域分割或遮挡分析的论文可直接加载。 |
 | `robots[id]` | 设备的坐标、能力、队列、在线状态及正在执行的任务。空中设备还会报告高度、飞行阶段和可用的飞控状态。 |
 | `tasks[id]` | 任务编号、优先级、状态、目标点、设备对象及前置任务。类型 1 为拍照，2 为激光，3 为空中观测。 |
 | `alternatives`、`completed_by` | 可选航拍方案与已完成目标的执行设备。车机互选时同一目标只派一次，见 [choice](LAB_PLATFORM.md)。 |
 | `eligible_tasks` | 这轮可以分配的任务编号。已在执行的任务不在里面。 |
-| `costs[robot].first_s[task]` | 从当前位置执行首项的预计移动秒数。Python 的 `None` 表示不可达或能力不匹配。0 是合法数值。 |
+| `costs[robot].first_s[task]` | 当前 `--estimator` 给出的首项预计移动秒数。Python 的 `None` 表示不可达或能力不匹配。0 是合法数值。 |
+| `euclidean_costs[robot]` | 始终透传的纯直线欧氏代价表（与 `costs` 结构一致）。 |
 | `costs[robot].next_s[a][b]` | 批量上限大于 1 时，从任务 a 到 b 的预计时间。缺项或空值不用。 |
 | `costs[robot].limit` | 这台设备最多能接几项。空中执行器固定每次一项。 |
 | `costs[robot].reach_s[task]` | 地面设备到该任务地面点的预估秒数（跨能力或不可达为 `None`）；空中设备等同 `first_s`。 |
-| `task_distances_m` | 待派地面任务两两之间的路网距离矩阵（米，不可达为 `None`）。 |
+| `task_distances_m` | 当前 `--estimator` 给出的待派地面任务两两距离矩阵（米，不可达为 `None`）。 |
 | `pending_suppliers[task]` | 每个待派任务当前有哪些在线设备具备执行能力，用于稀缺能力评估。 |
 | `flight.sites`、`evidence` | 可用空中点位和已核验任务的本机证据路径。纯地面场景没有 `flight`。 |
 
-返回值是由设备编号映射到有序任务列表的字典。例如 `{"robot": ["P04"], "robot_2": ["P06"], "uav_1": ["A08"]}`。空闲设备可以不出现在结果里。每轮先验证整份输出，再一次性写入队列。重复任务、越权设备、不连通路径和超长队列都会被拒绝。一直返回空字典会导致实验超时。
+返回值是由设备编号映射到有序任务列表的字典。例如 `{"robot": ["P04"], "robot_2": ["P06"], "uav_1": ["A08"]}`。空闲设备可以不出现在结果里。每轮先验证整份输出，再一次性写入队列。重复任务、越权设备、物理不可达路径和超长队列都会被拒绝。一直返回空字典会导致实验超时。
 
 ## 练习二，增加一个动态任务程序
 

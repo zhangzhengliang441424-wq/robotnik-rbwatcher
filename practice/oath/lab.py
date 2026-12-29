@@ -11,6 +11,8 @@ from air.plan import FlightPlan
 from allocation_api import planning_context
 from batch_plan import ARRIVALS, BACKENDS, LOCALIZATIONS, gazebo_options
 from demo import Replay
+from estimators import BUILTIN_ESTIMATORS, DEFAULT_ESTIMATOR, ESTIMATOR_ALIASES
+from grid_world import GridNavigation
 from live import session_args, validate
 from model_air import ModelAircraft
 from policies import ALLOCATION_MODES, MODE_CHOICES, PLUGIN_ALIASES, resolve_allocator_mode
@@ -54,15 +56,18 @@ def setup(args):
 
 def inspect_case(args):
     scenario, plan = setup(args)
-    fleet = make_fleet(args, plan)
+    fleet = make_fleet(args, plan, estimator=False)
     scenario.check(fleet, plan)
     print(f'场景 {scenario.name}    地图 robot_map    种子 {args.seed}')
-    print(f'路网有 {len(fleet.graph.points)} 个点和 {len(fleet.graph.edges)} 条边')
+    if isinstance(fleet.graph, GridNavigation):
+        print(f'执行世界 grid（确定性安全占据栅格，步幅 {fleet.graph.stride}，节点 {len(fleet.graph._coarse_xy)}）')
+    else:
+        print(f'路网有 {len(fleet.graph.points)} 个点和 {len(fleet.graph.edges)} 条边')
+    print(f'地图预处理/距离估计器 {getattr(args, "estimator", DEFAULT_ESTIMATOR)}')
     print(f'每轮每车最多 {args.max_batch} 项，离线步长 {scenario.tick:g} 秒，时限 {scenario.horizon:g} 秒')
     for name, robot in fleet.robots.items():
         skills = [SKILLS[n] for n, bit in enumerate(robot.capability, 1) if bit]
         print(f'  {name} 在 {robot.xy}，速度 {robot.speed} m/s，可执行 {"、".join(skills)}')
-    print('路网', scenario.roadmap)
     for key, site in scenario.alternatives:
         print(f'任选一种方式完成 {key}，地面拍照或航拍 {site}')
     print(f'开局任务来自 {scenario.sites.name}')
@@ -113,10 +118,18 @@ def plan_only(args):
         if not candidates:
             raise ValueError('首轮没有处于就绪状态的可执行任务')
         tasks, free, _ = candidates
+        if fleet.estimator is not None:
+            ground_free = [r for r in free if fleet.models[r.id] is fleet.ground]
+            ground_tasks = [t for t in tasks if fleet.routing.get(t.kind, fleet.ground) is fleet.ground]
+            if ground_free and ground_tasks:
+                fleet.estimator.query(fleet.graph, ground_free, ground_tasks)
+            est = fleet.estimator.status()
+            print(f"地图预处理/距离估计器 {est['name']}（预处理 {est['preprocess_ms']:.2f} ms）")
         view = run.algorithm_input()
-        view.update(planning_context(fleet, tasks, free))
+        local_map = run.output / 'occupancy.npz'
+        view.update(planning_context(fleet, tasks, free, map_path=local_map if local_map.is_file() else None))
         print('从当前位置到首项任务的预计移动时间，单位为秒。无人机计往返，横线表示无法接单。')
-        print('下表展示平台代价。直线最近邻按直线距离排序，OATH 还会考虑分组和能力。')
+        print('下表展示当前估计器代价；原始占据栅格与欧氏代价均已透传给外部分配器。')
         print('任务'.ljust(9), *(r.id.rjust(10) for r in free))
         for task in tasks:
             values = [view['costs'][r.id]['first_s'][task.id] for r in free]
@@ -261,7 +274,8 @@ def parser_for_lab():
         if cmd == 'inspect':
             p.add_argument('--upstream', type=Path)
             p.add_argument('--seed', type=int, default=42)
-            p.set_defaults(out=None, mode='dijkstra_nearest', nav_timeout=420., decision_timeout=5.)
+            p.add_argument('--estimator', default=DEFAULT_ESTIMATOR)
+            p.set_defaults(out=None, mode='nearest', nav_timeout=420., decision_timeout=5.)
         else:
             session_args(p, required=False)
             p.add_argument('--backend', choices=BACKENDS, default='model',
@@ -271,12 +285,14 @@ def parser_for_lab():
             p.add_argument('--gui', action='store_true', help='本地桌面运行 Gazebo 后端时打开 Gazebo 与 RViz 窗口')
             p.add_argument('--localization', choices=LOCALIZATIONS, help=localization_help)
             p.add_argument('--arrival', choices=ARRIVALS, help=arrival_help)
-    batch = sub.add_parser('batch', help='批量对照，可组合多个场景、算法和种子')
+    batch = sub.add_parser('batch', help='批量对照，可组合多个场景、预处理估计器、算法和种子')
     batch.add_argument('cases', nargs='*', help='一个或多个场景名，也可改用 --config')
-    batch.add_argument('--config', type=Path, help='批次 YAML。命令行指定的种子、算法、后端和派单上限优先')
+    batch.add_argument('--config', type=Path, help='批次 YAML。命令行指定的种子、预处理、算法、后端和派单上限优先')
     batch.add_argument('--dry-run', action='store_true', help='预览轮数与实验条件，不启动执行器')
     batch.add_argument('--modes', nargs='+', choices=MODE_CHOICES)
     batch.add_argument('--allocator', action='append', default=[], help='可多次添加独立算法')
+    batch.add_argument('--estimators', nargs='+',
+                       help='一个或多个地图预处理/距离估计器（默认 euclidean，可选 grid / halton_oath / 自定义 .py）')
     batch.add_argument('--seeds', nargs='+', type=int)
     batch.add_argument('--max-batch', type=int, help='覆盖每轮每车任务上限，默认读取各场景 YAML')
     batch.add_argument('--program')
@@ -310,8 +326,11 @@ def main():
     args = parser_for_lab().parse_args()
     if args.command == 'list':
         print('场景', ', '.join(p.stem for p in sorted(EXPERIMENTS.glob('*.yaml'))))
+        print('内置地图预处理/估计器', ', '.join(BUILTIN_ESTIMATORS), f'（默认 {DEFAULT_ESTIMATOR}）')
+        print('可选预处理插件', ', '.join(p.name for p in sorted((ROOT / 'practice/estimators').glob('*.py'))))
+        print('预处理兼容别名', ', '.join(ESTIMATOR_ALIASES))
         print('内置分配算法', ', '.join(ALLOCATION_MODES))
-        print('可选插件算法', ', '.join(p.name for p in sorted((ROOT / 'practice/algorithms').glob('*.py'))))
+        print('可选分配插件', ', '.join(p.name for p in sorted((ROOT / 'practice/algorithms').glob('*.py'))))
         print('兼容别名（映射到外部分配器）', ', '.join(PLUGIN_ALIASES))
         print('独立分配算法示例', MATCHING)
         print('三算法批次示例', EXPERIMENTS / 'batches/three.yaml')

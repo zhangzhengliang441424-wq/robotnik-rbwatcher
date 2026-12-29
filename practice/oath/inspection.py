@@ -15,8 +15,11 @@ from routing import inspection_route as inspection_route
 
 class InspectionFleet:
     """Single-owner event processor. A lease stays held until terminal execution feedback."""
-    def __init__(self, graph, robots, tasks, upstream_node=None, batch_size=1, mode='dijkstra_nearest', *, routing=None):
+    def __init__(self, graph, robots, tasks, upstream_node=None, batch_size=1, mode='dijkstra_nearest', *,
+                 routing=None, estimator=None):
         self.graph = graph
+        self.world = graph
+        self.estimator = estimator
         robots = list(robots)
         self.robots = {robot.id: robot for robot in robots}
         if not robots or len(self.robots) != len(robots) or batch_size < 1:
@@ -25,7 +28,7 @@ class InspectionFleet:
                or len(r.capability) != len(robots[0].capability)
                or not set(r.capability) <= {0, 1} for r in robots):
             raise ValueError('Expected positive speeds and consistent binary capabilities')
-        self.ground = GroundRouting(graph)
+        self.ground = GroundRouting(graph, estimator)
         self.routing = dict(routing or {})
         self.models = {}
         for robot in robots:
@@ -54,6 +57,10 @@ class InspectionFleet:
         self.events = []
         for task in tasks:
             self.add_task(task)
+
+    def set_estimator(self, estimator):
+        self.estimator = estimator
+        self.ground.estimator = estimator
 
     def add_task(self, task):
         if not task.id or task.id in self.tasks or task.priority not in PRIORITY:
@@ -90,6 +97,8 @@ class InspectionFleet:
         for name in self.robots:
             if self.models[name] is self.ground:
                 self.release_queue(name)
+        if self.estimator is not None:
+            self.estimator.clear_round_cache()
         self.events.append(dict(event='map_updated', revision=self.graph.revision))
 
     def visit(self, name, task):
@@ -146,8 +155,17 @@ class InspectionFleet:
         if not candidates:
             return
         reachable, free, starts = candidates
+        decision_start = perf_counter()
+        query_s = 0.0
         try:
             with decision_budget(self.decision_timeout):
+                if self.estimator is not None:
+                    ground_free = [r for r in free if self.models[r.id] is self.ground]
+                    ground_tasks = [t for t in reachable if self.routing.get(t.kind, self.ground) is self.ground]
+                    if ground_free and ground_tasks:
+                        query_s = self.estimator.query(self.graph, ground_free, ground_tasks)
+                    else:
+                        self.estimator.clear_round_cache()
                 decision_start = perf_counter()
                 routes, bids = self.allocator.propose(self, reachable, free)
                 duration = perf_counter() - decision_start
@@ -157,6 +175,7 @@ class InspectionFleet:
             self.paused = True
             self.events.append(dict(event='allocator_error', reason=str(exc),
                                     decision_s=perf_counter() - decision_start,
+                                    estimator_query_s=query_s,
                                     budget_s=self.decision_timeout, timed_out=isinstance(exc, TimeoutError)))
             if isinstance(exc, AllocationError):
                 raise
@@ -165,20 +184,23 @@ class InspectionFleet:
             name, route = batch['robot'], batch['tasks']
             if starts[name][1] is not None:
                 vertex, approach = starts[name][1]
+                point = (self.graph.node_point(vertex) if hasattr(self.graph, 'node_point')
+                         else self.graph.points[vertex])
                 self.events.append(dict(event='graph_snap', robot=name, xy=self.robots[name].xy,
-                                        vertex=self.graph.points[vertex], snap_distance_m=approach,
+                                        vertex=point, snap_distance_m=approach,
                                         round=self.round + 1))
             self.queues[name].extend(route)
             for label in route:
                 self.status[label] = 'assigned'
         if not batches:
             self.events.append(dict(event='allocation_idle', decision_s=duration,
-                                    budget_s=self.decision_timeout))
+                                    estimator_query_s=query_s, budget_s=self.decision_timeout))
             return
         self.round += 1
         elapsed = perf_counter() - started
         self.latest = dict(round=self.round, bids=bids, batches=batches, duration_s=elapsed,
-                           decision_s=duration, budget_s=self.decision_timeout)
+                           decision_s=duration, estimator_query_s=query_s,
+                           budget_s=self.decision_timeout)
         self.events.append(dict(event='allocation', **self.latest))
 
     def next_job(self, name):

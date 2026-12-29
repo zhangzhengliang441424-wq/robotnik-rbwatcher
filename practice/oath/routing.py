@@ -96,32 +96,58 @@ class GroundRouting:
     name = 'ground'
     attempt_limit = 3
 
-    def __init__(self, graph):
+    def __init__(self, graph, estimator=None):
         self.graph = graph
+        self.world = graph
+        self.estimator = estimator
 
     def start(self, xy):
-        direct = bool(self.graph.connectors(xy))
-        return direct, None if direct else self.graph.recovery_start(xy)
+        direct = bool(self.world.connectors(xy))
+        return direct, None if direct else self.world.recovery_start(xy)
 
     def reachable(self, robot, task):
-        return isfinite(self.graph.robot_distance(robot.xy, task.pickup))
+        return isfinite(self.world.robot_distance(robot.xy, task.pickup))
 
     def anchor(self, task):
-        self.graph.add_task_anchor(task.pickup)
+        self.world.add_task_anchor(task.pickup)
 
-    def cost(self, robot, xy, euclidean=False):
-        distance = dist(robot.xy, xy) if euclidean else self.graph.robot_distance(robot.xy, xy)
+    def world_cost(self, robot, xy):
+        distance = self.world.robot_distance(robot.xy, xy)
+        return distance, distance / robot.speed
+
+    def world_leg_time(self, robot, first, second):
+        return self.world.distance(first.pickup, second.pickup) / robot.speed
+
+    def cost(self, robot, xy, euclidean=False, *, task=None):
+        if euclidean:
+            distance = dist(robot.xy, xy)
+        elif self.estimator is not None:
+            distance = self.estimator.robot_distance(robot, task if task is not None else xy)
+        else:
+            distance = self.world.robot_distance(robot.xy, xy)
         return distance, distance / robot.speed
 
     def limit(self, batch_size):
         return batch_size
 
     def leg_time(self, robot, first, second):
-        return self.graph.distance(first.pickup, second.pickup) / robot.speed
+        if self.estimator is not None:
+            return self.estimator.task_distance(first, second) / robot.speed
+        return self.world.distance(first.pickup, second.pickup) / robot.speed
 
     def route(self, robot, tasks, cap):
-        return inspection_route(robot, tasks, self.graph.distance, cap,
-                                start_distance=self.graph.robot_distance)
+        if self.estimator is not None:
+            by_xy = {t.pickup: t for t in tasks}
+
+            def est_dist(a, b):
+                return self.estimator.task_distance(by_xy.get(a, a), by_xy.get(b, b))
+
+            def est_start(a, b):
+                return self.estimator.robot_distance(robot, by_xy.get(b, b))
+
+            return inspection_route(robot, tasks, est_dist, cap, start_distance=est_start)
+        return inspection_route(robot, tasks, self.world.distance, cap,
+                                start_distance=self.world.robot_distance)
 
 
 class SortieRouting:
@@ -142,7 +168,13 @@ class SortieRouting:
     def anchor(self, task):
         pass  # The surveyed catalog is immutable.
 
-    def cost(self, robot, xy, euclidean=False):
+    def world_cost(self, robot, xy):
+        return self.cost(robot, xy)
+
+    def world_leg_time(self, robot, first, second):
+        return inf
+
+    def cost(self, robot, xy, euclidean=False, *, task=None):
         length = 2 * (self.plan.height + dist(self.plan.home, xy))
         return length, self.plan.estimate(xy)
 

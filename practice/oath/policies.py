@@ -5,7 +5,7 @@ from routing import PRIORITY
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE_MODES = ('euclid_nearest', 'dijkstra_nearest')
-ALLOCATION_MODES = ('euclid_nearest', 'dijkstra_nearest')
+ALLOCATION_MODES = ('nearest', 'euclid_nearest', 'dijkstra_nearest')
 PLUGIN_ALIASES = {
     'oath': ROOT / 'practice/algorithms/oath.py',
     'oath_scarcity': ROOT / 'practice/algorithms/oath_scarcity.py',
@@ -16,17 +16,24 @@ MODE_CHOICES = (*ALLOCATION_MODES, *PLUGIN_ALIASES)
 def resolve_allocator_mode(mode, allocator=None):
     """Map legacy CLI names onto external plugins using the public allocate(snapshot) API."""
     if allocator:
-        return 'dijkstra_nearest', allocator
+        return 'nearest', allocator
     if mode in PLUGIN_ALIASES:
-        return 'dijkstra_nearest', str(PLUGIN_ALIASES[mode])
+        return 'nearest', str(PLUGIN_ALIASES[mode])
     return mode, None
 
 
 def nearest(fleet, reachable, free):
-    pairs = [(-PRIORITY[task.priority],
-               fleet.models[robot.id].cost(robot, fleet.visit(robot.id, task).pickup, fleet.mode == 'euclid_nearest')[1],
-               index, robot.id)
-             for index, task in enumerate(reachable) for robot in free if fleet.eligible(robot, task)]
+    pairs = []
+    for index, task in enumerate(reachable):
+        for robot in free:
+            if not fleet.eligible(robot, task):
+                continue
+            visit = fleet.visit(robot.id, task)
+            model = fleet.models[robot.id]
+            est = model.cost(robot, visit.pickup, fleet.mode == 'euclid_nearest', task=visit)[1]
+            if not (est == est and est < float('inf')):
+                est = model.world_cost(robot, visit.pickup)[1]
+            pairs.append((-PRIORITY[task.priority], est, index, robot.id))
     assigned_tasks, assigned_robots = set(), set()
     winners = []
     for _, _, index, name in sorted(pairs):

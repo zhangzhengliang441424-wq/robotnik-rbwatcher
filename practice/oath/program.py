@@ -62,9 +62,9 @@ def source_bytes(path, entry=None):
         raise ValueError(f'{path.name} line {exc.lineno}: {exc.msg}') from exc
     functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
     if entry and entry not in functions:
-        raise ValueError(f'{path.name} requires a top-level function {entry}(snapshot)')
-    if not functions.intersection(('decide', 'allocate')):
-        raise ValueError('Define a top-level function decide(snapshot) or allocate(snapshot)')
+        raise ValueError(f'{path.name} requires a top-level function {entry}(...)')
+    if not functions.intersection(('decide', 'allocate', 'estimate')):
+        raise ValueError('Define a top-level function decide(snapshot), allocate(snapshot) or estimate(request)')
     return code
 
 
@@ -166,14 +166,15 @@ class LocalModule:
                 self.proc.wait()
         self.pending = None
 
-    def request(self, snapshot):
-        """Bounded synchronous inference for allocation or reproducible virtual time."""
+    def request(self, snapshot, *, timeout=None, use_budget=True):
+        """Bounded synchronous inference for allocation, preprocessing or reproducible virtual time."""
         from decision_budget import remaining
         packet = json.dumps(snapshot, allow_nan=False).encode()
         if len(packet) > MAX_INPUT:
             raise ValueError(f'Algorithm input exceeds {MAX_INPUT} bytes')
-        default = None if (self.timeout is None or self.timeout <= 0) else self.timeout
-        limit = remaining(default)
+        base = self.timeout if timeout is None else timeout
+        default = None if (base is None or base <= 0) else base
+        limit = remaining(default) if use_budget else default
         if default is None:
             effective = limit
         elif limit is None:

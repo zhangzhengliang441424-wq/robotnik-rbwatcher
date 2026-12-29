@@ -27,7 +27,7 @@ def require(condition, message):
 def read_manifest(run, state):
     file = run / 'run.json'
     manifest = json.loads(file.read_text()) if file.exists() else {}
-    for key, name in (('program', 'algorithm.py'), ('allocator', 'allocator.py')):
+    for key, name in (('program', 'algorithm.py'), ('allocator', 'allocator.py'), ('estimator', 'estimator.py')):
         expected = manifest.get(key + '_sha256')
         if expected:
             require(sha256((run / name).read_bytes()).hexdigest() == expected, f'Changed {name}')
@@ -70,7 +70,8 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
     require(manifest.get('source', source) == source, 'Run source mismatch')
     field = source == 'field'
     require(field == bool(plan and plan.profile == 'field'), 'Field plan and source mismatch')
-    require(not state.get('allocation_error') and not state.get('algorithm', {}).get('error'),
+    require(not state.get('allocation_error') and not state.get('algorithm', {}).get('error')
+            and not state.get('estimator', {}).get('error'),
             'A program reported an error')
     events = [json.loads(line) for line in (run / 'events.jsonl').read_text().splitlines()]
     verify_selection(manifest, state, events, plan)

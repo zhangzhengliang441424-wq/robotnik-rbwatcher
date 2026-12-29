@@ -31,6 +31,8 @@ def bridge_command(args, raw, air):
                '--out', str(raw), '--max-batch', str(args.max_batch), '--seed', str(args.seed),
                '--decision-timeout', str(args.decision_timeout), '--nav-timeout', str(args.nav_timeout)]
     command.extend(['--allocator', args.allocator] if args.allocator else ['--mode', args.mode])
+    if getattr(args, 'estimator', None):
+        command.extend(['--estimator', str(args.estimator)])
     if args.program:
         command.extend(['--program', args.program])
     if args.target:
@@ -110,7 +112,7 @@ def trial(args, plan, *, quiet=False):
     scenario, out = args.scenario, args.out.resolve()
     if out.exists():
         raise FileExistsError(f'实验目录已存在 {out}')
-    scenario.check(make_fleet(args, plan), plan)
+    scenario.check(make_fleet(args, plan, estimator=False), plan)
     world = FleetWorld()
     out.parent.mkdir(parents=True, exist_ok=True)
     raw = ROOT / 'practice/results' / ('oath-live-' + uuid4().hex)

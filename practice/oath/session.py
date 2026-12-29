@@ -11,6 +11,8 @@ from air.interlock import JointInterlock
 from air.plan import AERIAL, AIRCRAFT, MARGIN, identifier, number, pair
 from allocation_api import AllocationError, ExternalAllocator
 from decision_budget import allocation_limit
+from estimators import DEFAULT_ESTIMATOR, make_estimator
+from grid_world import GridNavigation
 from program import API_VERSION, Program, proposal
 from records import RunRecord, artifact, check_ground
 from scenario import Timeline
@@ -21,7 +23,7 @@ from station_config import SENSORS, make_fleet, parse_visit
 class Experiment:
     def __init__(self, args, *, plan=None, connection=None, source='ros', executor=None):
         self.args, self.plan, self.source = args, plan, source
-        self.program = self.allocator = None
+        self.program = self.allocator = self.estimator = None
         self.executors = {}
         self.telemetry = {}
         self.trails = {}
@@ -29,14 +31,24 @@ class Experiment:
         self.permit = connection.permit if connection else None
         self.initialize(args.out)
         try:
+            if self.fleet.graph is not None and isinstance(self.fleet.graph, GridNavigation):
+                spec = getattr(args, 'estimator', None) or DEFAULT_ESTIMATOR
+                self.estimator = make_estimator(spec, self.output, self.fleet.decision_timeout)
+                self.fleet.set_estimator(self.estimator)
             if args.program:
                 self.program = Program(args.program, self.output, args.decision_timeout)
             if args.allocator:
-                self.allocator = ExternalAllocator(args.allocator, self.output, self.fleet.decision_timeout,
-                                                    self.algorithm_input)
+                local_map = self.output / 'occupancy.npz'
+                self.allocator = ExternalAllocator(
+                    args.allocator, self.output, self.fleet.decision_timeout,
+                    self.algorithm_input, map_path=local_map if args.sites else None,
+                )
                 self.fleet.allocator = self.allocator
                 self.fleet.mode = 'external'
-            self.record.manifest(args, plan, self.program, self.allocator)
+            self.record.manifest(args, plan, self.program, self.allocator, estimator=self.estimator,
+                                 world='grid' if isinstance(self.fleet.graph, GridNavigation) else 'roadmap')
+            if self.estimator is not None:
+                self.sync_estimator()
             if plan:
                 if executor is None:
                     from air.executor import AirExecutor
@@ -51,7 +63,7 @@ class Experiment:
             raise
 
     def initialize(self, directory):
-        self.fleet = make_fleet(self.args, self.plan)
+        self.fleet = make_fleet(self.args, self.plan, estimator=False)
         scenario = getattr(self.args, 'scenario', None)
         self.aircraft = tuple(name for name, model in self.fleet.models.items()
                               if model is not self.fleet.ground)
@@ -76,6 +88,28 @@ class Experiment:
         self.interlock = (JointInterlock(self.ground, self.plan.home)
                           if self.plan and self.plan.profile == 'field' and self.ground else None)
 
+    def sync_estimator(self):
+        if self.estimator is None or self.fleet.graph is None:
+            return
+        anchors = [
+            t.pickup for t in self.fleet.tasks.values()
+            if self.fleet.routing.get(t.kind, self.fleet.ground) is self.fleet.ground
+        ]
+        local_map = self.output / 'occupancy.npz'
+        map_path = local_map if local_map.is_file() else getattr(self.fleet.graph, 'map_path', None)
+        elapsed, summary = self.estimator.prepare(
+            self.fleet.graph, anchors, self.obstacles, self.args.seed, map_path=map_path,
+        )
+        self.fleet.events.append(dict(
+            event='estimator_prepared',
+            estimator=self.estimator.kind,
+            estimator_name=self.estimator.name,
+            sha256=self.estimator.digest,
+            revision=self.fleet.graph.revision,
+            preprocess_s=elapsed,
+            summary=summary,
+        ))
+
     def __enter__(self):
         return self
 
@@ -87,6 +121,8 @@ class Experiment:
             self.program.close()
         if self.allocator:
             self.allocator.close()
+        if self.estimator:
+            self.estimator.close()
         for executor in self.executors.values():
             executor.close()
         self.executors.clear()
@@ -103,7 +139,8 @@ class Experiment:
     def snapshot(self):
         state = self.fleet.snapshot()
         state.update(seed=self.args.seed, obstacles=self.obstacles, metrics=self.record.metrics(self.fleet),
-                     source=self.source, evidence=self.record.proofs.copy())
+                     source=self.source, evidence=self.record.proofs.copy(),
+                     world='grid' if isinstance(self.fleet.graph, GridNavigation) else 'roadmap')
         state['completed_by'] = {label: self.record.last_execution[label] for label in self.record.proofs}
         for name, robot in state['robots'].items():
             robot['ready'] = name in self.ready and robot['online']
@@ -128,6 +165,8 @@ class Experiment:
             state['algorithm'] = self.program.status()
         if self.allocator:
             state['allocator'] = self.allocator.status()
+        if self.estimator:
+            state['estimator'] = self.estimator.status()
         if self.allocation_error:
             state['allocation_error'] = self.allocation_error
         return state
@@ -147,7 +186,9 @@ class Experiment:
             return self.snapshot()
         if operation == 'roadmap':
             graph = fleet.graph
-            return dict(nodes=graph.points if graph else [], edges=graph.edges if graph else [],
+            nodes = self.estimator.nodes if (self.estimator and self.estimator.nodes) else (graph.points if graph else [])
+            edges = self.estimator.edges if (self.estimator and self.estimator.edges) else (graph.edges if graph else [])
+            return dict(nodes=list(nodes), edges=list(edges),
                         revision=getattr(graph, 'revision', 0), frame='robot_map', obstacles=self.obstacles)
         if operation == 'select_target':
             if not self.goals or self.selection_locked or not fleet.paused or self.source == 'field':
@@ -169,17 +210,25 @@ class Experiment:
         elif operation == 'inject_obstacle':
             self.inject_obstacle(data)
         elif operation == 'reset':
-            if fleet.active or self.obstacles or self.plan or self.program or self.allocator:
+            if fleet.active or self.obstacles or self.plan or self.program or self.allocator or (
+                    self.estimator and self.estimator.kind == 'external'):
                 raise ValueError('Reset requires an idle ground run without obstacles or a program')
             mode = data.get('mode', fleet.mode)
             old = self.args.mode
             self.args.mode = mode
             try:
                 self.initialize(self.output.parent / ('oath-reset-' + uuid4().hex[:10]))
+                if self.fleet.graph is not None and isinstance(self.fleet.graph, GridNavigation):
+                    spec = getattr(self.args, 'estimator', None) or DEFAULT_ESTIMATOR
+                    self.estimator = make_estimator(spec, self.output, self.fleet.decision_timeout)
+                    self.fleet.set_estimator(self.estimator)
             except Exception:
                 self.args.mode = old
                 raise
-            self.record.manifest(self.args, None, None)
+            self.record.manifest(self.args, None, None, estimator=self.estimator,
+                                 world='grid' if isinstance(self.fleet.graph, GridNavigation) else 'roadmap')
+            if self.estimator is not None:
+                self.sync_estimator()
         else:
             raise ValueError('Unknown operation')
         return self.save()
@@ -230,6 +279,8 @@ class Experiment:
         self.fleet.graph.add_obstacle(polygon)
         self.fleet.geometry_changed()
         self.obstacles.append(dict(xy=[x, y], size=[width, length], name=data.get('name', '')))
+        if self.estimator is not None:
+            self.sync_estimator()
         for name, (label, _) in self.fleet.active.items():
             if name in self.ground:
                 path = data.get('paths', {}).get(name, [])
@@ -246,6 +297,11 @@ class Experiment:
         state.update(api_version=API_VERSION, pose_sim_s=self.record.last_sim,
                      elapsed_s=self.record.metrics(self.fleet)['sim_seconds'],
                      evidence={k: str(artifact(self.output, v)) for k, v in self.record.proofs.items()})
+        if self.fleet.graph is not None and hasattr(self.fleet.graph, 'map_metadata'):
+            local_map = self.output / 'occupancy.npz'
+            state['map'] = self.fleet.graph.map_metadata(
+                path_override=local_map if local_map.is_file() else None,
+            )
         return state
 
     def decide(self):

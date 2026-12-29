@@ -18,7 +18,7 @@ def archive(directory, destination):
     with TemporaryDirectory(dir=out.parent, prefix='.archive-') as scratch:
         bundle = Path(scratch) / 'experiment'
         bundle.mkdir()
-        for name in ('run.json', 'allocator.py', 'algorithm.py', *INPUT_FILES.values(),
+        for name in ('run.json', 'allocator.py', 'algorithm.py', 'estimator.py', *INPUT_FILES.values(),
                      'flight/revision', 'flight/simulator.json', 'localization.csv', 'localization.json',
                      'attempt_positions.csv'):
             src = run / name

@@ -56,17 +56,23 @@ def legacy_snapshot():
 
 
 def portable_snapshot():
-    """Rebuild the seeded graph and combine real mission data into a visualization test case."""
+    """Rebuild the seeded Halton roadmap via halton_oath and combine real mission data into a visualization test case."""
+    from tempfile import TemporaryDirectory
+
     sys.path.insert(0, str(REVIEW_DIR.parent / "oath"))
-    from lab import parser_for_lab, setup
-    from station_config import make_fleet
+    from lab import PreviewAircraft, parser_for_lab, setup
+    from session import Experiment
 
     source = REPO_ROOT / "docs/results/gazebo-dynamic"
     run = json.loads((source / "run.json").read_text())
-    args = parser_for_lab().parse_args(["run", "air-ground", "--seed", str(run["seed"])])
-    _, plan = setup(args)
-    # The v1 run records hashes only. Use the air-ground scenario and the prepared map.
-    graph = make_fleet(args, plan).graph
+    with TemporaryDirectory() as scratch:
+        args = parser_for_lab().parse_args([
+            "run", "air-ground", "--seed", str(run["seed"]),
+            "--estimator", "halton_oath", "--out", str(Path(scratch) / "rviz-prep"),
+        ])
+        _, plan = setup(args)
+        with Experiment(args, plan=plan, source="model", executor=PreviewAircraft) as exp:
+            roadmap = exp.command("roadmap", {})
     final = json.loads((source / "status.json").read_text())
     events = map(json.loads, (source / "events.jsonl").read_text().splitlines())
     first = next(e for e in events if e["event"] == "allocation" and e["round"] == 1)
@@ -80,7 +86,7 @@ def portable_snapshot():
     mid["tasks"]["D01"]["state"] = "assigned"
     mid["robots"]["robot"]["queue"] = ["D01"]
     mid["metrics"]["task_counts"] = dict(Counter(t["state"] for t in mid["tasks"].values()))
-    return dict(nodes=graph.points, edges=graph.edges, mid=mid, final=final, source="gazebo-dynamic")
+    return dict(nodes=roadmap["nodes"], edges=roadmap["edges"], mid=mid, final=final, source="gazebo-dynamic")
 
 
 def main() -> None:

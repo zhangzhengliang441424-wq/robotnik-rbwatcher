@@ -38,8 +38,9 @@ def measure(directory, *, write=None):
     controls = {k: config[k] for k in ('source', 'seed', 'hashes', 'max_batch', 'program_sha256', 'flight')}
     controls.update({k: config.get(k) for k in ('platform', 'nav_timeout_s', 'decision_timeout_s', 'upstream')})
     controls['roadmap'] = config.get('roadmap', 'upstream')
+    controls['world'] = config.get('world', controls['roadmap'])
     if controls['roadmap'] == 'native':
-        # CWA belongs to the external OATH plugin, not the shared graph.
+        # CWA belongs to the external OATH plugin, not the shared world.
         controls.pop('upstream')
     controls['allocation_budget_s'] = config.get('allocation_budget_s')
     controls['alternatives'] = {
@@ -55,7 +56,14 @@ def measure(directory, *, write=None):
         for name, t in state['tasks'].items()
     }
     cohort = fingerprint({k: v for k, v in controls.items() if k != 'seed'})
-    method = config.get('allocator_sha256') or config['mode']
+    base_method = config.get('allocator_sha256') or config['mode']
+    est_kind = config.get('estimator')
+    est_id = config.get('estimator_sha256') or est_kind
+    method = base_method if (not est_id or est_id == 'euclidean') else f'{base_method}@{est_id}'
+    prep_ms = sum(e['preprocess_s'] * 1000 for e in events
+                  if e.get('event') == 'estimator_prepared' and 'preprocess_s' in e)
+    query_ms = [e['estimator_query_s'] * 1000 for e in events
+                if e.get('event') in ('allocation', 'allocation_idle') and 'estimator_query_s' in e]
     runtime = {}
     if 'localization' in report:
         stats = report['localization']
@@ -70,6 +78,9 @@ def measure(directory, *, write=None):
         runtime['fleet_image_sha256'] = controls['software']['fleet_image_sha256']
     return dict(scenario=config.get('scenario') or 'custom', seed=config['seed'], backend=config['source'],
                 group=fingerprint(controls), cohort=cohort, flight=config['flight'], algorithm=method,
+                estimator=est_id or '', estimator_name=config.get('estimator_name') or est_kind or '',
+                estimator_preprocess_ms=round(prep_ms, 4),
+                mean_estimator_query_ms=round(mean(query_ms), 4) if query_ms else 0.0,
                 verified=True, completed=report['completed'],
                 total=report['tasks'], sim_s=round(metrics['sim_seconds'], 4),
                 ground_m=round(sum(metrics['distance_m'].values()), 4),
@@ -149,7 +160,8 @@ def compare(runs, folder):
 
 def describe(row):
     name = row.get('module') or row['algorithm'][:18]
-    return (f"{row['scenario']}  seed={row['seed']}  {name}  "
+    est = f" [{row['estimator_name']}]" if row.get('estimator_name') and '+' not in name else ''
+    return (f"{row['scenario']}  seed={row['seed']}  {name}{est}  "
             f"{row['completed']}/{row['total']}  {row['sim_s']} s  "
             f"地面 {row['ground_m']} m  空中 {row['sorties']} 架次")
 
@@ -167,40 +179,52 @@ def batch(args, execute, default_output):
     rows = []
     for scenario in plan.cases:
         for seed in plan.seeds:
-            for mode, allocator, identity in plan.methods:
-                path = folder / f'{scenario.name}-{seed}-{identity[:16]}'
-                trial = Namespace(command='run', case=scenario.file, seed=seed, out=path,
-                                  program=args.program, upstream=args.upstream, backend=plan.backend,
-                                  allocator=allocator, mode=mode if not allocator else 'dijkstra_nearest',
-                                  step=False, decision_timeout=args.decision_timeout, nav_timeout=420.,
-                                  max_batch=plan.max_batch, localization=plan.localization,
-                                  arrival=plan.arrival, target=plan.target)
-                try:
-                    result = execute(trial, quiet=True)
-                    row = measure(result)
-                    config = json.loads((result / 'run.json').read_text())
-                    if row['algorithm'] != identity or config.get('program_sha256') != plan.program_digest:
-                        raise ValueError('运行期间算法或任务程序发生变化，请固定版本后重试')
-                    if allocator:
-                        row['module'] = Path(allocator).stem if len(str(allocator)) != 64 else '已安装算法'
-                    print(describe(row), flush=True)
-                except (ValueError, OSError, RuntimeError, TypeError, KeyError, subprocess.SubprocessError) as exc:
-                    row = dict(scenario=scenario.name, seed=seed, algorithm=identity,
-                               verified=False, run=path.name, error=str(exc)[:500])
-                    events = path / 'events.jsonl'
-                    if events.is_file():
-                        for line in events.read_text().splitlines():
-                            try:
-                                event = json.loads(line)
-                            except ValueError:
-                                continue
-                            if event.get('event') == 'allocator_error':
-                                row.update(allocation_budget_s=event.get('budget_s'),
-                                           decision_timeout=event.get('timed_out'),
-                                           failed_decision_s=event.get('decision_s'))
-                    print('未通过', path.name, row['error'], flush=True)
-                rows.append(row)
-                save(rows, folder)
+            for est_kind, est_path, est_id, est_name in plan.estimators:
+                for mode, allocator, alloc_id in plan.methods:
+                    identity = alloc_id if est_id == 'euclidean' else f'{alloc_id}@{est_id}'
+                    if len(plan.estimators) == 1 and est_id == 'euclidean':
+                        path = folder / f'{scenario.name}-{seed}-{alloc_id[:16]}'
+                    else:
+                        path = folder / f'{scenario.name}-{seed}-{est_name}-{alloc_id[:12]}'
+                    trial = Namespace(command='run', case=scenario.file, seed=seed, out=path,
+                                      program=args.program, upstream=args.upstream, backend=plan.backend,
+                                      allocator=allocator, mode=mode if not allocator else 'nearest',
+                                      estimator=est_path or est_kind,
+                                      step=False, decision_timeout=args.decision_timeout, nav_timeout=420.,
+                                      max_batch=plan.max_batch, localization=plan.localization,
+                                      arrival=plan.arrival, target=plan.target)
+                    try:
+                        result = execute(trial, quiet=True)
+                        row = measure(result)
+                        config = json.loads((result / 'run.json').read_text())
+                        expected_est_sha = est_id if est_kind == 'external' else None
+                        if (row['algorithm'] != identity or config.get('program_sha256') != plan.program_digest
+                                or config.get('estimator_sha256') != expected_est_sha):
+                            raise ValueError('运行期间算法、预处理或任务程序发生变化，请固定版本后重试')
+                        base_label = (Path(allocator).stem if len(str(allocator)) != 64 else '已安装算法') if allocator else mode
+                        if est_id != 'euclidean':
+                            row['module'] = f'{base_label} + {est_name}'
+                        elif allocator:
+                            row['module'] = base_label
+                        print(describe(row), flush=True)
+                    except (ValueError, OSError, RuntimeError, TypeError, KeyError, subprocess.SubprocessError) as exc:
+                        row = dict(scenario=scenario.name, seed=seed, algorithm=identity,
+                                   estimator=est_id, estimator_name=est_name,
+                                   verified=False, run=path.name, error=str(exc)[:500])
+                        events = path / 'events.jsonl'
+                        if events.is_file():
+                            for line in events.read_text().splitlines():
+                                try:
+                                    event = json.loads(line)
+                                except ValueError:
+                                    continue
+                                if event.get('event') == 'allocator_error':
+                                    row.update(allocation_budget_s=event.get('budget_s'),
+                                               decision_timeout=event.get('timed_out'),
+                                               failed_decision_s=event.get('decision_s'))
+                        print('未通过', path.name, row['error'], flush=True)
+                    rows.append(row)
+                    save(rows, folder)
     summaries = summarize_seeds(rows, folder)
     render(rows, [folder / row['run'] for row in rows], folder, summaries)
     print('结果', folder / 'summary.csv', '网页报告', folder / 'report.html')

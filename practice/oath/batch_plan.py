@@ -4,6 +4,7 @@ from math import isfinite
 from pathlib import Path
 
 from air.plan import FlightPlan
+from estimators import BUILTIN_ESTIMATORS, DEFAULT_ESTIMATOR, ESTIMATOR_ALIASES, resolve_estimator_spec
 from policies import BASELINE_MODES, MODE_CHOICES, PLUGIN_ALIASES
 from program import resolve
 from records import software
@@ -12,6 +13,7 @@ from scenario import Scenario, document
 BACKENDS = ('model', 'sitl', 'gazebo')
 LOCALIZATIONS = ('truth', 'amcl')
 ARRIVALS = ('position', 'pose')
+YAML_ESTIMATORS = (*BUILTIN_ESTIMATORS, *ESTIMATOR_ALIASES)
 
 
 def gazebo_options(backend, args, config=None):
@@ -38,6 +40,7 @@ class BatchPlan:
     arrival: str | None
     target: str | None
     decision_timeout: float = 5.
+    estimators: tuple = ((DEFAULT_ESTIMATOR, None, DEFAULT_ESTIMATOR, DEFAULT_ESTIMATOR),)
 
     @classmethod
     def load(cls, args):
@@ -45,7 +48,8 @@ class BatchPlan:
         if bool(args.config) == bool(cases):
             raise ValueError('请指定场景列表或 --config 批次文件，两者选一个')
         if args.config:
-            config = document(args.config, {'version', 'cases', 'modes', 'seeds'}, {'backend', 'max_batch', 'localization', 'arrival', 'target'})
+            config = document(args.config, {'version', 'cases', 'modes', 'seeds'},
+                              {'backend', 'max_batch', 'localization', 'arrival', 'target', 'estimators'})
             if type(config['version']) is not int or config['version'] != 1:
                 raise ValueError('批次文件版本必须为 1')
             cases = config['cases']
@@ -60,6 +64,16 @@ class BatchPlan:
             modes = []
         else:
             modes = list(BASELINE_MODES)
+        cli_estimators = getattr(args, 'estimators', None)
+        if cli_estimators is not None:
+            raw_estimators = list(cli_estimators)
+        elif args.config and 'estimators' in config:
+            raw_estimators = config['estimators']
+            if not isinstance(raw_estimators, list) or not raw_estimators or any(
+                    e not in YAML_ESTIMATORS for e in raw_estimators):
+                raise ValueError(f'批次文件 estimators 只能使用内置名称或别名 {YAML_ESTIMATORS}')
+        else:
+            raw_estimators = [DEFAULT_ESTIMATOR]
         seeds = args.seeds if args.seeds is not None else config.get('seeds', [42])
         backend = args.backend or config.get('backend', 'model')
         localization, arrival = gazebo_options(backend, args, config)
@@ -103,12 +117,15 @@ class BatchPlan:
         methods.extend(('external', p, resolve(p, entry='allocate')[0]) for p in args.allocator)
         if not methods:
             raise ValueError('请至少选择一种分配算法')
-        for values in ([m[2] for m in methods], seeds, [s.name for s in scenarios]):
+        estimators = tuple(resolve_estimator_spec(spec) for spec in raw_estimators)
+        if not estimators:
+            raise ValueError('请至少选择一种地图预处理/距离估计器')
+        for values in ([m[2] for m in methods], [e[2] for e in estimators], seeds, [s.name for s in scenarios]):
             if len(set(values)) != len(values):
-                raise ValueError('批次中存在重复的算法、种子或场景名')
+                raise ValueError('批次中存在重复的算法、预处理估计器、种子或场景名')
         program = resolve(args.program, entry='decide')[0] if args.program else None
         return cls(scenarios, tuple(methods), tuple(seeds), backend, limit, program, localization, arrival, target,
-                   args.decision_timeout)
+                   args.decision_timeout, estimators)
 
     def describe(self):
         meta = software()
@@ -118,14 +135,16 @@ class BatchPlan:
                     software=dict(commit=meta['commit'], code_sha256=meta['code_sha256']),
                     cases=[dict(name=s.name, max_batch=self.max_batch or s.batch,
                                 roadmap=s.roadmap, target=s.selected(self.target)) for s in self.cases],
+                    estimators=[dict(name=display, kind=kind, id=digest)
+                                for kind, _, digest, display in self.estimators],
                     methods=[dict(name=Path(p).stem if p and len(str(p)) != 64 else m, id=digest)
                              for m, p, digest in self.methods],
-                    trials=len(self.methods) * len(self.seeds) * len(self.cases))
+                    trials=len(self.methods) * len(self.estimators) * len(self.seeds) * len(self.cases))
 
     def preview(self):
         spec = self.describe()
-        print(f'执行环境 {self.backend}，{len(self.cases)} 个场景 × {len(self.methods)} 种分配算法'
-              f' × {len(self.seeds)} 个种子，共 {spec["trials"]} 轮')
+        print(f'执行环境 {self.backend}，{len(self.cases)} 个场景 × {len(self.estimators)} 种预处理'
+              f' × {len(self.methods)} 种分配算法 × {len(self.seeds)} 个种子，共 {spec["trials"]} 轮')
         if self.localization:
             print('地面定位', self.localization, '到点规则', self.arrival)
         print('种子', *self.seeds)
@@ -136,6 +155,9 @@ class BatchPlan:
                   f"　每轮每台最多 {settings['max_batch']} 项")
             if settings['target']:
                 print('协同目标', settings['target'], '→', case.shared_goal.views[settings['target']])
+        for est in spec['estimators']:
+            suffix = '' if est['name'] == est['id'] else '　SHA-256 ' + est['id']
+            print('预处理', est['name'] + suffix)
         for method in spec['methods']:
             suffix = '' if method['name'] == method['id'] else '　SHA-256 ' + method['id']
             print('分配器', method['name'] + suffix)

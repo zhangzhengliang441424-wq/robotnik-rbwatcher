@@ -106,7 +106,7 @@ class RunRecord:
         self.reassignments = self.interrupt_reassignments = self.peer_reassignments = 0
         self.execution_failures = self.event_cursor = 0
 
-    def manifest(self, args, plan, program, allocator=None):
+    def manifest(self, args, plan, program, allocator=None, *, estimator=None, world='grid'):
         hashes = {}
         scenario = getattr(args, 'scenario', None)
         for key, filename in INPUT_FILES.items():
@@ -128,6 +128,10 @@ class RunRecord:
                            decision_timeout_s=args.decision_timeout, nav_timeout_s=args.nav_timeout,
                            seed=args.seed, allocator_sha256=allocator.digest if allocator else None,
                            program_sha256=program.digest if program else None,
+                           world=world,
+                           estimator=estimator.kind if estimator else None,
+                           estimator_name=estimator.name if estimator else None,
+                           estimator_sha256=estimator.digest if estimator else None,
                            flight=('model' if self.source == 'model' else plan.profile) if plan else None)
         self.config['allocation_budget_s'] = allocation_limit(args.decision_timeout, self.source)
         self.config['roadmap'] = scenario.roadmap if scenario else 'native'

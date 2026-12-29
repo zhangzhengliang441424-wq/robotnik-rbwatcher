@@ -6,6 +6,8 @@ import numpy as np
 import yaml
 from air.plan import AERIAL, AIRCRAFT, identifier, number, pair
 from core import Robot, Task
+from estimators import BUILTIN_ESTIMATORS, DEFAULT_ESTIMATOR, make_estimator
+from grid_world import GridNavigation
 from inspection import InspectionFleet
 from prepare_station import PACKAGE, ROOT, verify_sources
 from routing import SortieRouting
@@ -56,12 +58,11 @@ def load_robots(path, air):
     return robots
 
 
-def make_fleet(args, plan=None):
+def make_fleet(args, plan=None, *, estimator=None):
     scenario = getattr(args, 'scenario', None)
-    native = (scenario.roadmap == 'native') if scenario else True
-    if not native:
+    use_upstream = bool(scenario and scenario.roadmap == 'upstream')
+    if use_upstream:
         verify_sources(args.upstream)
-    source = None if native else (args.upstream / PACKAGE)
     graph, robots, tasks, routing = None, [], [], {}
     if args.sites:
         robots = load_robots(args.station, plan is not None)
@@ -69,15 +70,28 @@ def make_fleet(args, plan=None):
         with np.load(args.map, allow_pickle=False) as snap:
             if 'frame' in snap and str(snap['frame']) != 'robot_map':
                 raise ValueError('Expected the aligned robot_map occupancy grid')
-            graph = StationRoadmap(source, snap['occupancy'], float(snap['resolution']),
-                                   snap['origin'], [t.pickup for t in tasks], .40, 2400,
-                                   seed=args.seed)
+            if use_upstream:
+                graph = StationRoadmap(args.upstream / PACKAGE, snap['occupancy'], float(snap['resolution']),
+                                       snap['origin'], [t.pickup for t in tasks], .40, 2400,
+                                       seed=args.seed)
+            else:
+                graph = GridNavigation(snap['occupancy'], float(snap['resolution']),
+                                       snap['origin'], [t.pickup for t in tasks], .40,
+                                       map_path=args.map, frame='robot_map')
     if plan:
         routing[AERIAL] = SortieRouting(plan)
         names = scenario.aircraft if scenario else (AIRCRAFT,)
         robots.extend(Robot(name, plan.home, (0, 0, 1), capacity=1, speed=plan.speed)
                       for name in names)
-    fleet = InspectionFleet(graph, robots, tasks, None, args.max_batch, args.mode, routing=routing)
+    if estimator is False:
+        estimator = None
+    elif estimator is None and not use_upstream and graph is not None:
+        spec = getattr(args, 'estimator', None) or DEFAULT_ESTIMATOR
+        if spec in BUILTIN_ESTIMATORS:
+            estimator = make_estimator(spec)
+            estimator.prepare(graph, [t.pickup for t in tasks], [], getattr(args, 'seed', 42), map_path=args.map)
+    fleet = InspectionFleet(graph, robots, tasks, None, args.max_batch, args.mode,
+                            routing=routing, estimator=estimator)
     if scenario:
         for label, site in scenario.alternatives:
             ground = fleet.tasks.get(label)

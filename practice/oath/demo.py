@@ -14,6 +14,8 @@ HERE = Path(__file__).resolve().parent
 
 
 def route(graph, start, goal):
+    if hasattr(graph, 'shortest_path'):
+        return graph.shortest_path(start, goal)
     target = graph.index[goal]
     costs, previous = graph.shortest(graph.graph, target)
     total, current = min((length + costs[v], v) for v, length in graph.connectors(start))

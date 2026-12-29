@@ -9,6 +9,7 @@ from math import isfinite
 from pathlib import Path
 
 from air.plan import FlightPlan
+from estimators import BUILTIN_ESTIMATORS, DEFAULT_ESTIMATOR, ESTIMATOR_ALIASES
 from policies import MODE_CHOICES, resolve_allocator_mode
 from session import Experiment
 from station_config import CONFIG
@@ -25,6 +26,8 @@ def session_args(parser, *, required=True):
     method = parser.add_mutually_exclusive_group()
     method.add_argument('--mode', choices=MODE_CHOICES, default='dijkstra_nearest')
     method.add_argument('--allocator', help='Python allocate(snapshot) module or installed SHA-256')
+    parser.add_argument('--estimator', default=DEFAULT_ESTIMATOR,
+                        help='地图预处理/距离估计器：euclidean（默认）、grid、halton_oath 或自定义 estimate(request) 插件/SHA-256')
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--nav-timeout', type=float, default=420.)
     parser.add_argument('--program', help='Trusted local Python file or installed SHA-256 digest')
@@ -51,6 +54,10 @@ def validate(args):
         value = getattr(args, name, None)
         if value and not re.fullmatch('[0-9a-f]{64}', str(value)):
             setattr(args, name, str(base / value))
+    est = getattr(args, 'estimator', None)
+    if (est and est not in BUILTIN_ESTIMATORS and est not in ESTIMATOR_ALIASES
+            and not re.fullmatch('[0-9a-f]{64}', str(est))):
+        args.estimator = str(base / est)
 
 
 def sitl_options(args):

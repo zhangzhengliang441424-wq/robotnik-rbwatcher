@@ -5,7 +5,7 @@ from html import escape
 
 VEHICLES = {'robot': '一号车', 'robot_2': '二号车', 'robot_3': '三号车', 'uav_1': '无人机', 'uav_2': '二号无人机'}
 METHODS = {'oath': 'OATH', 'oath_scarcity': 'OATH 稀缺能力保护',
-           'euclid_nearest': '直线最近邻', 'dijkstra_nearest': '路网最近邻'}
+           'nearest': '最近邻', 'euclid_nearest': '直线最近邻', 'dijkstra_nearest': '路网最近邻'}
 SOURCES = {'model': '离线运动模型', 'ros': 'ROS 2', 'replay': '地面回放与 PX4 软件在环',
            'field': '现场'}
 STATES = {'succeeded': '完成', 'failed': '失败', 'interrupted': '中断'}
@@ -16,7 +16,17 @@ SCENARIOS = {'ground': '双车八点巡检', 'air-ground': '空地动态巡检',
 
 def label(row):
     method = row['algorithm']
-    return escape(METHODS.get(method, row.get('module', '自定义') + ' · ' + method[:10]))
+    base = method.split('@', 1)[0]
+    if method in METHODS:
+        text = METHODS[method]
+    elif row.get('module'):
+        text = f"{row['module']} · {base[:10]}"
+    elif '@' in method:
+        est = row.get('estimator_name') or method.split('@', 1)[1][:10]
+        text = f"{METHODS.get(base, '自定义 · ' + base[:10])} + {est}"
+    else:
+        text = '自定义 · ' + method[:10]
+    return escape(text)
 
 
 def timeline(path, row):
@@ -105,7 +115,9 @@ def render(rows, paths, output, summaries=()):
         head = trials[0][0]
         entries, charts = [], []
         has_poses = any('localization' in row for row, _ in trials)
+        has_est = any(row.get('estimator_name') for row, _ in trials)
         pose_header = '<th>真值里程 / 米</th><th>两车中较大的定位 P95 / 米</th>' if has_poses else ''
+        est_header = '<th>预处理 / 毫秒</th>' if has_est else ''
         longest = max(max(r['sim_s'] for r, _ in trials), .001)
         for row, path in sorted(trials, key=lambda item: item[0]['sim_s']):
             size = 100 * row['sim_s'] / longest
@@ -116,9 +128,14 @@ def render(rows, paths, output, summaries=()):
                 truth = '—' if distance is None else f'{distance:.2f}'
                 p95 = '—' if error is None else f'{error:.3f}'
                 poses = f'<td>{truth}</td><td>{p95}</td>'
+            est_cell = ''
+            if has_est:
+                est_name = escape(row.get('estimator_name') or '—')
+                prep_ms = row.get('estimator_preprocess_ms', 0.0)
+                est_cell = f'<td>{est_name} ({prep_ms:.1f})</td>'
             entries.append(f"""<tr><th>{label(row)}</th><td>{row['completed']}/{row['total']}</td>
 <td class="bar" style="--size:{size:.3f}%">{row['sim_s']:.2f}</td><td>{row['ground_m']:.2f}</td>{poses}
-<td>{row['sorties']}</td><td>{row['interruptions']} / {row['failures']}</td>
+<td>{row['sorties']}</td><td>{row['interruptions']} / {row['failures']}</td>{est_cell}
 <td>{row['mean_allocation_ms']:.2f}</td></tr>""")
             charts.append(timeline(path, row))
         environment = SOURCES.get(head['backend'], head['backend'])
@@ -133,7 +150,7 @@ def render(rows, paths, output, summaries=()):
         sections.append(f"""<section id="run-{escape(group)}"><p class="meta">{escape(environment)}　·　种子 {head['seed']}</p>
 <h2>{escape(SCENARIOS.get(head['scenario'], head['scenario']))}</h2>
 <div class="scroll"><table><thead><tr><th>算法</th><th>完成</th><th>场景用时 / 秒</th>
-<th>地面合计 / 米</th>{pose_header}<th>架次</th><th>中断 / 失败</th><th>平均分配 / 毫秒</th></tr></thead>
+<th>地面合计 / 米</th>{pose_header}<th>架次</th><th>中断 / 失败</th>{est_header}<th>平均分配 / 毫秒</th></tr></thead>
 <tbody>{''.join(entries)}</tbody></table></div>{''.join(charts)}</section>""")
     if failures:
         sections.append(f'<section><h2>未通过核验</h2><ul>{"".join(failures)}</ul></section>')
