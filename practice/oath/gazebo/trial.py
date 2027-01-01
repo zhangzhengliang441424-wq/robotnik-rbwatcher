@@ -51,7 +51,8 @@ def observe(proc, raw, deadline, log):
             continue
         if state.get('robots', {}).get('uav_1', {}).get('worker_disconnected'):
             raise RuntimeError(f'PX4 执行进程已断开，任务未确认。见 {raw / "flight"}')
-        error = state.get('allocation_error') or state.get('algorithm', {}).get('error')
+        error = (state.get('allocation_error') or state.get('algorithm', {}).get('error')
+                 or state.get('estimator', {}).get('error'))
         if error:
             raise RuntimeError(error)
         if state.get('source') != 'ros' or state.get('flight', {}).get('profile') not in (None, 'gazebo'):

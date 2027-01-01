@@ -1,20 +1,18 @@
 #!/usr/bin/env bash
+# 变电站双车巡检课堂演示入口：默认使用中性路网最近邻（dijkstra_nearest），可选 oath/oath_scarcity/euclid_nearest。
 set -eu
 cd -- "$(dirname -- "$0")"
 case "${1:-eight}" in
     eight) sites=station-eight.csv ;;
     obstacle) sites=station-obstacle-showcase.csv ;;
-    *) echo "用法：bash 演示.sh [eight|obstacle] [oath|oath_scarcity|dijkstra_nearest|euclid_nearest]" >&2; exit 2 ;;
+    *) echo "用法：bash 演示.sh [eight|obstacle] [dijkstra_nearest|euclid_nearest|oath|oath_scarcity]" >&2; exit 2 ;;
 esac
-mode="${2:-oath}"
+mode="${2:-dijkstra_nearest}"
 case "$mode" in
     oath|oath_scarcity|dijkstra_nearest|euclid_nearest) ;;
     *) echo "不支持的模式: $mode" >&2; exit 2 ;;
 esac
 v="${OATH_PYTHON:-.run/oath-env/bin/python}"
-if [[ -z "${OATH_PYTHON:-}" && ! -x "$v" ]]; then
-    v=../references/oath-env/bin/python
-fi
 if [[ ! -x "$v" ]]; then
     echo "未找到 Python 环境，请先运行 bash robotnik.sh setup。" >&2
     exit 1

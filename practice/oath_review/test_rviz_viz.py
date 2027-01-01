@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for oath_rviz_viz geometry and MarkerSpec generation against real OATH logs & roadmap."""
+"""Unit tests for oath_rviz_viz geometry and MarkerSpec generation against fleet & estimator snapshots."""
 from __future__ import annotations
 
 import argparse
@@ -66,6 +66,15 @@ def portable_snapshot():
     source = REPO_ROOT / "docs/results/gazebo-dynamic"
     run = json.loads((source / "run.json").read_text())
     with TemporaryDirectory() as scratch:
+        default_args = parser_for_lab().parse_args([
+            "run", "air-ground", "--seed", str(run["seed"]),
+            "--out", str(Path(scratch) / "rviz-default"),
+        ])
+        _, default_plan = setup(default_args)
+        with Experiment(default_args, plan=default_plan, source="model", executor=PreviewAircraft) as exp:
+            default_roadmap = exp.command("roadmap", {})
+        assert default_roadmap["nodes"] == [] and default_roadmap["edges"] == []
+        assert build_roadmap_specs(default_roadmap) == []
         args = parser_for_lab().parse_args([
             "run", "air-ground", "--seed", str(run["seed"]),
             "--estimator", "halton_oath", "--out", str(Path(scratch) / "rviz-prep"),
@@ -92,6 +101,7 @@ def portable_snapshot():
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ros", action="store_true", help="Also test ROS 2 message serialization")
+    parser.add_argument("--legacy", action="store_true", help="Load local legacy 20261128 Halton artifacts if present")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--snapshot", type=Path, help="Read host-generated test input in a ROS container")
     group.add_argument("--export", type=Path, help="Save portable input for a container with no OATH dependencies")
@@ -99,7 +109,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.snapshot:
         sample = json.loads(args.snapshot.read_text())
-    elif not args.export and all(p.is_file() for p in (
+    elif args.legacy and all(p.is_file() for p in (
             ROADMAP_DIR / "station-halton-points.csv", ROADMAP_DIR / "station-halton-edges.csv",
             LIVE_SMOKE_DIR / "events.jsonl", LIVE_SMOKE_DIR / "status.json")):
         sample = legacy_snapshot()
@@ -112,8 +122,8 @@ def main() -> None:
     nodes, edges = sample["nodes"], sample["edges"]
     roadmap_specs = build_roadmap_specs({"nodes": nodes, "edges": edges, "revision": 0, "frame": "robot_map"})
     assert len(roadmap_specs) == 2
-    assert roadmap_specs[0].ns == "halton_nodes" and len(roadmap_specs[0].points) == len(nodes)
-    assert roadmap_specs[1].ns == "halton_edges" and len(roadmap_specs[1].points) == 2 * len(edges)
+    assert roadmap_specs[0].ns == "roadmap_nodes" and len(roadmap_specs[0].points) == len(nodes)
+    assert roadmap_specs[1].ns == "roadmap_edges" and len(roadmap_specs[1].points) == 2 * len(edges)
     mid_status, final_status = sample["mid"], sample["final"]
     layers = build_status_specs(mid_status, frame="robot_map")
     if "uav_1" in mid_status["robots"]:
@@ -129,7 +139,21 @@ def main() -> None:
     assert any(s.ns == "task_priority_rings" for s in layers["tasks"]), "Missing high-priority ring"
     assert any(s.ns == "dynamic_obstacles" and s.marker_type == "CUBE" for s in layers["obstacles"])
     assert any(s.ns == "assignment_arrows" and len(s.points) == 2 for s in layers["assignments"])
-    assert "mode=oath" in layers["hud"][0].text and "reassg=1" in layers["hud"][0].text
+    assert layers["hud"][0].ns == "planner_hud"
+    assert "FLEET HUD |" in layers["hud"][0].text and "mode=oath" in layers["hud"][0].text and "reassg=1" in layers["hud"][0].text
+
+    # External allocator + neutral/external estimator snapshot: empty bids and custom names
+    ext_status = deepcopy(mid_status)
+    ext_status["mode"] = "external"
+    ext_status["allocator"] = {"name": "demo_regret_auction"}
+    ext_status["estimator"] = {"name": "demo_clearance_astar"}
+    ext_status["allocation"] = {"round": 1, "bids": [], "batches": mid_status["allocation"]["batches"]}
+    ext_layers = build_status_specs(ext_status, frame="robot_map")
+    assert ext_layers["clusters"] == []
+    assert ext_layers["hud"][0].ns == "planner_hud"
+    assert "FLEET HUD | mode=demo_regret_auction est=demo_clearance_astar " in ext_layers["hud"][0].text
+    assert ext_layers["tasks"] and ext_layers["robots"] and ext_layers["assignments"]
+    assert all("bid=none" not in s.text for s in ext_layers["robots"] if s.ns == "robot_labels")
 
     capsule = cluster_outline([(0, 0), (6, 8)])
     transverse = [(-8*x + 6*y)/10 for x, y, _ in capsule]
@@ -165,6 +189,10 @@ def main() -> None:
             assert (actual.ns, actual.id, actual.points) == (expected.ns, expected.id, expected.points)
             # ColorRGBA uses float32 on the wire.
             assert isclose(actual.color.a, expected.color.a, abs_tol=1e-7)
+        empty_roadmap = _specs_to_marker_array(build_roadmap_specs({"nodes": [], "edges": []}), "robot_map", Time())
+        assert len(empty_roadmap.markers) == 1
+        ext_message = _specs_to_marker_array([m for layer in ext_layers.values() for m in layer], "robot_map", Time())
+        assert len(deserialize_message(serialize_message(ext_message), MarkerArray).markers) == len(ext_message.markers)
 
     report = {
         "status": "PASS",

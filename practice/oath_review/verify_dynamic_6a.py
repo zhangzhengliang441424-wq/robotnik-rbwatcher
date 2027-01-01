@@ -178,9 +178,10 @@ def compute_obstacle_roadmap_impact(roadmap_dir: Path, sites_csv: Path, upstream
     anchors.append((DYNAMIC_TASK_D01[0], DYNAMIC_TASK_D01[2]))
     named_points = [("robot_init", (0.0, 0.0)), ("robot_2_init", (0.0, -2.0)), *anchors]
 
+    candidate = (upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner") if upstream else None
     with np.load(roadmap_dir / "occupancy.npz") as snap:
         graph = StationRoadmap(
-            upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner",
+            candidate if (candidate and candidate.is_dir()) else None,
             snap["occupancy"],
             float(snap["resolution"]),
             snap["origin"],

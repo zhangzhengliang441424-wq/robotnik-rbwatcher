@@ -117,8 +117,8 @@ def run(args):
             if previous != summary:
                 print(f"t={args.timeout - until + now:.1f}s", *summary, flush=True)
                 previous = summary
-            if state.get('allocation_error'):
-                raise RuntimeError(state['allocation_error'])
+            if state.get('allocation_error') or state.get('estimator', {}).get('error'):
+                raise RuntimeError(state.get('allocation_error') or state['estimator']['error'])
             if algorithm['error'] or 'failed' in experiment.fleet.status.values() or air['phase'] == 'locked':
                 raise RuntimeError(algorithm['error'] or air['reason'] or 'Replay failed')
             if set(experiment.fleet.status.values()) == {'completed'}:

@@ -212,9 +212,10 @@ def check_trial(case_name: str, trial_dir: Path, csv_row: dict[str, str], eviden
 def check_recovery_bounds(roadmap_dir: Path, upstream: Path) -> dict[str, Any]:
     with (roadmap_dir / "targets.csv").open(newline="", encoding="utf-8") as stream:
         pts = [(float(r["x"]), float(r["y"])) for r in csv.DictReader(stream)]
+    candidate = (upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner") if upstream else None
     with np.load(roadmap_dir / "occupancy.npz") as snap:
         graph = StationRoadmap(
-            upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner",
+            candidate if (candidate and candidate.is_dir()) else None,
             snap["occupancy"],
             float(snap["resolution"]),
             snap["origin"],

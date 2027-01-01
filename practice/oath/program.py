@@ -126,6 +126,7 @@ class LocalModule:
 
     def __init__(self, program, directory, timeout=3.):
         self.digest, code = resolve(program, entry=self.entry)
+        self.name = 'installed' if re.fullmatch('[0-9a-f]{64}', str(program)) else Path(str(program)).stem
         path = directory / f'{self.filename}.py'
         with path.open('xb') as stream:
             stream.write(code)
@@ -152,7 +153,7 @@ class LocalModule:
             raise
 
     def status(self):
-        return dict(sha256=self.digest, api_version=API_VERSION, decisions=self.count,
+        return dict(name=self.name, sha256=self.digest, api_version=API_VERSION, decisions=self.count,
                     pending=self.pending is not None, error=self.error)
 
     def close(self):

@@ -185,7 +185,7 @@ def batch(args, execute, default_output):
                     if len(plan.estimators) == 1 and est_id == 'euclidean':
                         path = folder / f'{scenario.name}-{seed}-{alloc_id[:16]}'
                     else:
-                        path = folder / f'{scenario.name}-{seed}-{est_name}-{alloc_id[:12]}'
+                        path = folder / f'{scenario.name}-{seed}-{est_name}-{est_id[:8]}-{alloc_id[:12]}'
                     trial = Namespace(command='run', case=scenario.file, seed=seed, out=path,
                                       program=args.program, upstream=args.upstream, backend=plan.backend,
                                       allocator=allocator, mode=mode if not allocator else 'nearest',

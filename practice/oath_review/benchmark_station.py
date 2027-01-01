@@ -10,6 +10,7 @@ import os
 import sys
 from math import dist, inf, isfinite
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
@@ -21,8 +22,10 @@ OATH_DIR = REPO_ROOT / "practice" / "oath"
 if str(OATH_DIR) not in sys.path:
     sys.path.insert(0, str(OATH_DIR))
 
+from allocation_api import ExternalAllocator  # noqa: E402
 from core import Robot, Task  # noqa: E402
 from inspection import InspectionFleet, compatible  # noqa: E402
+from policies import resolve_allocator_mode  # noqa: E402
 from station_roadmap import StationRoadmap  # noqa: E402
 
 DEFAULT_UPSTREAM = Path(os.environ.get("OATH_UPSTREAM", REPO_ROOT.parent / "references/OATH_Planner"))
@@ -122,7 +125,7 @@ def find_free_site_near(graph: StationRoadmap, target_xy: tuple[float, float], a
 
 
 def run_single(
-    upstream: Path,
+    upstream: Path | None,
     grid: dict[str, Any],
     base_tasks: list[Task],
     *,
@@ -132,7 +135,8 @@ def run_single(
     batch_size: int,
     dwell_s: float = 2.0,
 ) -> dict[str, Any]:
-    source_dir = upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner"
+    candidate = (upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner") if upstream else None
+    source_dir = candidate if (candidate and candidate.is_dir()) else None
     graph = StationRoadmap(
         source_dir,
         grid["occupancy"],
@@ -146,14 +150,27 @@ def run_single(
         Robot("robot", (0.0, 0.0), (1, 0), capacity=3, speed=0.50),
         Robot("robot_2", (0.0, -2.0), (1, 1), capacity=3, speed=0.25),
     ]
+    resolved_mode, allocator_path = resolve_allocator_mode(mode)
     fleet = InspectionFleet(
         graph,
         robots,
         base_tasks,
-        source_dir / "nodes/taskassign_cluster_node.py",
         batch_size=batch_size,
-        mode=mode,
+        mode=resolved_mode,
     )
+    allocator_tmp = TemporaryDirectory() if allocator_path else None
+    allocator = (
+        ExternalAllocator(
+            allocator_path,
+            Path(allocator_tmp.name),
+            10.0,
+            lambda: dict(fleet.snapshot(), api_version=1),
+        )
+        if allocator_path
+        else None
+    )
+    if allocator is not None:
+        fleet.allocator = allocator
     fleet.paused = False
 
     sim_t = 0.0
@@ -222,71 +239,77 @@ def run_single(
                     idle_time[rid] += dt
         sim_t = next_t
 
-    guard = 0
-    while guard < 300:
-        guard += 1
-        dispatch_idle(sim_t)
+    try:
+        guard = 0
+        while guard < 300:
+            guard += 1
+            dispatch_idle(sim_t)
 
-        # Find earliest completion or scheduled dynamic event
-        candidates: list[tuple[float, str, str]] = []
-        if scheduled_events:
-            ev_t, ev_kind = scheduled_events[0]
-            candidates.append((ev_t, "event", ev_kind))
-        for rid, rec in in_flight.items():
-            candidates.append((rec["finish_t"], "finish", rid))
-        if not candidates:
-            break
+            # Find earliest completion or scheduled dynamic event
+            candidates: list[tuple[float, str, str]] = []
+            if scheduled_events:
+                ev_t, ev_kind = scheduled_events[0]
+                candidates.append((ev_t, "event", ev_kind))
+            for rid, rec in in_flight.items():
+                candidates.append((rec["finish_t"], "finish", rid))
+            if not candidates:
+                break
 
-        next_t, kind, payload = min(candidates, key=lambda x: x[0])
-        advance_time(next_t)
+            next_t, kind, payload = min(candidates, key=lambda x: x[0])
+            advance_time(next_t)
 
-        if kind == "event":
-            scheduled_events.pop(0)
-            if payload == "dyn_add_and_block":
-                fleet.add_task(Task("DynSpecial", 2, dyn_xy, priority="high"))
-                release_time["DynSpecial"] = sim_t
-                bx, by = blocked_target.pickup
-                fleet.graph.add_obstacle(box(bx - 0.35, by - 0.35, bx + 0.35, by + 0.35))
-                fleet.geometry_changed()
-                # Cancel any in-flight robot whose target or path became blocked
-                for rid, rec in list(in_flight.items()):
-                    if not fleet.graph.point_allowed(rec["goal_xy"]):
+            if kind == "event":
+                scheduled_events.pop(0)
+                if payload == "dyn_add_and_block":
+                    fleet.add_task(Task("DynSpecial", 2, dyn_xy, priority="high"))
+                    release_time["DynSpecial"] = sim_t
+                    bx, by = blocked_target.pickup
+                    fleet.graph.add_obstacle(box(bx - 0.35, by - 0.35, bx + 0.35, by + 0.35))
+                    fleet.geometry_changed()
+                    # Cancel any in-flight robot whose target or path became blocked
+                    for rid, rec in list(in_flight.items()):
+                        if not fleet.graph.point_allowed(rec["goal_xy"]):
+                            elapsed = sim_t - rec["start_t"]
+                            moved_m = min(rec["leg_m"], elapsed * fleet.robots[rid].speed)
+                            new_xy = advance_along_path(rec["path"], moved_m)
+                            if fleet.graph.point_allowed(new_xy):
+                                fleet.robots[rid] = Robot(rid, new_xy, fleet.robots[rid].capability, 3, fleet.robots[rid].speed)
+                            robot_distance[rid] += moved_m
+                            in_flight.pop(rid)
+                            fleet.finish(rid, rec["token"], "interrupted")
+                elif payload == "robot_offline":
+                    fleet.set_online("robot", False)
+                    if "robot" in in_flight:
+                        rec = in_flight.pop("robot")
                         elapsed = sim_t - rec["start_t"]
-                        moved_m = min(rec["leg_m"], elapsed * fleet.robots[rid].speed)
+                        moved_m = min(rec["leg_m"], elapsed * fleet.robots["robot"].speed)
                         new_xy = advance_along_path(rec["path"], moved_m)
-                        if fleet.graph.point_allowed(new_xy):
-                            fleet.robots[rid] = Robot(rid, new_xy, fleet.robots[rid].capability, 3, fleet.robots[rid].speed)
-                        robot_distance[rid] += moved_m
-                        in_flight.pop(rid)
-                        fleet.finish(rid, rec["token"], "interrupted")
-            elif payload == "robot_offline":
-                fleet.set_online("robot", False)
-                if "robot" in in_flight:
-                    rec = in_flight.pop("robot")
-                    elapsed = sim_t - rec["start_t"]
-                    moved_m = min(rec["leg_m"], elapsed * fleet.robots["robot"].speed)
-                    new_xy = advance_along_path(rec["path"], moved_m)
-                    fleet.robots["robot"] = Robot("robot", new_xy, (1, 0), 3, 0.50)
-                    robot_distance["robot"] += moved_m
-                    fleet.finish("robot", rec["token"], "interrupted")
-            elif payload == "robot_online":
-                fleet.set_online("robot", True)
-        else:
-            rid = payload
-            rec = in_flight.pop(rid)
-            tid = rec["task_id"]
-            assert compatible(fleet.robots[rid], fleet.tasks[tid])
-            robot_distance[rid] += rec["leg_m"]
-            fleet.robots[rid] = Robot(
-                rid,
-                rec["goal_xy"],
-                fleet.robots[rid].capability,
-                fleet.robots[rid].capacity,
-                fleet.robots[rid].speed,
-            )
-            ok = fleet.finish(rid, rec["token"], "succeeded", evidence=f"bench://{tid}.png")
-            assert ok
-            complete_time[tid] = sim_t
+                        fleet.robots["robot"] = Robot("robot", new_xy, (1, 0), 3, 0.50)
+                        robot_distance["robot"] += moved_m
+                        fleet.finish("robot", rec["token"], "interrupted")
+                elif payload == "robot_online":
+                    fleet.set_online("robot", True)
+            else:
+                rid = payload
+                rec = in_flight.pop(rid)
+                tid = rec["task_id"]
+                assert compatible(fleet.robots[rid], fleet.tasks[tid])
+                robot_distance[rid] += rec["leg_m"]
+                fleet.robots[rid] = Robot(
+                    rid,
+                    rec["goal_xy"],
+                    fleet.robots[rid].capability,
+                    fleet.robots[rid].capacity,
+                    fleet.robots[rid].speed,
+                )
+                ok = fleet.finish(rid, rec["token"], "succeeded", evidence=f"bench://{tid}.png")
+                assert ok
+                complete_time[tid] = sim_t
+    finally:
+        if allocator is not None:
+            allocator.close()
+        if allocator_tmp is not None:
+            allocator_tmp.cleanup()
 
     counts = {state: list(fleet.status.values()).count(state) for state in set(fleet.status.values())}
     completed_n = counts.get("completed", 0)

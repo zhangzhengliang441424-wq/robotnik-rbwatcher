@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent ROS 2 RViz MarkerArray observer for OATH roadmap, clusters, bids, tasks, and metrics.
+"""Independent ROS 2 RViz MarkerArray observer for fleet roadmap, clusters, bids, tasks, and metrics.
 
 Subscribes only to public TRANSIENT_LOCAL topics published by oath_station:
   - /oath/roadmap (std_msgs/String JSON)
@@ -105,16 +105,16 @@ def _convex_hull_2d(pts: list[tuple[float, float]]) -> list[tuple[float, float]]
 
 
 def build_roadmap_specs(roadmap_msg: dict[str, Any]) -> list[MarkerSpec]:
-    """Build MarkerSpecs for Halton roadmap vertices and collision-free edges."""
+    """Build MarkerSpecs for optional roadmap estimator vertices and collision-free edges."""
     frame = str(roadmap_msg.get("frame", "robot_map"))
-    nodes = roadmap_msg.get("nodes", [])
-    edges = roadmap_msg.get("edges", [])
+    nodes = roadmap_msg.get("nodes") or []
+    edges = roadmap_msg.get("edges") or []
     specs: list[MarkerSpec] = []
 
     if nodes:
         specs.append(
             MarkerSpec(
-                ns="halton_nodes",
+                ns="roadmap_nodes",
                 marker_id=0,
                 marker_type="SPHERE_LIST",
                 frame_id=frame,
@@ -136,7 +136,7 @@ def build_roadmap_specs(roadmap_msg: dict[str, Any]) -> list[MarkerSpec]:
         if edge_pts:
             specs.append(
                 MarkerSpec(
-                    ns="halton_edges",
+                    ns="roadmap_edges",
                     marker_id=1,
                     marker_type="LINE_LIST",
                     frame_id=frame,
@@ -271,8 +271,8 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
         )
 
     # 2. Clusters & auction bids
-    bids: list[dict[str, Any]] = alloc.get("bids", [])
-    batches: list[dict[str, Any]] = alloc.get("batches", [])
+    bids: list[dict[str, Any]] = alloc.get("bids") or []
+    batches: list[dict[str, Any]] = alloc.get("batches") or []
     cluster_bids: dict[int, list[dict[str, Any]]] = {}
     for bid in bids:
         cid = int(bid.get("cluster", 0))
@@ -504,12 +504,19 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
             bid_note = (
                 f"bid C{best_bid['cluster']} g={best_bid['gamma']:.2f} s={best_bid['score']:.1f}"
                 if best_bid
-                else "bid=none"
+                else ("bid=none" if bids else "")
             )
             status_tag = "ONLINE" if online else "OFFLINE"
             if air:
                 status_tag = f"{rinfo.get('profile', '')} {rinfo.get('phase', 'unknown')}"
                 bid_note = f"z={z:.1f}m  battery={rinfo.get('battery_pct', '?')}%  {rinfo.get('reason', '')}"
+            label_lines = [
+                f"{rid} [{status_tag}]",
+                f"cap={list(cap)} v={speed:.2f}m/s",
+                f"active={active_tid} queue={queue}",
+            ]
+            if bid_note:
+                label_lines.append(bid_note)
             layers["robots"].append(
                 MarkerSpec(
                     ns="robot_labels",
@@ -520,10 +527,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
                     pose_xyz=(rx, ry + 1.30, z + 1.30),
                     scale_xyz=(0.0, 0.0, 0.38),
                     color_rgba=r_color,
-                    text=(
-                        f"{rid} [{status_tag}]\ncap={list(cap)} v={speed:.2f}m/s\n"
-                        f"active={active_tid} queue={queue}\n{bid_note}"
-                    ),
+                    text="\n".join(label_lines),
                 )
             )
             r_mid += 1
@@ -584,7 +588,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
     hud_x = min((p[0] for p in all_xy), default=0.0) - 1.5
     hud_y = max((p[1] for p in all_xy), default=0.0) + 2.5
     if choosing:
-        center = (min(x for x, _ in all_xy) + max(x for x, _ in all_xy)) / 2.
+        center = (min((x for x, _ in all_xy), default=0.0) + max((x for x, _ in all_xy), default=0.0)) / 2.
         layers["hud"].append(MarkerSpec(
             "goal_choice", 0, "TEXT_VIEW_FACING", frame, pose_xyz=(center, hud_y, 2.2),
             scale_xyz=(0., 0., .42), color_rgba=(.93, .98, 1., 1.),
@@ -593,9 +597,11 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
     counts = metrics.get("task_counts", {})
     dist_map = metrics.get("distance_m", {})
     dist_txt = ", ".join(f"{k}:{v:.1f}m" for k, v in sorted(dist_map.items())) or "0.0m"
+    alloc_label = (status_msg.get("allocator") or {}).get("name") or status_msg.get("mode") or "unknown"
+    est_label = (status_msg.get("estimator") or {}).get("name") or status_msg.get("world") or "none"
     layers["hud"].append(
         MarkerSpec(
-            ns="oath_hud",
+            ns="planner_hud",
             marker_id=0,
             marker_type="TEXT_VIEW_FACING",
             frame_id=frame,
@@ -603,7 +609,7 @@ def build_status_specs(status_msg: dict[str, Any], frame: str = "robot_map", ini
             scale_xyz=(0.0, 0.0, 0.55),
             color_rgba=(0.95, 0.98, 1.0, 0.98),
             text=(
-                f"OATH HUD | mode={status_msg.get('mode')} round={status_msg.get('round')} "
+                f"FLEET HUD | mode={alloc_label} est={est_label} round={status_msg.get('round')} "
                 f"paused={status_msg.get('paused')} rev={status_msg.get('revision')}\n"
                 f"tasks={counts} | dist=({dist_txt}) | reassg={metrics.get('reassignments', 0)} "
                 f"fail={metrics.get('execution_failures', 0)} sim={metrics.get('sim_seconds', 0):.1f}s"
@@ -696,7 +702,7 @@ def run_ros_node() -> None:
             }
             self.create_subscription(String, "/oath/roadmap", self.on_roadmap, sub_qos)
             self.create_subscription(String, "/oath/status", self.on_status, sub_qos)
-            self.get_logger().info("OATH RViz MarkerArray observer initialized")
+            self.get_logger().info("Fleet RViz MarkerArray observer initialized")
 
         def on_roadmap(self, msg: String) -> None:
             payload = json.loads(msg.data)

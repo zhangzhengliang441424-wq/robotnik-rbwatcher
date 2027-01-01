@@ -71,7 +71,7 @@ Visualization Manager:
         History Policy: Keep Last
         Depth: 5
     - Class: rviz_default_plugins/MarkerArray
-      Name: OATH-Roadmap
+      Name: Estimator-Roadmap
       Enabled: true
       Topic:
         Value: /oath/viz/roadmap
@@ -80,7 +80,7 @@ Visualization Manager:
         History Policy: Keep Last
         Depth: 1
     - Class: rviz_default_plugins/MarkerArray
-      Name: OATH-Obstacles
+      Name: Dynamic-Obstacles
       Enabled: true
       Topic:
         Value: /oath/viz/obstacles
@@ -89,7 +89,7 @@ Visualization Manager:
         History Policy: Keep Last
         Depth: 1
     - Class: rviz_default_plugins/MarkerArray
-      Name: OATH-Clusters-And-Bids
+      Name: Task-Clusters-And-Bids
       Enabled: true
       Topic:
         Value: /oath/viz/clusters
@@ -98,7 +98,7 @@ Visualization Manager:
         History Policy: Keep Last
         Depth: 1
     - Class: rviz_default_plugins/MarkerArray
-      Name: OATH-Tasks
+      Name: Inspection-Tasks
       Enabled: true
       Topic:
         Value: /oath/viz/tasks
@@ -107,7 +107,7 @@ Visualization Manager:
         History Policy: Keep Last
         Depth: 1
     - Class: rviz_default_plugins/MarkerArray
-      Name: OATH-Robot-States
+      Name: Fleet-Robot-States
       Enabled: true
       Topic:
         Value: /oath/viz/robots
@@ -116,7 +116,7 @@ Visualization Manager:
         History Policy: Keep Last
         Depth: 1
     - Class: rviz_default_plugins/MarkerArray
-      Name: OATH-Assignments
+      Name: Task-Assignments
       Enabled: true
       Topic:
         Value: /oath/viz/assignments
@@ -125,7 +125,7 @@ Visualization Manager:
         History Policy: Keep Last
         Depth: 1
     - Class: rviz_default_plugins/MarkerArray
-      Name: OATH-HUD
+      Name: Fleet-HUD
       Enabled: true
       Topic:
         Value: /oath/viz/hud

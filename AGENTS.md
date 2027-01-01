@@ -35,8 +35,8 @@
 
 | 路径 | 职责 |
 |---|---|
-| `practice/algorithms/` | **新论文分配器入口**：外部 `allocate(snapshot)` 插件（含 `oath.py`、`oath_scarcity.py`、`matching.py`、`air_first.py`、`first_fit.py`） |
-| `practice/estimators/` | **新论文地图预处理入口**：外部 `estimate(request)` 插件（含 `halton_oath.py`；内置中立估计器为 `euclidean` 默认、`grid`） |
+| `practice/algorithms/` | **新论文分配器入口**：外部 `allocate(snapshot)` 插件（含 `oath.py`、`oath_scarcity.py`、`matching.py`、`air_first.py`、`first_fit.py`、`demo_regret_auction.py`） |
+| `practice/estimators/` | **新论文地图预处理入口**：外部 `estimate(request)` 插件（含 `halton_oath.py`、`demo_clearance_astar.py`；内置中立估计器为 `euclidean` 默认、`grid`） |
 | `practice/oath/programs/` | 可选外部 `decide(snapshot)` 任务程序插件（动态补检、改优先级、请求取消） |
 | `practice/experiments/` | 场景 YAML、场地 YAML（`scenes/`）、批量对照配置（`batches/`） |
 | `practice/oath/` | 协同调度内核、确定性栅格真值 `grid_world.py`、估计器管理 `estimators.py`、离线实验引擎 `lab.py`、审计 `check_live.py`、归档与报告 |

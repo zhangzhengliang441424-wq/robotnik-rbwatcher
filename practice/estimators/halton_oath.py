@@ -76,6 +76,7 @@ class _HaltonRoadmap:
             raise ValueError('Anchors lack a common clearance-safe component')
         self.allowed_cells = (components == labels[0]).copy()
         self.obstacles = []
+        self.obstacle_specs = []
         self.obstacle_buffers = []
         self._apply_obstacles(obstacles)
 
@@ -136,6 +137,7 @@ class _HaltonRoadmap:
             poly = box(x - width / 2.0, y - length / 2.0, x + width / 2.0, y + length / 2.0)
             buf = poly.buffer(self.radius)
             self.obstacles.append(poly)
+            self.obstacle_specs.append(((x, y), (width, length)))
             self.obstacle_buffers.append(buf)
             minx, miny, maxx, maxy = buf.bounds
             corners = np.array([[minx, miny], [minx, maxy], [maxx, miny], [maxx, maxy]], dtype=float)
@@ -312,16 +314,28 @@ def estimate(request):
     action = request['action']
     if action == 'prepare':
         map_info = request['map']
-        key = (map_info['sha256'], int(request['seed']), tuple(map(tuple, request['anchors'])))
+        key = (
+            map_info.get('sha256') or map_info['path'],
+            float(map_info.get('robot_radius_m', 0.40)),
+            int(request['seed']),
+            tuple(map(tuple, request['anchors'])),
+        )
         obstacles = request.get('obstacles', [])
-        if _STATE.get('key') == key and len(obstacles) >= len(_STATE['roadmap'].obstacles):
-            roadmap = _STATE['roadmap']
+        specs = [
+            (tuple(map(float, item['xy'])), tuple(map(float, item['size'])))
+            for item in obstacles
+        ]
+        prev = _STATE.get('roadmap')
+        if (_STATE.get('key') == key and prev is not None
+                and len(specs) >= len(prev.obstacle_specs)
+                and specs[:len(prev.obstacle_specs)] == prev.obstacle_specs):
+            roadmap = prev
             roadmap.update_obstacles(obstacles)
         else:
             roadmap = _HaltonRoadmap(map_info, request['anchors'], obstacles, request['seed'])
             _STATE['key'] = key
             _STATE['roadmap'] = roadmap
-        _STATE['revision'] = request['revision']
+        _STATE['revision'] = request.get('revision', 0)
         return {
             'ok': True,
             'summary': {'vertices': len(roadmap.points), 'edges': len(roadmap.edges)},

@@ -240,7 +240,9 @@ class ExternalEstimator(BaseEstimator):
         started = perf_counter()
         meta = world.map_metadata(path_override=map_path) if hasattr(world, 'map_metadata') else None
         if not meta or not meta.get('path'):
-            raise ValueError('External estimator requires a backing occupancy.npz map file')
+            self.error = 'External estimator requires a backing occupancy.npz map file'
+            self.close()
+            raise ValueError(self.error)
         payload = {
             'api_version': API_VERSION,
             'action': 'prepare',
@@ -258,15 +260,22 @@ class ExternalEstimator(BaseEstimator):
             self.close()
             raise RuntimeError(f'Estimator prepare failed: {exc}') from exc
         if not isinstance(answer, dict) or answer.get('ok') is False:
-            self.error = 'Invalid estimator prepare response'
+            self.error = str(answer.get('error') if isinstance(answer, dict) and answer.get('error')
+                             else 'Invalid estimator prepare response')
+            self.close()
+            raise ValueError(self.error)
+        nodes = answer.get('nodes') or ()
+        edges = answer.get('edges') or ()
+        if not isinstance(nodes, (list, tuple)) or not isinstance(edges, (list, tuple)):
+            self.error = 'Estimator prepare nodes and edges must be sequences'
             self.close()
             raise ValueError(self.error)
         elapsed = perf_counter() - started
         self.preprocess_s += elapsed
         self.revision = getattr(world, 'revision', 0)
         self.summary = answer.get('summary') if isinstance(answer.get('summary'), dict) else {}
-        self.nodes = answer.get('nodes') or ()
-        self.edges = answer.get('edges') or ()
+        self.nodes = nodes
+        self.edges = edges
         return elapsed, self.summary
 
     def query(self, world, robots, tasks):
@@ -280,28 +289,37 @@ class ExternalEstimator(BaseEstimator):
         }
         try:
             answer = self._module.request(payload)
+        except TimeoutError as exc:
+            self.error = 'Estimator stopped. Query timed out'
+            self.close()
+            raise TimeoutError(self.error) from exc
         except Exception as exc:
             self.error = str(exc)
             self.close()
             raise RuntimeError(f'Estimator query failed: {exc}') from exc
-        if not isinstance(answer, dict):
-            raise ValueError('Estimator query must return an object')
-        raw_r2t = answer.get('robot_to_task_m')
-        raw_t2t = answer.get('task_to_task_m')
-        if not isinstance(raw_r2t, dict) or not isinstance(raw_t2t, dict):
-            raise ValueError('Estimator query must include robot_to_task_m and task_to_task_m')
-        r2t = {}
-        for robot in robots:
-            src = raw_r2t.get(robot.id)
-            if not isinstance(src, dict):
-                raise ValueError(f'Missing estimator robot distances for {robot.id}')
-            r2t[robot.id] = {t.id: _parse_distance(src.get(t.id)) for t in tasks}
-        t2t = {}
-        for a in tasks:
-            src = raw_t2t.get(a.id)
-            if not isinstance(src, dict):
-                raise ValueError(f'Missing estimator task distances for {a.id}')
-            t2t[a.id] = {b.id: (0.0 if a.id == b.id else _parse_distance(src.get(b.id))) for b in tasks}
+        try:
+            if not isinstance(answer, dict):
+                raise ValueError('Estimator query must return an object')
+            raw_r2t = answer.get('robot_to_task_m')
+            raw_t2t = answer.get('task_to_task_m')
+            if not isinstance(raw_r2t, dict) or not isinstance(raw_t2t, dict):
+                raise ValueError('Estimator query must include robot_to_task_m and task_to_task_m')
+            r2t = {}
+            for robot in robots:
+                src = raw_r2t.get(robot.id)
+                if not isinstance(src, dict):
+                    raise ValueError(f'Missing estimator robot distances for {robot.id}')
+                r2t[robot.id] = {t.id: _parse_distance(src.get(t.id)) for t in tasks}
+            t2t = {}
+            for a in tasks:
+                src = raw_t2t.get(a.id)
+                if not isinstance(src, dict):
+                    raise ValueError(f'Missing estimator task distances for {a.id}')
+                t2t[a.id] = {b.id: (0.0 if a.id == b.id else _parse_distance(src.get(b.id))) for b in tasks}
+        except (ValueError, KeyError, TypeError) as exc:
+            self.error = str(exc)
+            self.close()
+            raise RuntimeError(f'Invalid estimator query response: {exc}') from exc
         elapsed = perf_counter() - started
         self._robot_to_task = r2t
         self._task_to_task = t2t

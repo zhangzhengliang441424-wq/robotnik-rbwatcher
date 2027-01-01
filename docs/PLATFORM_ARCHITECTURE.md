@@ -4,7 +4,7 @@
 
 想先动手，按 [实验指南](EXPERIMENT_GUIDE.md) 跑一轮，再读 [两种算法接口](ALGORITHM_GUIDE.md)。原论文取送货问题的复现和变电站巡检的建模差别，见 [结果说明](PLATFORM_RESULTS.md)。
 
-新增的[平台使用说明](LAB_PLATFORM.md)介绍了车机互选、可配置设备数量和预算。内置策略入口位于 [policies.py](../practice/oath/policies.py)，OATH 拍卖已剥离为外部插件 [oath.py](../practice/algorithms/oath.py) 与 [oath_scarcity.py](../practice/algorithms/oath_scarcity.py)，独立路网实现见 [portable_graph.py](../practice/oath/portable_graph.py)。
+新增的[平台使用说明](LAB_PLATFORM.md)介绍了车机互选、可配置设备数量和预算。内置策略入口位于 [policies.py](../practice/oath/policies.py)，OATH 拍卖已剥离为外部插件 [oath.py](../practice/algorithms/oath.py) 与 [oath_scarcity.py](../practice/algorithms/oath_scarcity.py)（另提供无 OATH 依赖的 [demo_regret_auction.py](../practice/algorithms/demo_regret_auction.py) 示例）。离线执行真值默认使用确定性栅格导航 [grid_world.py](../practice/oath/grid_world.py)（`GridNavigation`），地图距离估计与预处理由 [estimators.py](../practice/oath/estimators.py) 统一管理（默认 `euclidean`、内置 `grid`、外部插件 [demo_clearance_astar.py](../practice/estimators/demo_clearance_astar.py) 与 [halton_oath.py](../practice/estimators/halton_oath.py)），旧版兼容路网见 [portable_graph.py](../practice/oath/portable_graph.py)。
 
 ## 先决定这次实验由谁发任务
 
@@ -50,7 +50,7 @@ flowchart TD
 | 已知任务和突发事件 | [实验配置](../practice/experiments/)、[scenario.py](../practice/oath/scenario.py) | 读取初始 CSV，按实验开始后的秒数注入事件 |
 | 传感器触发的决策 | [program.py](../practice/oath/program.py)、[任务程序](../practice/oath/programs/) | 受信任本地程序的版本、提议、超时与过期结果 |
 | 分配和路线 | [policies.py](../practice/oath/policies.py)、[allocation_api.py](../practice/oath/allocation_api.py)、[独立分配器](../practice/algorithms/) | 内置算法、对外快照和整批方案验证 |
-| 移动成本 | [routing.py](../practice/oath/routing.py)、[station_roadmap.py](../practice/oath/station_roadmap.py) | 地面图路径和巡检 MILP，空中单观察点往返 |
+| 移动成本 | [grid_world.py](../practice/oath/grid_world.py)、[estimators.py](../practice/oath/estimators.py)、[routing.py](../practice/oath/routing.py)、[独立预处理插件](../practice/estimators/) | 确定性栅格真值、可插拔距离估计器、地面巡检 MILP 与空中单观察点往返（旧版 `roadmap: upstream` 保留 [station_roadmap.py](../practice/oath/station_roadmap.py)） |
 | 现场联合互锁 | [air/interlock.py](../practice/drone/air/interlock.py) | 根据飞控状态限制地面任务，分配计算后复查，等待停车确认和人工恢复 |
 | 任务状态与归属 | [inspection.py](../practice/oath/inspection.py)、[session.py](../practice/oath/session.py) | 任务状态、在线状态、执行令牌、中断重派与回执核验 |
 | 地面设备 | [oath_station](../practice/fleet_ws/src/oath_fleet_planner/scripts/oath_station)、[dispatcher](../practice/fleet_ws/src/station_fleet/scripts/dispatcher) | ROS 2 适配、控制权、Nav2 和实测传感器采样接口 |
@@ -98,7 +98,7 @@ flowchart TD
 bash robotnik.sh test --out practice/results/check-01
 ```
 
-核对 `rviz.json`、`dynamic.json` 和 `comparison/report.html`。其中 [RViz 测试](../practice/oath_review/test_rviz_viz.py) 使用当前地图和 [11 项记录](results/gazebo-dynamic/) 构造一张同时包含障碍、分簇、紧急任务、队列和空中航迹的测试画面。它混合了不同时间的信息，专门检查图层和几何，实际时序请看 [原始事件](results/gazebo-dynamic/events.jsonl)。这一步不需要安装 ROS。
+核对 `rviz.json`、`dynamic.json` 和 `comparison/report.html`。其中 [RViz 测试](../practice/oath_review/test_rviz_viz.py) 验证默认无路网快照输出为空标记、并通过 `--estimator halton_oath` 与 [11 项记录](results/gazebo-dynamic/) 构造同时包含障碍、分簇、紧急任务、队列和空中航迹的测试画面（`roadmap_nodes`、`roadmap_edges`、`planner_hud` 等中性图层）。它混合了不同时间的信息，专门检查图层和几何，实际时序请看 [原始事件](results/gazebo-dynamic/events.jsonl)。这一步不需要安装 ROS。
 
 已按[仿真指南](PX4.md)启动 `fleet` 并确认就绪时，可另开终端进入容器。
 

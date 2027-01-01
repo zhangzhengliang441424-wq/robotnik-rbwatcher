@@ -65,7 +65,7 @@ bash robotnik.sh drone test       # 运行无人机适配与协议单元测试
 
 - `request['action'] == 'prepare'`：在启动和动态障碍更新（`revision` 变化）时调用一次，传入 `map`（`occupancy.npz` 路径/原点/分辨率/半径）、`anchors`、`obstacles`、`seed`；返回 `{"ok": True, "summary": {...}, "nodes": [...], "edges": [...]}`（`nodes`/`edges` 可选，用于 RViz 展示）。
 - `request['action'] == 'query'`：每轮分配调用，传入 `robots` 和 `tasks` 坐标；返回 `{"robot_to_task_m": {...}, "task_to_task_m": {...}}`（距离单位米，不可达为 `None`）。
-- 完整参考实现见 [`practice/estimators/halton_oath.py`](../practice/estimators/halton_oath.py)。
+- 完整参考实现见 [`practice/estimators/halton_oath.py`](../practice/estimators/halton_oath.py)（自适应 Halton 路网）与 [`practice/estimators/demo_clearance_astar.py`](../practice/estimators/demo_clearance_astar.py)（零 Halton 采样的确定性安全距离加权 8 连通粗栅格 A* 示例，返回 `nodes: []`、`edges: []`）。
 - 平台会将 `estimator_preprocess_ms`（建图/重建耗时）、`mean_estimator_query_ms`（每轮查询耗时）与 `mean_decision_ms`（纯分配耗时）分开写入 `summary.csv` 与 `report.html`。
 
 ### 2.3 返回格式与约束
@@ -107,7 +107,7 @@ def allocate(snapshot):
     return routes
 ```
 
-参考仓库现有示例：[`first_fit.py`](../practice/algorithms/first_fit.py)、[`matching.py`](../practice/algorithms/matching.py)、[`air_first.py`](../practice/algorithms/air_first.py)、[`oath.py`](../practice/algorithms/oath.py)、[`oath_scarcity.py`](../practice/algorithms/oath_scarcity.py)，以及预处理示例 [`halton_oath.py`](../practice/estimators/halton_oath.py)。
+参考仓库现有示例：[`first_fit.py`](../practice/algorithms/first_fit.py)、[`matching.py`](../practice/algorithms/matching.py)、[`air_first.py`](../practice/algorithms/air_first.py)、[`demo_regret_auction.py`](../practice/algorithms/demo_regret_auction.py)、[`oath.py`](../practice/algorithms/oath.py)、[`oath_scarcity.py`](../practice/algorithms/oath_scarcity.py)，以及预处理示例 [`demo_clearance_astar.py`](../practice/estimators/demo_clearance_astar.py)、[`halton_oath.py`](../practice/estimators/halton_oath.py)。
 
 ---
 

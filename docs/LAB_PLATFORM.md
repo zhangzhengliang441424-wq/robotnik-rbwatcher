@@ -18,7 +18,7 @@ bash robotnik.sh lab batch choice multi --modes dijkstra_nearest \
 
 打开批次目录的 `report.html` 和 `summary.csv`。查看每轮 `checked-tasks.csv` 中的 robot、type 与 evidence，确认目标的完成方式。外部算法还记录每轮 `allocations.jsonl`。算法示例 [air_first.py](../practice/algorithms/air_first.py) 优先让空闲飞机选择可执行的任务，再由其他设备挑选预计耗时短的目标，仅用来展示接口。
 
-要加入 OATH 和稀缺能力保护基线，先准备经过摘要校验的参考实现，再用[平台批次](../practice/experiments/batches/platform.yaml)运行 16 轮。小样本仅用于检验接口和实验流程。
+要加入 OATH（[oath.py](../practice/algorithms/oath.py)）和稀缺能力保护（[oath_scarcity.py](../practice/algorithms/oath_scarcity.py)）基线，在完成 `bash robotnik.sh setup` 后即可直接用[平台批次](../practice/experiments/batches/platform.yaml)运行 16 轮（无需下载上游 OATH 代码）。小样本仅用于检验接口和实验流程。也可配合 `--estimator practice/estimators/demo_clearance_astar.py` 与 `--allocator practice/algorithms/demo_regret_auction.py` 试跑无 OATH 示例插件。
 
 ```bash
 bash robotnik.sh setup
@@ -30,7 +30,7 @@ bash robotnik.sh test
 ## 给一篇论文换场景和分配器
 
 1. 从 [choice.yaml](../practice/experiments/choice.yaml) 复制场景，指定起始 CSV、定时事件和场地文件。路径相对所在 YAML 解析。同一实验内保持输入、种子和计算预算一致。
-2. 从 [portable.yaml](../practice/experiments/scenes/portable.yaml) 复制场地文件。用 `roadmap: native` 选择 SciPy 扰动 Halton 采样和本地 Dijkstra。最近邻和外部插件在这类场地上无需下载 OATH 作者代码。内置 OATH 单独校验并加载作者的 CWA 拍卖。旧场景省略该字段时保持原自适应路网，跨路网结果不能直接配对。
+2. 从 [portable.yaml](../practice/experiments/scenes/portable.yaml) 复制场地文件。`roadmap: native`（以及省略该字段时的默认设置）使用中立、确定性的占据栅格最短路世界 `GridNavigation`（`practice/oath/grid_world.py`），零随机采样且无需下载 OATH 作者代码。地面距离预估通过 `--estimator` 正交选择（默认 `euclidean`、内置 `grid`，或外部插件如 [demo_clearance_astar.py](../practice/estimators/demo_clearance_astar.py) 与 [halton_oath.py](../practice/estimators/halton_oath.py)）；OATH 的 CWA 拍卖已拆为独立外部插件（`--mode oath` / `--mode oath_scarcity`）。旧场景显式配置 `roadmap: upstream` 时才使用原自适应路网，跨路网结果不能直接配对。
 3. 将算法放入单个受信任的 Python 文件，实现 `allocate(snapshot)`。从 `costs[设备].first_s[目标]` 读当前可行代价，空值表示不可选。只返回设备到目标编号序列的映射，不要为飞机复制一个新的目标编号。需要动态追加任务时另写 `decide(snapshot)`。模型权重和额外依赖需要单独记录版本。
 4. 用 `--allocator` 指向文件，可在批次里重复指定。先用 `lab plan` 看首轮，再用 `lab batch` 比较。单次运行可用 `lab check` 复核和 `lab archive` 归档。批次中失败轮仍留在汇总里，配对统计只用条件一致且全部通过的种子。
 

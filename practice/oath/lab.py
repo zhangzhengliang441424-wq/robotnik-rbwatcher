@@ -183,7 +183,10 @@ def trace(folder, step=False):
     events = [json.loads(line) for line in (folder / 'events.jsonl').read_text().splitlines()]
     if start is None:
         start = next((e['sim_s'] for e in events if e['event'] == 'executing'), 0.)
-    print(f"只读回放　{status['mode']}　时间从实验开始计算")
+    alloc_name = (status.get('allocator') or {}).get('name') or status['mode']
+    est_name = (status.get('estimator') or {}).get('name')
+    method_label = f'{alloc_name} [{est_name}]' if est_name else alloc_name
+    print(f"只读回放　{method_label}　时间从实验开始计算")
     for stamp, group in groupby(events, key=lambda event: max(0., event['sim_s'] - start)):
         if describe(group, stamp) and step:
             answer = input('回车看下一步，输入 c 连续查看，q 退出 > ').lower()
@@ -238,7 +241,8 @@ def loop(experiment, args, quiet):
             if choice == 'c':
                 args.step = False
         cursor = len(fleet.events)
-        error = snapshot.get('allocation_error') or snapshot.get('algorithm', {}).get('error')
+        error = (snapshot.get('allocation_error') or snapshot.get('algorithm', {}).get('error')
+                 or snapshot.get('estimator', {}).get('error'))
         if error:
             raise RuntimeError(error)
         if experiment.timeline.done and set(fleet.status.values()) <= {'completed', 'failed', 'impossible'}:

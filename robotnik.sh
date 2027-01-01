@@ -717,21 +717,13 @@ case ${1:-help} in
             air_flags=(--air-plan "$root/practice/oath/fixtures/air-sitl.json"
                        --px4-sitl "${OATH_PX4_BUILD:-$root/.run/PX4-Autopilot/build/px4_sitl_default}")
         fi
-        if [[ -x "$root/.run/oath-env/bin/python" ]]; then
-            station_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
-            station_map="${OATH_MAP:-$root/.run/oath/occupancy.npz}"
-            station_ref="${OATH_UPSTREAM:-$root/.run/oath}"
-            if [[ "$1" != sim && "$1" != oath ]]; then
-                station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-coop.csv}"
-            else
-                station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-eight.csv}"
-            fi
+        station_python="${OATH_PYTHON:-$root/.run/oath-env/bin/python}"
+        station_map="${OATH_MAP:-$root/.run/oath/occupancy.npz}"
+        station_ref="${OATH_UPSTREAM:-$root/.run/oath}"
+        if [[ "$1" != sim && "$1" != oath ]]; then
+            station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-coop.csv}"
         else
-            station_seed="$root/practice/results/oath-station-roadmap-aligned"
-            station_map="${OATH_MAP:-$station_seed/occupancy.npz}"
-            station_sites="${OATH_SITES:-$station_seed/targets.csv}"
-            station_ref="${OATH_UPSTREAM:-$root/../references/OATH_Planner}"
-            station_python="${OATH_PYTHON:-$root/../references/oath-env/bin/python}"
+            station_sites="${OATH_SITES:-$root/practice/oath/fixtures/station-eight.csv}"
         fi
         [[ -x "$station_python" && -r "$station_map" && -r "$station_sites" ]] || {
             echo "缺少平台 Python 环境或地图、点位文件。请先运行 bash robotnik.sh setup。" >&2

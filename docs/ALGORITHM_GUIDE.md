@@ -7,7 +7,7 @@
 | 固定时刻到达的新任务、任务量或可用车辆 | [实验 YAML](../practice/experiments/air-ground.yaml) 和 [点位表](../practice/oath/fixtures/station-eight.csv) | 分配算法和飞控 |
 | 如何用传感器结果决定是否补检 | [任务程序](../practice/oath/programs/ground_air_review.py) 的 `decide` | 车辆导航 |
 | 拍卖、匹配、拍卖权重、多车任务排序 | [独立分配器](../practice/algorithms/matching.py) 的 `allocate` | ROS 通信和飞控 |
-| 地图预处理、路网采样（Halton / PRM / 栅格最短路） | [独立预处理插件](../practice/estimators/halton_oath.py) 的 `estimate`（默认 `--estimator euclidean`，内置 `grid`） | 执行真值与飞控 |
+| 地图预处理、路网采样（Halton / PRM / 栅格最短路） | [halton_oath.py](../practice/estimators/halton_oath.py) 或 [demo_clearance_astar.py](../practice/estimators/demo_clearance_astar.py) 的 `estimate`（默认 `--estimator euclidean`，内置 `grid`） | 执行真值与飞控 |
 | 代价地图、空中航程模型 | [routing.py](../practice/oath/routing.py) | 任务回执与批跑入口 |
 | 新的飞行控制、连续轨迹、在线视觉伺服 | 单独开发执行器，先在模拟器验证 | 不能仅靠这两个决策函数完成 |
 
@@ -19,7 +19,7 @@
 bash robotnik.sh lab plan air-ground --allocator practice/algorithms/first_fit.py
 ```
 
-同一场景与种子 42 下，平台默认使用 `--estimator euclidean`（零预处理欧氏距离），也可以加 `--estimator grid`（确定性栅格最短路）或 `--estimator halton_oath`（OATH 自适应 Halton 路网）进行正交消融对比。打开各自的 `decision.json` 对照输入和输出。
+同一场景与种子 42 下，平台默认使用 `--estimator euclidean`（零预处理欧氏距离），也可以加 `--estimator grid`（确定性栅格最短路）、`--estimator practice/estimators/demo_clearance_astar.py`（无 Halton 采样的安全距离加权 8 连通粗栅格 A* 示例）或 `--estimator halton_oath`（OATH 自适应 Halton 路网）进行正交消融对比。打开各自的 `decision.json` 对照输入和输出。
 
 ```bash
 bash robotnik.sh lab run air-ground --allocator practice/algorithms/first_fit.py --step
@@ -42,7 +42,7 @@ def allocate(snapshot):
     return routes
 ```
 
-这个例子让设备按顺序各选一次。仓库内的 [matching.py](../practice/algorithms/matching.py) 则把所有空闲设备与可行任务放到同一张代价表，用 SciPy 线性指派同时选择。它优先增加有任务的设备数，再考虑优先级和预计移动时间。
+这个例子让设备按顺序各选一次。仓库内的 [matching.py](../practice/algorithms/matching.py) 则把所有空闲设备与可行任务放到同一张代价表，用 SciPy 线性指派同时选择。它优先增加有任务的设备数，再考虑优先级和预计移动时间。若想看基于 `snapshot['map']` 原始栅格透传、优先级优先 Regret-2 拍卖与稀缺能力保护的无 OATH 示例，可参考 [demo_regret_auction.py](../practice/algorithms/demo_regret_auction.py)。
 
 ### 读懂分配输入
 

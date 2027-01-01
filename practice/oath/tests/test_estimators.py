@@ -23,6 +23,8 @@ from session import Experiment
 MATCHING = ROOT / 'practice/algorithms/matching.py'
 OATH_ALLOC = ROOT / 'practice/algorithms/oath.py'
 HALTON_EST = ROOT / 'practice/estimators/halton_oath.py'
+DEMO_REGRET = ROOT / 'practice/algorithms/demo_regret_auction.py'
+DEMO_CLEARANCE = ROOT / 'practice/estimators/demo_clearance_astar.py'
 
 
 class EstimatorAndGridWorldTests(unittest.TestCase):
@@ -180,3 +182,35 @@ class EstimatorAndGridWorldTests(unittest.TestCase):
             cmd = bridge_command(gz_args, 'trial', plan)
             self.assertIn('--estimator', cmd)
             self.assertEqual(cmd[cmd.index('--estimator') + 1], est)
+
+    def test_neutral_and_clearance_estimators_emit_empty_roadmap(self):
+        for spec, expected_name in ((None, 'euclidean'), ('grid', 'grid'), (DEMO_CLEARANCE, 'demo_clearance_astar')):
+            with self.subTest(estimator=expected_name):
+                extra = () if spec is None else ('--estimator', spec)
+                args = self.args('run', 'choice', '--out', self.root / f'roadmap-{expected_name}', *extra)
+                _, plan = setup(args)
+                with Experiment(args, plan=plan, source='model', executor=ModelAircraft) as exp:
+                    roadmap = exp.command('roadmap', {})
+                self.assertEqual(roadmap['nodes'], [])
+                self.assertEqual(roadmap['edges'], [])
+                self.assertEqual(roadmap['estimator'], expected_name)
+
+    def test_demo_plugins_expose_stems_and_pass_audit(self):
+        inspect_args = self.args('run', 'choice', '--estimator', DEMO_CLEARANCE,
+                                 '--allocator', DEMO_REGRET, '--out', self.root / 'demo-inspect')
+        _, plan = setup(inspect_args)
+        with Experiment(inspect_args, plan=plan, source='model', executor=ModelAircraft) as exp:
+            self.assertEqual(exp.allocator.status()['name'], 'demo_regret_auction')
+            snap = exp.snapshot()
+            self.assertEqual(snap['allocator']['name'], 'demo_regret_auction')
+            self.assertEqual(snap['estimator']['name'], 'demo_clearance_astar')
+
+        run = execute(self.args('run', 'choice', '--estimator', DEMO_CLEARANCE,
+                                '--allocator', DEMO_REGRET, '--out', self.root / 'demo-run'), quiet=True)
+        status = json.loads((run / 'status.json').read_text())
+        self.assertEqual(status['allocator']['name'], 'demo_regret_auction')
+        self.assertEqual(status['estimator']['name'], 'demo_clearance_astar')
+        self.assertEqual(audit(run, write=False)['completed'], 2)
+        metrics = measure(run)
+        self.assertEqual(metrics['estimator_name'], 'demo_clearance_astar')
+        self.assertGreater(metrics['estimator_preprocess_ms'], 0.0)

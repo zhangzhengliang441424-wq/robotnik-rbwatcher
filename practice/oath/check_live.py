@@ -73,6 +73,11 @@ def audit(run, blocked=(), failed=(), *, require_concurrent=False, expected=None
     require(not state.get('allocation_error') and not state.get('algorithm', {}).get('error')
             and not state.get('estimator', {}).get('error'),
             'A program reported an error')
+    if manifest.get('estimator'):
+        est_state = state.get('estimator') or {}
+        require(est_state.get('kind') == manifest['estimator']
+                and est_state.get('sha256') == manifest.get('estimator_sha256'),
+                'Estimator metadata differs from the experiment manifest')
     events = [json.loads(line) for line in (run / 'events.jsonl').read_text().splitlines()]
     verify_selection(manifest, state, events, plan)
     active, completed = {}, {}

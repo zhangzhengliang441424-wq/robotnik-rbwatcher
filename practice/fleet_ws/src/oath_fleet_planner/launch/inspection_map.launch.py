@@ -9,7 +9,8 @@ def generate_launch_description():
     return LaunchDescription([
         ExecuteProcess(cmd=['python3', f'{review}/oath_rviz_viz.py'], output='screen',
                        on_exit=Shutdown(reason='Marker observer exited')),
-        Node(package='rviz2', executable='rviz2', name='oath_inspection_map',
-             arguments=['-d', f'{review}/oath_viz.rviz'], parameters=[{'use_sim_time': True}],
+        Node(package='rviz2', executable='rviz2', name='fleet_inspection_map',
+             arguments=['-d', f'{review}/oath_viz.rviz', '-t', '空地协同巡检地图'],
+             parameters=[{'use_sim_time': True}],
              on_exit=Shutdown(reason='Inspection map closed')),
     ])

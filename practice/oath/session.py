@@ -41,7 +41,7 @@ class Experiment:
                 local_map = self.output / 'occupancy.npz'
                 self.allocator = ExternalAllocator(
                     args.allocator, self.output, self.fleet.decision_timeout,
-                    self.algorithm_input, map_path=local_map if args.sites else None,
+                    self.algorithm_input, map_path=local_map if getattr(args, 'map', None) else None,
                 )
                 self.fleet.allocator = self.allocator
                 self.fleet.mode = 'external'
@@ -186,9 +186,16 @@ class Experiment:
             return self.snapshot()
         if operation == 'roadmap':
             graph = fleet.graph
-            nodes = self.estimator.nodes if (self.estimator and self.estimator.nodes) else (graph.points if graph else [])
-            edges = self.estimator.edges if (self.estimator and self.estimator.edges) else (graph.edges if graph else [])
+            if self.estimator is not None:
+                nodes = self.estimator.nodes
+                edges = self.estimator.edges
+                est_name = self.estimator.name
+            else:
+                nodes = graph.points if graph else []
+                edges = graph.edges if graph else []
+                est_name = None
             return dict(nodes=list(nodes), edges=list(edges),
+                        estimator=est_name,
                         revision=getattr(graph, 'revision', 0), frame='robot_map', obstacles=self.obstacles)
         if operation == 'select_target':
             if not self.goals or self.selection_locked or not fleet.paused or self.source == 'field':

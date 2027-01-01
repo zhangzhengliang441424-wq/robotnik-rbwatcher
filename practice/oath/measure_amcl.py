@@ -13,8 +13,9 @@ REPO = Path(__file__).resolve().parents[2]
 PRACTICE = REPO / 'practice'
 sys.path.insert(0, str(PRACTICE / 'oath_review'))
 from run_gazebo_mode import (
-    DEFAULT_MAP, DEFAULT_SITES, ENGINE, run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group,
+    DEFAULT_SITES, ENGINE, run_cmd, start_fleet_and_wait, stop_fleet, terminate_process_group,
 )
+DEFAULT_MAP = REPO / '.run/oath/occupancy.npz'
 from summarize_gazebo_bench import summarize_mode
 from gazebo.localization import ROBOTS, summarize_localization, write_attempt_positions
 from policies import MODE_CHOICES
@@ -102,16 +103,16 @@ done
             (output / 'demo.rviz').write_text(yaml.safe_dump(layout, sort_keys=False))
             for label, command in (
                     ('markers', 'exec python3 /practice/oath_review/oath_rviz_viz.py'),
-                    ('rviz', 'exec rviz2 -t "OATH 双车巡检" -d "$1" --ros-args -p use_sim_time:=true')):
+                    ('rviz', 'exec rviz2 -t "变电站双车巡检" -d "$1" --ros-args -p use_sim_time:=true')):
                 checked([ENGINE, 'exec', '-d', 'rb-fleet', 'bash', '-lc',
                          'source /practice/fleet_ws/install/setup.bash; ' + command,
                          'demo', str(probe_path.parent / 'demo.rviz')], output / f'{label}.log')
             # Allow the RViz marker observer to receive Round-1 clusters before mission start.
             sleep(1.5)
-            print('地图窗口「OATH 双车巡检」显示任务点和两台车的路线。', flush=True)
+            print('地图窗口「变电站双车巡检」显示任务点和两台车的路线。', flush=True)
         raw = checked(['bash', 'robotnik.sh', 'sim-ctl', 'start'], output / 'operator-start.txt')
         if 'success=True' not in raw:
-            raise RuntimeError('OATH start request was rejected')
+            raise RuntimeError('Start request was rejected')
         started = monotonic()
         next_log = 0
         print(f'Mission started. Raw run {run_dir.name}', flush=True)
@@ -196,9 +197,9 @@ done
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     display = parser.add_mutually_exclusive_group()
-    display.add_argument('--demo', action='store_true', help='Open the live OATH inspection map using truth TF')
+    display.add_argument('--demo', action='store_true', help='Open the live fleet inspection map using truth TF')
     display.add_argument('--headless', action='store_true', help='Run AMCL without Gazebo GUI or RViz')
-    parser.add_argument('--mode', choices=MODE_CHOICES, default='oath')
+    parser.add_argument('--mode', choices=MODE_CHOICES, default='dijkstra_nearest')
     parser.add_argument('--sites', type=Path, default=Path(os.getenv('OATH_SITES', DEFAULT_SITES)))
     parser.add_argument('--map', type=Path, default=Path(os.getenv('OATH_MAP', DEFAULT_MAP)))
     parser.add_argument('--out', type=Path, required=True)

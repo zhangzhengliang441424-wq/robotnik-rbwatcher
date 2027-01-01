@@ -108,7 +108,12 @@ def assemble(folder):
         raise ValueError('需要有效的实验时长与地图坐标')
     bounds = [floor(min(x) - 1.4), floor(min(y) - 1.), ceil(max(x) + 1.4), ceil(max(y) + 1.)]
     scenario = config.get('scenario') or '自定义巡检'
-    return dict(title=SCENARIOS.get(scenario, scenario), method=METHODS.get(state['mode'], '独立分配器'),
+    alloc_name = (state.get('allocator') or {}).get('name')
+    est_name = (state.get('estimator') or {}).get('name')
+    method = METHODS.get(state['mode'], alloc_name or '独立分配器')
+    if est_name:
+        method = f'{method} [{est_name}]'
+    return dict(title=SCENARIOS.get(scenario, scenario), method=method,
                 seed=state['seed'], source=state['source'], names={k: VEHICLES.get(k, k) for k in state['robots']},
                 end=end, tracks=tracks, events=events, tasks=tasks, bounds=bounds,
                 map=background(folder, config['hashes'].get('map'), bounds))

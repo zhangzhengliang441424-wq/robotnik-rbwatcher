@@ -10,9 +10,10 @@ import sys
 from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'oath_review'))
-from run_gazebo_mode import (DEFAULT_ENV_PY, DEFAULT_MAP, DEFAULT_SITES, ENGINE,
+from run_gazebo_mode import (DEFAULT_ENV_PY, DEFAULT_SITES, ENGINE,
                              REPO_ROOT, RESULTS_DIR, run_cmd,
                              start_fleet_and_wait, stop_fleet, terminate_process_group)
+DEFAULT_MAP = REPO_ROOT / '.run/oath/occupancy.npz'
 from summarize_gazebo_bench import summarize_mode
 
 from policies import BASELINE_MODES, MODE_CHOICES

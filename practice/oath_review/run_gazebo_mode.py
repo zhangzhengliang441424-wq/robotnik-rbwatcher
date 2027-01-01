@@ -21,9 +21,7 @@ from gazebo.lifecycle import FleetWorld
 RESULTS_DIR = REPO_ROOT / "practice" / "results"
 DEFAULT_ENV_PY = Path(os.environ.get("OATH_PYTHON", sys.executable))
 DEFAULT_SITES = REPO_ROOT / "practice" / "oath" / "fixtures" / "station-eight.csv"
-DEFAULT_MAP = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-aligned" / "occupancy.npz"
-if not DEFAULT_MAP.exists():
-    DEFAULT_MAP = REPO_ROOT / ".run/oath/occupancy.npz"
+DEFAULT_MAP = REPO_ROOT / ".run/oath/occupancy.npz"
 ENGINE = "podman" if shutil.which("podman") else "docker"
 DEFAULT_CHECK_LIVE = REPO_ROOT / "practice" / "oath" / "check_live.py"
 DEFAULT_AUDIT = REPO_ROOT / "practice" / "oath_review" / "analyze_live_run.py"
@@ -87,7 +85,10 @@ def terminate_process_group(proc: subprocess.Popen[str]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["oath", "dijkstra_nearest", "euclid_nearest"], required=True)
+    method = parser.add_mutually_exclusive_group(required=True)
+    method.add_argument("--mode", choices=["oath", "oath_scarcity", "dijkstra_nearest", "euclid_nearest"])
+    method.add_argument("--allocator", type=str)
+    parser.add_argument("--estimator", type=str, default=None)
     parser.add_argument("--sites", type=Path, default=DEFAULT_SITES)
     parser.add_argument("--map", type=Path, default=DEFAULT_MAP)
     parser.add_argument("--max-batch", type=int, default=1)
@@ -99,18 +100,31 @@ def main() -> None:
 
     sites_path = args.sites.resolve()
     map_path = args.map.resolve()
+    if not sites_path.is_file():
+        raise FileNotFoundError(f"Missing sites CSV: {sites_path}")
+    if not map_path.is_file():
+        raise FileNotFoundError(f"Missing occupancy map: {map_path}. Run `bash robotnik.sh setup` or pass --map.")
 
-    print(f"[{args.mode}] Starting fresh rb-fleet with profile {args.profile_arg}...", flush=True)
+    label = args.mode or Path(args.allocator).stem
+    print(f"[{label}] Starting fresh rb-fleet with profile {args.profile_arg}...", flush=True)
     ready_text, attempts = start_fleet_and_wait(args.profile_arg)
-    print(f"[{args.mode}] Both robots nav=True (startup attempt {attempts})", flush=True)
+    print(f"[{label}] Both robots nav=True (startup attempt {attempts})", flush=True)
 
     before_dirs = {p.name for p in RESULTS_DIR.glob("oath-live-*")}
     oath_env = os.environ.copy()
     oath_env["OATH_SITES"] = str(sites_path)
     oath_env["OATH_MAP"] = str(map_path)
 
+    sim_cmd = ["bash", "robotnik.sh", "sim", "--max-batch", str(args.max_batch)]
+    if args.mode:
+        sim_cmd.extend(["--mode", args.mode])
+    else:
+        sim_cmd.extend(["--allocator", args.allocator])
+    if args.estimator:
+        sim_cmd.extend(["--estimator", args.estimator])
+
     bridge_proc = subprocess.Popen(
-        ["bash", "robotnik.sh", "sim", "--mode", args.mode, "--max-batch", str(args.max_batch)],
+        sim_cmd,
         cwd=str(REPO_ROOT),
         env=oath_env,
         stdout=subprocess.PIPE,
@@ -164,7 +178,7 @@ def main() -> None:
         (run_dir / "operator-start.txt").write_text(start_res.stdout + start_res.stderr, encoding="utf-8")
         if start_res.returncode != 0 or "success=True" not in start_res.stdout:
             raise RuntimeError(f"sim-ctl start failed:\n{start_res.stdout}\n{start_res.stderr}")
-        print(f"[{args.mode}] Started mission in {run_dir.relative_to(REPO_ROOT)}", flush=True)
+        print(f"[{label}] Started mission in {run_dir.relative_to(REPO_ROOT)}", flush=True)
 
         # 4. Monitor terminal completion
         terminal_states = {"completed", "failed", "blocked", "impossible"}
@@ -200,7 +214,7 @@ def main() -> None:
                             json.dumps(viz_result, indent=2) + "\n", encoding="utf-8"
                         )
                         viz_checked = True
-                        print(f"[{args.mode}] Live RViz MarkerArray check: {viz_result}", flush=True)
+                        print(f"[{label}] Live RViz MarkerArray check: {viz_result}", flush=True)
                     except json.JSONDecodeError:
                         pass
 
@@ -208,7 +222,7 @@ def main() -> None:
             counts = state.get("metrics", {}).get("task_counts", {})
             if now - last_log >= 15.0:
                 print(
-                    f"[{args.mode}] round={state.get('round')} sim={state.get('metrics', {}).get('sim_seconds', 0):.1f}s counts={counts}",
+                    f"[{label}] round={state.get('round')} sim={state.get('metrics', {}).get('sim_seconds', 0):.1f}s counts={counts}",
                     flush=True,
                 )
                 last_log = now
@@ -220,7 +234,7 @@ def main() -> None:
             if all_terminal and none_active:
                 break
         else:
-            raise TimeoutError(f"[{args.mode}] Mission timed out after {args.timeout}s (last counts={final_state.get('metrics', {}).get('task_counts')})")
+            raise TimeoutError(f"[{label}] Mission timed out after {args.timeout}s (last counts={final_state.get('metrics', {}).get('task_counts')})")
 
         time.sleep(1.5)
         pause_res = run_cmd(["bash", "robotnik.sh", "sim-ctl", "pause"], timeout=20)
@@ -256,7 +270,9 @@ def main() -> None:
         raise RuntimeError(f"analyze_live_run.py failed:\n{audit_res.stdout}\n{audit_res.stderr}")
 
     result_summary = {
-        "mode": args.mode,
+        "mode": label,
+        "allocator": args.allocator,
+        "estimator": args.estimator,
         "run_dir": str(run_dir.relative_to(REPO_ROOT)),
         "startup_attempts": attempts,
         "profile_args": args.profile_arg,

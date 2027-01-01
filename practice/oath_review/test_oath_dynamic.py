@@ -28,7 +28,8 @@ from core import Robot, Task  # noqa: E402
 from inspection import InspectionFleet, PRIORITY, compatible  # noqa: E402
 from station_roadmap import StationRoadmap  # noqa: E402
 
-DEFAULT_ROADMAP_DIR = REPO_ROOT / "practice" / "results" / "oath-station-roadmap-20261128"
+DEFAULT_MAP = REPO_ROOT / ".run" / "oath" / "occupancy.npz"
+DEFAULT_SITES = OATH_DIR / "fixtures" / "station-twelve-offline.csv"
 DEFAULT_OUT = REPO_ROOT / "practice" / "results" / "oath-review-stage2" / "dynamic_cases.json"
 
 
@@ -49,14 +50,24 @@ def oath_fleet(graph: StationRoadmap, robots: list[Robot], tasks: list[Task], ba
             allocator.close()
 
 
-def load_station_inputs(roadmap_dir: Path) -> tuple[list[Task], dict[str, Any]]:
+def load_station_inputs(roadmap_dir: Path | None) -> tuple[list[Task], dict[str, Any]]:
     """Load the 12 substation targets and occupancy grid snapshot."""
+    if roadmap_dir is not None:
+        targets_path = roadmap_dir / "targets.csv"
+        occ_path = roadmap_dir / "occupancy.npz"
+    else:
+        targets_path = DEFAULT_SITES
+        occ_path = DEFAULT_MAP
+        if not occ_path.is_file():
+            raise FileNotFoundError(
+                f"Missing occupancy map: {occ_path}. Run `bash robotnik.sh setup` or pass --roadmap-dir."
+            )
     tasks: list[Task] = []
-    with (roadmap_dir / "targets.csv").open(newline="", encoding="utf-8") as stream:
+    with targets_path.open(newline="", encoding="utf-8") as stream:
         for row in csv.DictReader(stream):
             kind = 2 if row["type"].strip() == "special" else 1
             tasks.append(Task(row["task"].strip(), kind, (float(row["x"]), float(row["y"]))))
-    with np.load(roadmap_dir / "occupancy.npz") as snap:
+    with np.load(occ_path) as snap:
         grid = {
             "occupancy": snap["occupancy"].copy(),
             "resolution": float(snap["resolution"]),
@@ -67,7 +78,8 @@ def load_station_inputs(roadmap_dir: Path) -> tuple[list[Task], dict[str, Any]]:
 
 def build_station_graph(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) -> StationRoadmap:
     """Construct a real StationRoadmap matching live.py parameters."""
-    source = (upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner") if upstream else None
+    candidate = (upstream / "lmco/ltl_automaton_planner/ltl_automaton_planner") if upstream else None
+    source = candidate if (candidate and candidate.is_dir()) else None
     return StationRoadmap(
         source,
         grid["occupancy"],
@@ -529,13 +541,13 @@ def run_case6(upstream: Path | None, grid: dict[str, Any], tasks: list[Task]) ->
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, default=None)
-    parser.add_argument("--roadmap-dir", type=Path, default=DEFAULT_ROADMAP_DIR)
+    parser.add_argument("--roadmap-dir", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
 
     tasks, grid = load_station_inputs(args.roadmap_dir)
     results = {
-        "roadmap_dir": str(args.roadmap_dir),
+        "roadmap_dir": str(args.roadmap_dir) if args.roadmap_dir is not None else str(DEFAULT_MAP),
         "cases": {
             "case_1_heterogeneous_12site": run_case1(args.upstream, grid, tasks),
             "case_2_dynamic_add_task": run_case2(args.upstream, grid, tasks),
